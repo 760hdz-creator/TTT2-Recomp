@@ -57,6 +57,7 @@
 ## Install
 
 1. Download **[ttt2_setup.exe](https://github.com/8gramlabs/TTT2-Recomp/releases/latest/download/ttt2_setup.exe)** (or pick a version on the [Releases](https://github.com/8gramlabs/TTT2-Recomp/releases) page).
+   The installer isn't code-signed, so Windows or your antivirus may warn about it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 2. Point it at your own *Tekken Tag Tournament 2 (USA, Europe)* Xbox 360 disc image and Title Update 3.
 3. Launch the game from your Desktop or Start menu.
 
@@ -64,7 +65,7 @@
 > **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
 
 > [!NOTE]
-> **Antivirus warnings.** `ttt2_setup.exe` is not code-signed (certificates cost money), and it unpacks and rebuilds the game's files on your PC, so a few antivirus engines flag it on heuristics ("ML score", generic "Malware" names). On VirusTotal it's typically 2 or 3 engines out of about 70. Every release is built from the source in this repo; if you'd rather not trust the download, build it yourself with [BUILDING.md](BUILDING.md).
+> **Antivirus warnings.** `ttt2_setup.exe` is not code-signed (certificates cost money), so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. It also unpacks and rebuilds the game's files on your PC, so a few antivirus engines flag it on heuristics ("ML score", generic "Malware" names). On VirusTotal it's typically 2 or 3 engines out of about 70. Every release is built from the source in this repo; if you'd rather not trust the download, build it yourself with [BUILDING.md](BUILDING.md).
 
 ## What's new in 0.2.8
 
