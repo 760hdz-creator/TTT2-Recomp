@@ -23,6 +23,7 @@
 
 extern "C" PPC_FUNC(__imp__sub_82276760);
 extern "C" PPC_FUNC(__imp__sub_825DC118);
+extern "C" PPC_FUNC(__imp__sub_8227AEA8);
 
 namespace classic_offline {
 namespace {
@@ -50,6 +51,12 @@ std::atomic<bool> g_hint{ false };
 std::mutex g_mutex;
 uint64_t g_xuid = 0;                               // whose progress g_unlocked is
 int g_unlocked = 0;
+
+// One character-select cursor move (sub_8227AEA8) while CLASSIC OFFLINE is on: the slot it started from and how
+// many slots the walk has asked about. More than 64 asked means the walk cycles through locked slots only.
+struct Walk { bool active = false; uint32_t startSlot = 0; int steps = 0; };
+thread_local Walk g_walk;
+constexpr int kMaxWalk = 64;                       // the roster has fewer slots than this (ids 0..62)
 
 std::filesystem::path File(uint64_t xuid)
 {
@@ -158,9 +165,29 @@ uint16_t GameButtonMask() { return g_hint ? uint16_t(~kButtonX) : uint16_t(0xFFF
 // Is fighter r3 selectable? -> r3. In CLASSIC OFFLINE the fighters still to unlock are not.
 PPC_FUNC(sub_82276760)
 {
+    using namespace classic_offline;
     const uint32_t fighter = ctx.r3.u32;
+    const bool walking = g_walk.active && ctx.lr == 0x8227AFD4;   // the cursor walk's call
     __imp__sub_82276760(ctx, base);
-    if (classic_offline::g_active && ctx.r3.u32 && classic_offline::Locked(fighter)) ctx.r3.u64 = 0;
+    if (!g_active || !ctx.r3.u32 || !Locked(fighter)) return;
+    ctx.r3.u64 = 0;
+    if (!walking || ++g_walk.steps <= kMaxWalk) return;
+    // Every slot on the way is locked: end the walk back on its starting slot. The caller takes r31 (restored by
+    // the callee, so it still holds the slot it asked about) as the slot to land on when the answer is not 0.
+    std::fprintf(stderr, "[classic] cursor walk from slot %u finds only locked fighters; staying\n", g_walk.startSlot);
+    ctx.r31.u64 = g_walk.startSlot;
+    ctx.r3.u64 = 1;
+}
+
+// The character-select cursor moves one step (r3 = the cursor, its slot at +56). The walk inside skips fighters
+// sub_82276760 calls not selectable; in CLASSIC OFFLINE a row or column of locked fighters would spin it forever.
+PPC_FUNC(sub_8227AEA8)
+{
+    using namespace classic_offline;
+    if (!g_active) { __imp__sub_8227AEA8(ctx, base); return; }
+    g_walk = Walk{ true, PPC_LOAD_U32(ctx.r3.u32 + 56), 0 };
+    __imp__sub_8227AEA8(ctx, base);
+    g_walk.active = false;
 }
 
 // The game mode goes to its ending (an ARCADE clear): in CLASSIC OFFLINE the next fighter opens.

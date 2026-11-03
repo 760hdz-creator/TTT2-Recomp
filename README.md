@@ -67,13 +67,21 @@
 > [!NOTE]
 > **Antivirus warnings.** `ttt2_setup.exe` is not code-signed (certificates cost money), so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. It also unpacks and rebuilds the game's files on your PC, so a few antivirus engines flag it on heuristics ("ML score", generic "Malware" names). On VirusTotal it's typically 2 or 3 engines out of about 70. Every release is built from the source in this repo; if you'd rather not trust the download, build it yourself with [BUILDING.md](BUILDING.md).
 
-## What's new in 0.2.8
+## What's new in 0.2.9
+
+- **Classic Offline: the character-select cursor can no longer get stuck.** With only a few fighters unlocked, moving the cursor along a row or column of locked fighters could make it search forever and freeze the screen. Now it stays on the fighter you were on.
+- **Antivirus / SmartScreen note** on the release page and in the Install section: the installer isn't code-signed, so if Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+
+## All patch notes
+
+<details>
+<summary><b>0.2.8</b></summary>
 
 - **Controller vibration really works now.** 0.2.7 wired the rumble up, but the game itself never asked for it: it reads the console's "Vibration" profile setting when you sign in, and the port answered it as off. Now it answers on, so Xbox / XInput and PS4 / PS5 controllers rumble in matches (#12).
 - **New Options > EXTRA SETTINGS page** (it replaces the VOICE CHAT row): **VIBRATION** on / off at the top, then the voice chat settings as before.
 - **More freeze diagnostics** for #13: `log.txt` now lists which threads use the CPU (and which DLL they belong to) every few seconds, which `d3d11.dll` / `dxgi.dll` the game loaded (a DXVK copy shows up as such), and the thread dump names DLLs. If the game freezes or crawls on you, grab the log and attach it to a bug report.
 
-## All patch notes
+</details>
 
 <details>
 <summary><b>0.2.7</b></summary>
