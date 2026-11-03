@@ -1,6 +1,6 @@
 # Building from source
 
-Most players just want the installer from [Releases](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc/releases/latest).
+Most players just want the installer from [Releases](https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases/permalink/latest).
 This page is for developers.
 
 This is a static recompilation, so building needs your own copy of the game too: the recompiled

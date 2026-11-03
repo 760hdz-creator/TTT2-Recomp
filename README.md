@@ -3,22 +3,21 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/8gramlabs/TTT2-Recomp/releases/latest"><img src="https://img.shields.io/github/v/release/8gramlabs/TTT2-Recomp?style=for-the-badge&color=e8601c&label=latest" alt="Latest release"></a>
-  <a href="https://github.com/8gramlabs/TTT2-Recomp/releases"><img src="https://img.shields.io/github/downloads/8gramlabs/TTT2-Recomp/total?style=for-the-badge&color=f5a524" alt="Downloads"></a>
-  <a href="https://github.com/8gramlabs/TTT2-Recomp/issues"><img src="https://img.shields.io/github/issues/8gramlabs/TTT2-Recomp?style=for-the-badge&color=3b82f6" alt="Open issues"></a>
+  <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases/permalink/latest"><img src="https://img.shields.io/gitlab/v/release/octagram-labs-group%2FTTT2-Recomp?style=for-the-badge&color=e8601c&label=latest" alt="Latest release"></a>
+  <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/issues"><img src="https://img.shields.io/gitlab/issues/open/octagram-labs-group%2FTTT2-Recomp?style=for-the-badge&color=3b82f6" alt="Open issues"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 and 11">
 </p>
 
 <p align="center">
-  <a href="https://github.com/8gramlabs/TTT2-Recomp/releases/latest/download/ttt2_setup.exe"><img src=".github/assets/download.png" alt="Download for Windows" width="520"></a>
+  <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases/permalink/latest/downloads/ttt2_setup.exe"><img src=".github/assets/download.png" alt="Download for Windows" width="520"></a>
 </p>
 
 <p align="center">
   <a href="#install"><b>Install</b></a> &nbsp;•&nbsp;
   <a href="#whats-new-in-026"><b>What's new</b></a> &nbsp;•&nbsp;
   <a href="#all-patch-notes"><b>Patch notes</b></a> &nbsp;•&nbsp;
-  <a href="https://github.com/8gramlabs/TTT2-Recomp/issues/new?template=bug_report.yml"><b>Report a bug</b></a> &nbsp;•&nbsp;
-  <a href="https://github.com/8gramlabs/TTT2-Recomp/discussions/categories/ideas"><b>Suggest an idea</b></a> &nbsp;•&nbsp;
+  <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/issues/new?issuable_template=Bug"><b>Report a bug</b></a> &nbsp;•&nbsp;
+  <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/issues/new?issuable_template=Idea"><b>Suggest an idea</b></a> &nbsp;•&nbsp;
   <a href="BUILDING.md"><b>Build from source</b></a>
 </p>
 
@@ -56,7 +55,7 @@
 
 ## Install
 
-1. Download **[ttt2_setup.exe](https://github.com/8gramlabs/TTT2-Recomp/releases/latest/download/ttt2_setup.exe)** (or pick a version on the [Releases](https://github.com/8gramlabs/TTT2-Recomp/releases) page).
+1. Download **[ttt2_setup.exe](https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases/permalink/latest/downloads/ttt2_setup.exe)** (or pick a version on the [Releases](https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases) page).
    The installer isn't code-signed, so Windows or your antivirus may warn about it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 2. Point it at your own *Tekken Tag Tournament 2 (USA, Europe)* Xbox 360 disc image and Title Update 3.
 3. Launch the game from your Desktop or Start menu.
@@ -196,9 +195,9 @@
 
 Found a crash, a graphics glitch or something online that doesn't work?
 
-<a href="https://github.com/8gramlabs/TTT2-Recomp/issues/new?template=bug_report.yml"><img src="https://img.shields.io/badge/Report%20a%20bug-d73a49?style=for-the-badge&logo=github&logoColor=white" alt="Report a bug"></a>
+<a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/issues/new?issuable_template=Bug"><img src="https://img.shields.io/badge/Report%20a%20bug-d73a49?style=for-the-badge&logo=gitlab&logoColor=white" alt="Report a bug"></a>
 
-(Needs a free GitHub account.)
+(Needs a free GitLab account.)
 
 Please include:
 - your version (shown in the top right when you pick your profile),
@@ -207,9 +206,9 @@ Please include:
 
 ## Suggestions
 
-Got an idea for a feature, a mode or something that could work better? Post it in **Ideas** on the Discussions tab. Everyone can upvote and comment, so the most wanted ideas rise to the top.
+Got an idea for a feature, a mode or something that could work better? Open an issue with the **Idea** template. Everyone can upvote it with 👍 and comment, so the most wanted ideas rise to the top.
 
-<a href="https://github.com/8gramlabs/TTT2-Recomp/discussions/categories/ideas"><img src="https://img.shields.io/badge/Suggest%20an%20idea-3b82f6?style=for-the-badge&logo=github&logoColor=white" alt="Suggest an idea"></a>
+<a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/issues/new?issuable_template=Idea"><img src="https://img.shields.io/badge/Suggest%20an%20idea-3b82f6?style=for-the-badge&logo=gitlab&logoColor=white" alt="Suggest an idea"></a>
 
 ## Credits
 

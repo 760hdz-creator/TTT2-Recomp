@@ -538,11 +538,11 @@ void BuildUpdate(Ui& ui)
     case S::Downloading: status = "UPDATE AVAILABLE"; install = "DOWNLOADING " + std::to_string(st.percent) + "%"; break;
     case S::Downloaded: status = "UPDATE AVAILABLE"; install = "READY"; break;
     }
-    std::string checkHelp = "A: check again. Updates come from github.com/" + updater::Repo() + ".";
+    std::string checkHelp = "A: check again. Updates come from gitlab.com/" + updater::Repo() + ".";
     if (st.state == S::Failed && !st.error.empty()) checkHelp = "Could not check: " + st.error + ".";
     ui.rows = {
         { "INSTALLED VERSION", updater::CurrentVersion(), "The version you are playing." },
-        { "LATEST RELEASE", latest, "The newest version published on GitHub." },
+        { "LATEST RELEASE", latest, "The newest version published on GitLab." },
         { "CHECK FOR UPDATES", status, checkHelp },
         { "DOWNLOAD AND INSTALL", install, "A: download the newest version and install it. The game restarts afterwards." },
     };

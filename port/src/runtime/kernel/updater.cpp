@@ -213,18 +213,18 @@ bool Get(const std::wstring& url, const wchar_t* accept, std::string& error, uin
     if (!request.h) { error = "could not connect to " + std::string(host, host + wcslen(host)); return false; }
     std::wstring headers = L"Accept: ";
     headers += accept;
-    headers += L"\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
+    headers += L"\r\n";
     if (!WinHttpSendRequest(request.h, headers.c_str(), DWORD(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.h, nullptr))
     {
-        error = "no answer from GitHub (error " + std::to_string(GetLastError()) + ")";
+        error = "no answer from GitLab (error " + std::to_string(GetLastError()) + ")";
         return false;
     }
     DWORD status = 0, size = sizeof status;
     WinHttpQueryHeaders(request.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr);
     if (status == 404) { error = "no release found"; return false; }
-    if (status == 403 || status == 429) { error = "GitHub is limiting requests; try again later"; return false; }
-    if (status != 200) { error = "GitHub answered " + std::to_string(status); return false; }
+    if (status == 403 || status == 429) { error = "GitLab is limiting requests; try again later"; return false; }
+    if (status != 200) { error = "GitLab answered " + std::to_string(status); return false; }
     wchar_t len[32] = {};
     size = sizeof len;
     length = WinHttpQueryHeaders(request.h, WINHTTP_QUERY_CONTENT_LENGTH, nullptr, len, &size, nullptr) ? _wcstoui64(len, nullptr, 10) : 0;
@@ -249,9 +249,12 @@ void CheckNow()
 {
     std::string body, error;
     uint64_t length = 0;
-    const std::wstring url = L"https://api.github.com/repos/" + Wide(Repo()) + L"/releases/latest";
     if (Repo().empty()) { Set(State::Failed, "no update source in this build"); return; }
-    if (!Get(url, L"application/vnd.github+json", error, length, [&](const char* d, size_t n) { body.append(d, n); return body.size() < (8u << 20); }))
+    // GitLab wants the project path URL-encoded ("group/sub/name" -> "group%2Fsub%2Fname").
+    std::string project;
+    for (const char c : Repo()) project += c == '/' ? std::string("%2F") : std::string(1, c);
+    const std::wstring url = L"https://gitlab.com/api/v4/projects/" + Wide(project) + L"/releases/permalink/latest";
+    if (!Get(url, L"application/json", error, length, [&](const char* d, size_t n) { body.append(d, n); return body.size() < (8u << 20); }))
     {
         std::fprintf(stderr, "[update] check failed: %s\n", error.c_str());
         Set(State::Failed, error);
@@ -259,16 +262,23 @@ void CheckNow()
     }
     Parser parser{ body };
     const Json release = parser.Value();
-    if (!parser.ok || release.kind != Json::Object) { Set(State::Failed, "unexpected answer from GitHub"); return; }
+    if (!parser.ok || release.kind != Json::Object) { Set(State::Failed, "unexpected answer from GitLab"); return; }
     // The version: the tag when it holds one ("v0.1.8"), else the release name ("TTT2 Installer 0.1.8").
     std::vector<int> latest = VersionIn(release["tag_name"].text);
     if (latest.empty()) latest = VersionIn(release["name"].text);
+    // The installer: a release link (assets.links; assets.sources are the source archives) named
+    // ttt2_setup.exe, else the first .exe - by name, or by address when the name has no extension.
+    const auto lower = [](std::string t) {
+        std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        return t;
+    };
+    const auto isExe = [](const std::string& t) { return t.size() > 4 && t.compare(t.size() - 4, 4, ".exe") == 0; };
     const Json* asset = nullptr;
-    for (const Json& a : release["assets"].items)
+    for (const Json& a : release["assets"]["links"].items)
     {
-        std::string name = a["name"].text;
-        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        if (name == "ttt2_setup.exe" || (!asset && name.size() > 4 && name.compare(name.size() - 4, 4, ".exe") == 0)) asset = &a;
+        const std::string name = lower(a["name"].text);
+        const bool exe = isExe(name) || isExe(lower(a["url"].text)) || isExe(lower(a["direct_asset_url"].text));
+        if (name == "ttt2_setup.exe" || (!asset && exe)) asset = &a;
     }
     const std::vector<int> current = VersionIn(CurrentVersion());
     std::lock_guard l(g_mutex);
@@ -283,9 +293,10 @@ void CheckNow()
         return;
     }
     if (!asset) { g_status.state = State::Failed; g_status.error = "the release has no installer"; return; }
-    g_url = (*asset)["browser_download_url"].text;
-    g_digest = (*asset)["digest"].text;
-    g_size = std::strtoull((*asset)["size"].text.c_str(), nullptr, 10);
+    g_url = (*asset)["direct_asset_url"].text;
+    if (g_url.empty()) g_url = (*asset)["url"].text;
+    g_digest.clear();                   // GitLab release links carry no checksum or size
+    g_size = 0;
     g_status.state = State::Available;
     std::fprintf(stderr, "[update] %s available (this build %s): %s\n", g_status.latest.c_str(), CurrentVersion(), g_url.c_str());
 }
@@ -327,7 +338,9 @@ void DownloadNow()
     if (f == INVALID_HANDLE_VALUE) { Set(State::Failed, "could not write the download"); return; }
     std::string error;
     uint64_t length = 0, done = 0;
+    bool exe = true;                    // GitLab gives no size or checksum: at least require a Windows program ("MZ")
     const bool ok = Get(Wide(url), L"application/octet-stream", error, length, [&](const char* d, size_t n) {
+        if (done == 0 && (n < 2 || d[0] != 'M' || d[1] != 'Z')) { exe = false; return false; }
         DWORD put = 0;
         if (!WriteFile(f, d, DWORD(n), &put, nullptr) || put != n) return false;
         done += n;
@@ -337,7 +350,8 @@ void DownloadNow()
         return true;
     });
     CloseHandle(f);
-    if (ok && expected && done != expected) { error = "the download is incomplete"; }
+    if (!exe) error = "the download is not an installer (is the release public?)";
+    if (ok && ((expected && done != expected) || (length && done != length))) { error = "the download is incomplete"; }
     if (ok && error.empty() && digest.compare(0, 7, "sha256:") == 0 && Sha256Hex(part) != digest.substr(7))
         error = "the download is damaged (checksum mismatch)";
     if (!ok || !error.empty())

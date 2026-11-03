@@ -1,8 +1,8 @@
-// In-game updates (Options -> UPDATES): the latest release of the port's GitHub repository
+// In-game updates (Options -> UPDATES): the latest release of the port's GitLab project
 // (TTT2_UPDATE_REPO, owner/name; [Update] Repo= in settings.ini overrides it), compared with this
 // build's version (TTT2_VERSION). Only a strictly higher version is offered - never a downgrade, and
 // a release with the same number is "already up to date". The release's ttt2_setup.exe is
-// downloaded to %LOCALAPPDATA%\TTT2Recomp\update (checked against GitHub's SHA-256 when given), then
+// downloaded to %LOCALAPPDATA%\TTT2Recomp\update, then
 // the game quits and that installer's /update mode replaces the installed files (Windows asks for
 // permission) and the game starts again.
 #pragma once
