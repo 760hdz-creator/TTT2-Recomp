@@ -31,6 +31,7 @@ constexpr uint32_t kLoungeContext = 0x7E5E0010u;          // a session record's 
 constexpr int kCabinets = 20, kMaxMembers = 32, kRows = 8;  // kRows: menu_doc.cpp kLoungeRows
 constexpr size_t kChatLength = 80, kChatKept = 20;
 constexpr int64_t kPingMs = 2000, kMemberTimeoutMs = 10000, kHostTimeoutMs = 12000, kSnapshotMs = 3000;
+constexpr int64_t kMigrateJoinMs = 12000;                  // a host migration: how long the elected game has to answer
 constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kA = 0x1000, kB = 0x2000, kX = 0x4000;
 constexpr uint32_t kHintX = 57383;                         // the X key's help number (server_ui.cpp)
 
@@ -131,12 +132,17 @@ struct State
     bool host = false;
     uint64_t hostPeer = 0, recordId = 0;
     int64_t hostHeardMs = 0, joinUntilMs = 0;
-    std::vector<uint64_t> tried;                          // lounge hosts that did not answer this search
+    int64_t nextHelloMs = 0;                              // a Hello again (joining, or left out of the host's list) not before this
+    std::vector<uint64_t> tried;                          // lounge hosts that did not answer this search (a migration: the old host and the candidates that failed)
+    bool migrating = false;                               // joining the game elected after the host left
+    bool hostLeft = false;                                // the host sent Closed: migrate on the next upkeep
     std::vector<Member> members;
     Cabinet cab[kCabinets];
     std::deque<ChatLine> chat;
     uint32_t chatSerial = 0;
     std::string closedWhy;
+    bool closePending = false;                            // the host closed the lounge to this game: closed once out of a match
+    std::string closePendingWhy;
     // this game's cabinet match: told by the host (Start), walked to on the main thread
     bool startPending = false;
     int matchCab = -1;
@@ -145,6 +151,10 @@ struct State
     int winnerSide = -1;
     bool overPending = false;
     bool overEnded = false;
+    // this game's last report (Result), kept for a new host until a snapshot shows the cabinet moved on
+    int resultCab = -1;
+    uint32_t resultMatch = 0;
+    uint64_t resultWinner = 0;
 } g;
 std::mutex g_m;
 std::atomic<bool> g_searchRunning{ false };
@@ -289,10 +299,13 @@ void HostHandleLocked(uint64_t from, Msg type, Reader& r, std::vector<Out>& out)
             std::fprintf(stderr, "[lounge] %s (%016llX) joined, %zu here\n", name.c_str(), (unsigned long long)from, g.members.size());
             ChatLocked("LOUNGE", name + " joined.", out);
         }
+        else std::fprintf(stderr, "[lounge] %s (%016llX) re-attached\n", NameOf(from).c_str(), (unsigned long long)from);
         changed = true;
         break;
     }
     case Ping:
+        // a game this host timed out still pings: a snapshot without it makes it say Hello again
+        if (!MemberOf(from)) out.push_back({ from, SnapshotLocked().b });
         return;
     case Bye:
     {
@@ -384,7 +397,7 @@ void ChatLocked(const std::string& name, const std::string& text, std::vector<Ou
     BroadcastLocked(w, out);
 }
 
-void ApplySnapshotLocked(Reader& r)
+bool ApplySnapshotLocked(Reader& r)
 {
     std::vector<Member> members(r.U8());
     for (Member& m : members) { m.peer = r.U64(); m.name = Clean(r.Str(), profiles::kMaxName); }
@@ -400,9 +413,13 @@ void ApplySnapshotLocked(Reader& r)
         c.queue.resize(r.U8());
         for (uint64_t& q : c.queue) q = r.U64();
     }
-    if (!r.ok) return;
+    if (!r.ok) return false;
     g.members = std::move(members);
     for (int i = 0; i < kCabinets; ++i) g.cab[i] = std::move(cab[i]);
+    // the kept report is done with once its cabinet no longer plays that match
+    if (g.resultCab >= 0 && (g.resultCab >= kCabinets || g.cab[g.resultCab].state != Playing || g.cab[g.resultCab].match != g.resultMatch))
+        g.resultCab = -1;
+    return true;
 }
 
 // A request to the host: handled here when this game hosts, else sent.
@@ -478,6 +495,7 @@ void Search()
                     g.phase = Phase::Joining;
                     g.hostPeer = host;
                     g.joinUntilMs = NowMs() + 5000;
+                    g.nextHelloMs = NowMs() + kPingMs;
                     g.tried.push_back(host);
                     hello = HelloBytes();
                     std::fprintf(stderr, "[lounge] joining %016llX's lounge\n", (unsigned long long)host);
@@ -498,6 +516,8 @@ void Enter()
         g.phase = Phase::Searching;
         g.host = false;
         g.tried.clear();
+        g.migrating = g.hostLeft = g.closePending = false;
+        g.resultCab = -1;
         g.closedWhy.clear();
         g.members.clear();
         for (Cabinet& c : g.cab) c = Cabinet{};
@@ -524,6 +544,8 @@ void LeaveLounge()
             out.push_back({ g.hostPeer, Writer(Bye).b });
         g.phase = Phase::Off;
         g.host = false;
+        g.migrating = g.hostLeft = g.closePending = false;
+        g.resultCab = -1;
         g.members.clear();
         g.startPending = g.overPending = false;
     }
@@ -1025,6 +1047,109 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
     }
 }
 
+// ---- host migration (main thread, under g_m: it sets the upkeep's timers)
+// This game was elected: it hosts the lounge from its last snapshot, without the gone peers (g.tried). A new record
+// id (the old host's record may still be listed, or be removed by it). Not HostLocked: that wipes members and cabinets.
+void PromoteLocked(uint64_t oldHost, std::vector<Out>& out)
+{
+    const std::string oldName = NameOf(oldHost), selfName = NameOf(Self());
+    g.phase = Phase::In;
+    g.host = true;
+    g.hostPeer = Self();
+    g.migrating = g.hostLeft = false;
+    std::mt19937_64 rng{ std::random_device{}() };
+    g.recordId = rng() | 1;
+    auto gone = [](uint64_t peer) { return peer && std::find(g.tried.begin(), g.tried.end(), peer) != g.tried.end(); };
+    for (uint64_t p : g.tried)
+    {
+        UnseatLocked(p);
+        std::erase_if(g.members, [&](const Member& m) { return m.peer == p; });
+    }
+    std::fprintf(stderr, "[lounge] hosting lounge %016llX after %016llX left (%zu players)\n", (unsigned long long)g.recordId,
+                 (unsigned long long)oldHost, g.members.size());
+    for (int i = 0; i < kCabinets; ++i)
+    {
+        Cabinet& c = g.cab[i];
+        // the reports went with the old host: counted again from here
+        c.winner = 0;
+        c.reports = 0;
+        c.firstReportMs = 0;
+        if (c.state == Playing && (gone(c.seat[0]) || gone(c.seat[1])))
+        {
+            // its other player lost the opponent: the match is dead, the survivor stays seated (not FinishLocked:
+            // with no winner it rotates seat 2, which may be the survivor)
+            for (int s = 0; s < 2; ++s)
+                if (gone(c.seat[s])) c.seat[s] = 0;
+            c.state = Open;
+            c.ready[0] = c.ready[1] = false;
+            c.last = "MATCH OVER";
+            std::fprintf(stderr, "[lounge] cabinet %s: match %u dropped (player gone)\n", CabinetName(i).c_str(), c.match);
+        }
+        else if (c.state == Playing)
+            std::fprintf(stderr, "[lounge] cabinet %s: match %u still playing\n", CabinetName(i).c_str(), c.match);
+        else c.ready[0] = c.ready[1] = false;                 // a half-ready seat is confirmed again
+        FillLocked(c);
+    }
+    // grace: members that notice the move later are not timed out before they re-attach
+    for (Member& m : g.members) m.heardMs = NowMs() + kHostTimeoutMs;
+    ui.nextSnapshotMs = ui.nextPublishMs = 0;                  // this upkeep broadcasts and publishes at once
+    ChatLocked("LOUNGE", oldName + " left. " + selfName + " hosts the lounge.", out);
+    BroadcastLocked(SnapshotLocked(), out);
+    // this game's own report of a match still played: to itself, now the host
+    if (g.resultCab >= 0)
+    {
+        Writer w(Result);
+        w.U8(uint8_t(g.resultCab));
+        w.U32(g.resultMatch);
+        w.U64(g.resultWinner);
+        g.resultCab = -1;
+        Reader r(w.b.data() + 2, w.b.size() - 2);
+        HostHandleLocked(Self(), Result, r, out);
+    }
+}
+
+// The host left (Closed) or went silent, or the elected game did not answer: the next host is the lowest peer id of
+// the last snapshot that is not the old host or a failed candidate. Self is never passed over, so the election ends
+// at this game at the latest when it is in that list (if not: the fallback close).
+void MigrateLocked(int64_t t, std::vector<Out>& out, bool& closed)
+{
+    std::vector<uint64_t> tried = g.tried;
+    if (g.migrating) tried.push_back(g.hostPeer);
+    else tried = { g.hostPeer };
+    uint64_t next = 0;
+    for (const Member& m : g.members)
+        if (m.peer && std::find(tried.begin(), tried.end(), m.peer) == tried.end() && (!next || m.peer < next)) next = m.peer;
+    if (!next)
+    {
+        // not in its own member list (should not happen): closed as before, once back from a match
+        if (ui.walk != Walk::None) return;
+        g.phase = Phase::Off;
+        g.closedWhy = g.hostLeft ? "The lounge's host left." : "The lounge's host is gone.";
+        g.migrating = g.hostLeft = false;
+        closed = true;
+        return;
+    }
+    if (g.migrating) std::fprintf(stderr, "[lounge] %016llX did not answer as new host\n", (unsigned long long)g.hostPeer);
+    else if (g.hostLeft) std::fprintf(stderr, "[lounge] host %016llX left: electing a new host\n", (unsigned long long)g.hostPeer);
+    else std::fprintf(stderr, "[lounge] host %016llX silent for %lld ms: electing a new host\n", (unsigned long long)g.hostPeer,
+                      (long long)(t - g.hostHeardMs));
+    g.tried = std::move(tried);
+    g.hostLeft = false;
+    if (next == Self())
+    {
+        PromoteLocked(g.tried.front(), out);
+        return;
+    }
+    g.phase = Phase::Joining;
+    g.hostPeer = next;
+    g.migrating = true;
+    g.joinUntilMs = t + kMigrateJoinMs;
+    g.hostHeardMs = t;
+    std::fprintf(stderr, "[lounge] new host %016llX: rejoining\n", (unsigned long long)next);
+    out.push_back({ next, HelloBytes() });
+    g.nextHelloMs = t + kPingMs;
+}
+
 // The lounge's upkeep: pings, the host's checks of its members, its record and snapshots.
 void Upkeep()
 {
@@ -1035,19 +1160,31 @@ void Upkeep()
         const int64_t t = NowMs();
         if (g.phase == Phase::Joining && t > g.joinUntilMs)
         {
-            std::fprintf(stderr, "[lounge] %016llX did not answer\n", (unsigned long long)g.hostPeer);
-            g.phase = Phase::Searching;
-            rejoin = true;
+            if (g.migrating) MigrateLocked(t, out, closed);
+            else
+            {
+                std::fprintf(stderr, "[lounge] %016llX did not answer\n", (unsigned long long)g.hostPeer);
+                g.phase = Phase::Searching;
+                rejoin = true;
+            }
+        }
+        // a Hello again while joining (a lost one, or a candidate that has not noticed yet): a member's Hello gets a snapshot back
+        if (g.phase == Phase::Joining && t >= g.nextHelloMs) { out.push_back({ g.hostPeer, HelloBytes() }); g.nextHelloMs = t + kPingMs; }
+        // the host closed the lounge to this game (Closed while left out of its list): closed out of a match only
+        if (g.closePending && g.phase == Phase::In && !g.host && ui.walk == Walk::None)
+        {
+            g.closePending = false;
+            g.closedWhy = g.closePendingWhy;
+            g.phase = Phase::Off;
+            g.members.clear();
+            std::fprintf(stderr, "[lounge] closed: %s\n", g.closedWhy.c_str());
         }
         if (g.phase == Phase::In && !g.host)
         {
             if (t >= ui.nextPingMs) { out.push_back({ g.hostPeer, Writer(Ping).b }); ui.nextPingMs = t + kPingMs; }
-            if (t - g.hostHeardMs > kHostTimeoutMs && ui.walk == Walk::None)
-            {
-                g.phase = Phase::Off;
-                g.closedWhy = "The lounge's host is gone.";
-                closed = true;
-            }
+            // no walk gate: a member in a match migrates in the background (the fallback close keeps it); not one
+            // whose close waits (its member list is stale)
+            if (!g.closePending && (g.hostLeft || t - g.hostHeardMs > kHostTimeoutMs)) MigrateLocked(t, out, closed);
         }
         if (g.phase == Phase::In && g.host)
         {
@@ -1121,13 +1258,57 @@ void PeerMessage(uint64_t from, const uint8_t* data, size_t size)
             switch (type)
             {
             case Snapshot:
-                ApplySnapshotLocked(r);
-                if (g.phase == Phase::Joining)
+            {
+                // the old host's name, from the member list the snapshot replaces
+                const std::string oldName = g.migrating && !g.tried.empty() ? NameOf(g.tried.front()) : std::string();
+                const bool applied = ApplySnapshotLocked(r);
+                if (g.phase == Phase::In)
+                {
+                    // timed out by this host (a long stall): back in with a Hello, before the silence timer runs out
+                    const int64_t t = NowMs();
+                    if (applied && g.closePending && MemberOf(Self()))
+                    {
+                        // let in again (a seat came free): the close that waited for the walk is off
+                        g.closePending = false;
+                        g.closePendingWhy.clear();
+                        std::fprintf(stderr, "[lounge] back in the host's member list: close cancelled\n");
+                    }
+                    if (applied && !MemberOf(Self()) && t >= g.nextHelloMs)
+                    {
+                        std::fprintf(stderr, "[lounge] not in the host's member list: rejoining\n");
+                        out.push_back({ from, HelloBytes() });
+                        g.nextHelloMs = t + kPingMs;
+                    }
+                }
+                else if (g.phase == Phase::Joining && applied)
                 {
                     g.phase = Phase::In;
-                    std::fprintf(stderr, "[lounge] in %016llX's lounge (%zu players)\n", (unsigned long long)from, g.members.size());
+                    if (!g.migrating)
+                        std::fprintf(stderr, "[lounge] in %016llX's lounge (%zu players)\n", (unsigned long long)from, g.members.size());
+                    else
+                    {
+                        g.migrating = false;
+                        std::fprintf(stderr, "[lounge] rejoined after host migration: in %016llX's lounge (%zu players)\n",
+                                     (unsigned long long)from, g.members.size());
+                        // the new host's line, should its ChatOut have come while this game still had the old host
+                        const std::string line = oldName + " left. " + NameOf(from) + " hosts the lounge.";
+                        if (g.chat.empty() || g.chat.back().name != "LOUNGE" || g.chat.back().text != line) AddChatLocked("LOUNGE", line);
+                        // a report the old host never counted (or that Request dropped while joining): to the new host
+                        const int i = g.resultCab;
+                        if (i >= 0 && i < kCabinets && g.cab[i].state == Playing && g.cab[i].match == g.resultMatch)
+                        {
+                            Writer w(Result);
+                            w.U8(uint8_t(i));
+                            w.U32(g.resultMatch);
+                            w.U64(g.resultWinner);
+                            out.push_back({ from, w.b });
+                            std::fprintf(stderr, "[lounge] resent result: cabinet %s match %u winner %016llX\n", CabinetName(i).c_str(),
+                                         g.resultMatch, (unsigned long long)g.resultWinner);
+                        }
+                    }
                 }
                 break;
+            }
             case ChatOut:
             {
                 const std::string name = Clean(r.Str(), profiles::kMaxName), text = Clean(r.Str(), kChatLength);
@@ -1147,18 +1328,44 @@ void PeerMessage(uint64_t from, const uint8_t* data, size_t size)
                 break;
             }
             case Closed:
-                g.closedWhy = Clean(r.Str(), 60);
-                g.phase = Phase::Off;
-                g.members.clear();
-                std::fprintf(stderr, "[lounge] closed: %s\n", g.closedWhy.c_str());
+            {
+                const std::string why = Clean(r.Str(), 60);
+                if (g.migrating)
+                {
+                    // the elected game refused (not in a lounge any more): the next one on the upkeep
+                    g.joinUntilMs = 0;
+                    std::fprintf(stderr, "[lounge] %016llX refused as new host: %s\n", (unsigned long long)from, why.c_str());
+                }
+                else if (g.phase == Phase::In && MemberOf(Self()))
+                {
+                    // the host left: members and cabinets kept for the election (Upkeep, main thread); a game left out
+                    // of the list (its Hello again answered "full") closes instead, as before
+                    g.hostLeft = true;
+                    std::fprintf(stderr, "[lounge] host left: %s\n", why.c_str());
+                }
+                else if (g.phase == Phase::In)
+                {
+                    // possibly in a match: closed by the upkeep once the walk is over (ui is main-thread state)
+                    g.closePending = true;
+                    g.closePendingWhy = why;
+                }
+                else
+                {
+                    g.closedWhy = why;
+                    g.phase = Phase::Off;
+                    g.members.clear();
+                    std::fprintf(stderr, "[lounge] closed: %s\n", g.closedWhy.c_str());
+                }
                 break;
+            }
             default:
                 break;
             }
         }
-        else if (type == Hello && g.phase != Phase::In)
+        else if (type == Hello && g.phase != Phase::In && !g.migrating)
         {
-            // someone found a lounge record of ours that is gone, or came while this game still searches
+            // someone found a lounge record of ours that is gone, or came while this game still searches (not while
+            // migrating: a member that elected this game waits, it may still promote; its Hello comes again)
             Writer w(Closed);
             w.Str("That lounge is gone. Try again.");
             out.push_back({ from, w.b });
@@ -1222,6 +1429,10 @@ void Frame(PPCContext& ctx, uint8_t* base)
                 const int mySide = Self() < g.opponent ? 0 : 1;
                 if (g.winnerSide == 0 || g.winnerSide == 1) winner = g.winnerSide == mySide ? Self() : g.opponent;
                 g.matchCab = -1;
+                // kept for a new host, should this one leave before it counts it
+                g.resultCab = cab;
+                g.resultMatch = match;
+                g.resultWinner = winner;
             }
         }
         if (start)

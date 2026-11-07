@@ -7,8 +7,9 @@
 //
 // One game hosts the lounge: it publishes a session record marked as a lounge (never one the game's own searches
 // find) and decides every seat and queue; the others send it requests and get its whole state back. Messages go
-// over the transport's reliable channel (xsocket.cpp Op::Lounge). Beta limits: one lounge per network (the first
-// game in hosts it), and the lounge closes when its host leaves it.
+// over the transport's reliable channel (xsocket.cpp Op::Lounge). Beta limit: one lounge per network (the first
+// game in hosts it). The lounge does not close when its host leaves it: the lowest peer id of the last snapshot
+// takes over as host (a member that does not answer is passed over).
 //
 // The page is a copy of the online menus' Search Session page (menu_doc.cpp AddLoungeFrame, as the server list):
 // row 1 LOUNGE CHAT (A: type a message), rows 2..21 the cabinets (A: sit / queue / ready, X: leave), 8 on screen
