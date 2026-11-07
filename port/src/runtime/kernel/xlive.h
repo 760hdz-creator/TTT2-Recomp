@@ -47,6 +47,7 @@ bool XSocketStartTransport();
 uint64_t XSocketMatchPeer();
 void XSocketForgetMatchPeer();                 // a session ended (XSessionDelete)
 int64_t XSocketSilenceMs(uint64_t peer);        // ms since that peer's last packet (-1: none heard lately)
+int64_t XSocketMatchSilenceMs(uint64_t peer);   // the same for match packets only (not lounge / rematch / file messages)
 bool XSocketSendRematch(uint64_t peer, const void* data, size_t size);   // ranked_match.cpp's messages
 bool XSocketSendLounge(uint64_t peer, const void* data, size_t size);    // lounge.cpp's messages
 

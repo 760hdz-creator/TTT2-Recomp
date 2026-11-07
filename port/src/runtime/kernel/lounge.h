@@ -36,5 +36,10 @@ bool IsLoungeRecord(const mm::SessionRecord& record);
 void MatchOver(bool ended);
 // The match's end (gin_trace.cpp, the ghost step): the side that won.
 void MatchWinner(int side);
+// ranked_match.cpp (any thread): the cabinet match's session started; its pinned search failed (the guest did not
+// find the host's room, or the host's guest never came) - the search is cancelled and the player walked back, and
+// the host reopens the cabinet with both players still seated.
+void MatchStarted();
+void PinFailed();
 
 } // namespace lounge

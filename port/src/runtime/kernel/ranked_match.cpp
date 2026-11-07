@@ -19,6 +19,7 @@
 #include <thread>
 
 void XSessionRepublish();   // xsession.cpp: the hosted sessions' records again (a reservation ended)
+bool XSessionHostedHasGuest();   // xsession.cpp: a hosted matchmaking session has a member besides this game's players
 
 namespace ranked {
 namespace {
@@ -33,6 +34,13 @@ constexpr int64_t kLeftSilenceMs = 3000;
 constexpr auto kAskTime = std::chrono::seconds(20);      // the rematch question stays open this long
 constexpr auto kJoinWait = std::chrono::seconds(15);     // the rematch guest looks for the host's room this long
 constexpr auto kReserveTime = std::chrono::seconds(30);  // the host's room waits for the guest alone this long
+// A FIGHTING LOUNGE cabinet's pin (never an ordinary search): the guest looks for the host's room this long per search,
+// and the host's room waits for the guest this long from the host's first search. The host's window is the longer one:
+// the guest may still be picking its fighters when the host's room goes up (QUICK MATCH's character select comes before
+// the search; assumed, not measured: it has no timer), and once the guest searches it waits its own 60 s - 120 s lets a guest pick up to a
+// minute after the host and still have its whole wait. The host waits in the search's practice fight, so it costs little.
+constexpr auto kLoungeJoinWait = std::chrono::seconds(60);
+constexpr auto kLoungeReserveTime = std::chrono::seconds(120);
 constexpr uint32_t kReserveHi = 0x7E5E0001u, kReserveLo = 0x7E5E0002u;   // the reservation's contexts (port's own ids)
 constexpr uint8_t kVersion = 1, kAccept = 1, kDecline = 2;
 constexpr uint16_t kButtonX = 0x4000, kButtonY = 0x8000;
@@ -53,6 +61,12 @@ struct State
     // an agreed rematch: the next ranked match against this peer is it
     uint64_t rematchPeer = 0;
     bool loungeNext = false, isLounge = false;           // that next match is a FIGHTING LOUNGE cabinet's (this one is)
+    // the lounge's pin (loungeNext): every search is pinned until the match starts or the lounge ends it (EndLoungePlan)
+    int loungeSearches = 0;
+    uint32_t loungeGen = 0;                              // the pin's generation: a stale join wait cannot touch a newer pin
+    bool loungeFailed = false;                           // the pin failed: searches find nothing until the walk cancels
+    bool loungeJoinPending = false;                      // a pinned Join search is out (xsession.cpp waits for the room)
+    clock::time_point loungeReserveStart{};
     // the room this game hosts for the rematch
     uint64_t reservedFor = 0;
     clock::time_point reservedEnd{};
@@ -227,16 +241,25 @@ std::vector<std::string> Wrap(const std::string& text, size_t width)
 
 void SessionStarted(uint64_t session, uint32_t flags)
 {
-    std::lock_guard l(g_m);
-    // a FIGHTING LOUNGE match is a PLAYER MATCH room's (unranked): followed like a ranked one
-    if (!(flags & kArbitration) && !(g.loungeNext && (flags & kMatchmaking))) return;
-    g.session = session;
-    g.started = true;
-    g.ended = false;
-    g.isRematch = g.rematchPeer != 0;
-    g.isLounge = g.isRematch && g.loungeNext;
-    g.loungeNext = false;
-    g.reservedFor = 0;                                   // the guest came: the room is full anyway
+    bool lounge;
+    {
+        std::lock_guard l(g_m);
+        // a FIGHTING LOUNGE match is a PLAYER MATCH room's (unranked): followed like a ranked one
+        if (!(flags & kArbitration) && !(g.loungeNext && (flags & kMatchmaking))) return;
+        g.session = session;
+        g.started = true;
+        g.ended = false;
+        g.isRematch = g.rematchPeer != 0;
+        g.isLounge = lounge = g.isRematch && g.loungeNext;
+        g.loungeNext = false;                            // the pin's end: the match started (even one that had just failed)
+        g.loungeFailed = g.loungeJoinPending = false;
+        g.reservedFor = 0;                               // the guest came: the room is full anyway
+    }
+    if (lounge)
+    {
+        std::fprintf(stderr, "[ranked] lounge match %016llX started: pin done\n", (unsigned long long)session);
+        lounge::MatchStarted();
+    }
 }
 
 bool LoungeSessionLocked(uint64_t session) { return g.isLounge && g.session == session; }
@@ -284,6 +307,32 @@ void OpponentKnown(uint64_t opponent)
 SearchPlan BeforeSearch(bool canWait)
 {
     SearchPlan plan;
+    {
+        // a lounge cabinet's pin: every search while it lives, not only the first (the host's room times out and the
+        // game searches again; a guest's join that failed searches again)
+        std::lock_guard l(g_m);
+        if (g.loungeNext)
+        {
+            const int n = ++g.loungeSearches;
+            plan.peer = g.rematchPeer;
+            plan.lounge = true;
+            plan.gen = g.loungeGen;
+            plan.kind = g.loungeFailed || net::LocalPeer() < plan.peer ? SearchPlan::Host : SearchPlan::Join;
+            if (plan.kind == SearchPlan::Join) g.loungeJoinPending = true;
+            if (g.loungeFailed)
+                std::fprintf(stderr, "[ranked] lounge search %d after the pin failed: finds nothing (the room stays reserved)\n", n);
+            else if (plan.kind == SearchPlan::Host && n == 1)
+            {
+                g.reservedFor = plan.peer;               // the window runs from the first search, not each one
+                g.loungeReserveStart = clock::now();
+                g.reservedEnd = g.loungeReserveStart + kLoungeReserveTime;
+            }
+            if (!g.loungeFailed)
+                std::fprintf(stderr, "[ranked] lounge search %d pinned%s: %s %016llX\n", n, n > 1 ? " (pin kept)" : "",
+                             plan.kind == SearchPlan::Host ? "hosting for" : "joining", (unsigned long long)plan.peer);
+            return plan;
+        }
+    }
     if (canWait)
     {
         CheckCooldown();
@@ -330,25 +379,112 @@ void JoinNotFound()
 void PlanLoungeMatch(uint64_t peer)
 {
     std::lock_guard l(g_m);
-    g.ask = Ask::Agreed;
+    if (g.ask == Ask::Agreed) g.ask = Ask::None;        // an agreed ranked rematch gives way to the cabinet's match
     g.rematchPeer = peer;
-    g.askEnd = clock::now() + std::chrono::minutes(2);  // the menus are walked to the search by then
-    g.loungeNext = true;
+    g.loungeNext = true;                                 // no expiry: the lounge ends it (EndLoungePlan) or the match starts
+    g.loungeSearches = 0;
+    ++g.loungeGen;
+    g.loungeFailed = g.loungeJoinPending = false;
+    g.reservedFor = 0;
+    XSocketForgetMatchPeer();                            // the host's "guest is here" (Frame) is this match's datagrams only
     std::fprintf(stderr, "[ranked] lounge match with %016llX planned\n", (unsigned long long)peer);
 }
 
 bool LoungePlanned()
 {
     std::lock_guard l(g_m);
-    return g.loungeNext && g.ask == Ask::Agreed;
+    return g.loungeNext;
+}
+
+int LoungeSearches()
+{
+    std::lock_guard l(g_m);
+    return g.loungeNext ? g.loungeSearches : 0;
+}
+
+int LoungeJoinWaitSeconds() { return int(kLoungeJoinWait.count()); }
+
+bool LoungeWaiting(uint32_t gen)
+{
+    std::lock_guard l(g_m);
+    return g.loungeNext && !g.loungeFailed && g.loungeGen == gen;
+}
+
+bool LoungeJoinPending()
+{
+    std::lock_guard l(g_m);
+    return g.loungeNext && g.loungeJoinPending;
+}
+
+bool LoungeJoinDone(uint32_t gen, bool found, bool waited, int waitedSeconds)
+{
+    bool failed = false, use = false;
+    {
+        std::lock_guard l(g_m);
+        if (g.loungeGen != gen)
+        {
+            // a wait of an older pin (its walk ended, a new cabinet match was planned meanwhile): nothing of the new one
+            std::fprintf(stderr, "[ranked] lounge join: a stale wait (pin %u, now %u) ended after %d s: nothing returned\n", gen,
+                         g.loungeGen, waitedSeconds);
+            return false;
+        }
+        g.loungeJoinPending = false;
+        if (!g.loungeNext)
+            std::fprintf(stderr, "[ranked] lounge join: the pin ended after %d s (search cancelled)\n", waitedSeconds);
+        else if (g.loungeFailed)
+            std::fprintf(stderr, "[ranked] lounge join: stopped after %d s, the walk is aborting\n", waitedSeconds);
+        else if (!found && !waited)
+            // a synchronous search may not wait: nothing found, the pin stays - the game asks again
+            std::fprintf(stderr, "[ranked] lounge join: a synchronous search did not find %016llX's room (search %d): nothing returned, pin kept\n",
+                         (unsigned long long)g.rematchPeer, g.loungeSearches);
+        else if (found)
+        {
+            use = true;
+            std::fprintf(stderr, "[ranked] lounge join: found %016llX's room after %d s (search %d)\n", (unsigned long long)g.rematchPeer,
+                         waitedSeconds, g.loungeSearches);
+        }
+        else
+        {
+            failed = g.loungeFailed = true;              // the next searches find nothing too: never a stranger's room
+            std::fprintf(stderr, "[ranked] lounge join: waited %d s, %016llX's room never showed up (search %d): pin failed\n",
+                         waitedSeconds, (unsigned long long)g.rematchPeer, g.loungeSearches);
+        }
+    }
+    if (failed) lounge::PinFailed();
+    return use;
+}
+
+void AbortLoungePlan()
+{
+    std::lock_guard l(g_m);
+    if (!g.loungeNext || g.loungeFailed) return;
+    g.loungeFailed = true;                               // the searches until the cancel find nothing (a guest's wait stops)
+    std::fprintf(stderr, "[ranked] lounge pin: aborting (searches find nothing until the walk cancels)\n");
+}
+
+void EndLoungePlan(const char* why)
+{
+    bool republish = false;
+    {
+        std::lock_guard l(g_m);
+        if (!g.loungeNext) return;
+        republish = g.reservedFor != 0 || g.loungeFailed;   // a room that was kept for the cabinet opponent (rarely still up)
+        g.loungeNext = g.loungeFailed = g.loungeJoinPending = false;
+        g.rematchPeer = 0;
+        g.reservedFor = 0;
+        std::fprintf(stderr, "[ranked] lounge pin ended after %d searches: %s\n", g.loungeSearches, why);
+    }
+    if (republish) XSessionRepublish();
 }
 
 void AddReservation(std::vector<mm::Context>& contexts)
 {
     std::lock_guard l(g_m);
-    if (!g.reservedFor) return;
-    contexts.push_back({ kReserveHi, uint32_t(g.reservedFor >> 32) });
-    contexts.push_back({ kReserveLo, uint32_t(g.reservedFor) });
+    // a lounge pin's room is the cabinet opponent's on either side (a guest whose pin failed hosts one: no stranger joins)
+    const uint64_t peer = g.reservedFor ? g.reservedFor : g.loungeNext ? g.rematchPeer : 0;
+    if (!peer) return;
+    contexts.push_back({ kReserveHi, uint32_t(peer >> 32) });
+    contexts.push_back({ kReserveLo, uint32_t(peer) });
 }
 
 bool ReservedForOther(const mm::SessionRecord& record)
@@ -391,16 +527,43 @@ void Frame()
             if (server->TakeNotice(text)) Note("SERVER", Wrap(text, 52), 9000);
         }
 
-    bool republish = false;
+    bool republish = false, pinFailed = false;
     Ask ask;
     std::string text, why;
     bool mine = false;
+    // a lounge host's window ran out: is the guest in the room (the match's datagrams come from it)? Then not yet
+    uint64_t guest = 0;
+    {
+        std::lock_guard l(g_m);
+        if (g.loungeNext && !g.loungeFailed && g.reservedFor && clock::now() >= g.reservedEnd) guest = g.reservedFor;
+    }
+    // (not under g_m: xsession.cpp calls AddReservation under its own lock); or the hosted room has a second member
+    const int64_t silence = guest ? XSocketMatchSilenceMs(guest) : -1;   // match packets only (lounge pings flow anyway)
+    const bool datagrams = guest && XSocketMatchPeer() == guest && silence >= 0 && silence < kLeftSilenceMs;
+    const bool guestHere = guest && (datagrams || XSessionHostedHasGuest());
     {
         std::lock_guard l(g_m);
         if (g.reservedFor && clock::now() >= g.reservedEnd)
         {
-            g.reservedFor = 0;                           // the guest never came: the room is open to anyone
-            republish = true;
+            if (!g.loungeNext)
+            {
+                g.reservedFor = 0;                       // the guest never came: the room is open to anyone
+                republish = true;
+            }
+            else if (!g.loungeFailed && guest == g.reservedFor && guestHere)
+            {
+                g.reservedEnd = clock::now() + std::chrono::seconds(5);   // joining: the session starts soon
+                std::fprintf(stderr, "[ranked] lounge host window over, but %016llX is joining (%s): 5 s more\n", (unsigned long long)guest,
+                             datagrams ? "its datagrams come" : "it is in the room");
+            }
+            else if (!g.loungeFailed)
+            {
+                // a lounge room never opens to anyone: the pin failed, the room stays reserved until the walk cancels it
+                g.loungeFailed = pinFailed = true;
+                std::fprintf(stderr, "[ranked] lounge host reservation expired after %lld s: %016llX never joined (%d searches): pin failed\n",
+                             (long long)std::chrono::duration_cast<std::chrono::seconds>(clock::now() - g.loungeReserveStart).count(),
+                             (unsigned long long)g.reservedFor, g.loungeSearches);
+            }
         }
         if (g.ask == Ask::Asking && clock::now() >= g.askEnd)
             DeclineLocked(g.mine ? "Your opponent did not answer." : "No answer.");
@@ -415,6 +578,7 @@ void Frame()
         }
     }
     if (republish) XSessionRepublish();
+    if (pinFailed) lounge::PinFailed();
 
     if (ask != Ask::Asking)
     {

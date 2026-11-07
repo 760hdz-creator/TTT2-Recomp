@@ -323,7 +323,8 @@ uint32_t Search(uint8_t* base, uint32_t b)
     const bool rankedSearch = gameType != wanted.end() && gameType->second == 0;
     // after a ranked match both players agreed to a rematch (ranked_match.h): one hosts (finds nothing), the other
     // looks for that room only
-    // and a FIGHTING LOUNGE cabinet's match (unranked, PLAYER MATCH): the same, with the cabinet opponent
+    // and a FIGHTING LOUNGE cabinet's match (unranked, PLAYER MATCH): the same, with the cabinet opponent, for every
+    // search while the pin lives (it never falls back to an ordinary search)
     const ranked::SearchPlan plan = rankedSearch || ranked::LoungePlanned() ? ranked::BeforeSearch(t_asyncSearch) : ranked::SearchPlan{};
     if (plan.kind == ranked::SearchPlan::Host)
     {
@@ -349,15 +350,25 @@ uint32_t Search(uint8_t* base, uint32_t b)
     list();
     if (onlyHost)
     {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-        while (found.empty() && t_asyncSearch && std::chrono::steady_clock::now() < until)
+        // a lounge pin waits longer (the host may still be picking its fighters) and stops once the pin ends (the
+        // search was cancelled) or fails
+        const auto from = std::chrono::steady_clock::now();
+        const auto until = from + std::chrono::seconds(plan.lounge ? ranked::LoungeJoinWaitSeconds() : 15);
+        while (found.empty() && t_asyncSearch && std::chrono::steady_clock::now() < until && (!plan.lounge || ranked::LoungeWaiting(plan.gen)))
         {
             std::this_thread::sleep_for(std::chrono::seconds(1));
             list();
         }
         Log("searchrematchjoin", "XSessionSearch: rematch - %s %016llX's room", found.empty() ? "did not find" : "found",
             (unsigned long long)onlyHost);
-        if (found.empty())
+        if (plan.lounge)
+        {
+            // a synchronous search (no wait) that found nothing does not fail the pin: nothing returned, the game asks again
+            if (!ranked::LoungeJoinDone(plan.gen, !found.empty(), t_asyncSearch,
+                                        int(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - from).count())))
+                return WriteResults(base, {}, results, size);   // never a stranger's room
+        }
+        else if (found.empty())
         {
             ranked::JoinNotFound();
             onlyHost = 0;
@@ -520,6 +531,24 @@ void XSessionRepublish()
     std::lock_guard l(g_mutex);
     for (const auto& [handle, s] : g_sessions)
         if (s.created) Publish(s);
+}
+
+// A hosted matchmaking session has a member besides this game's own players (ranked_match.cpp: a lounge host's guest
+// is joining - its window is not over yet). Members are added by XSessionJoinRemote (xuids).
+bool XSessionHostedHasGuest()
+{
+    std::lock_guard l(g_mutex);
+    for (const auto& [handle, s] : g_sessions)
+    {
+        if (!s.created || s.state == State::Deleted || !(s.flags & kHost) || !(s.flags & kMatchmaking)) continue;
+        for (const Member& m : s.members)
+        {
+            bool local = !m.xuid;
+            for (uint32_t u = 0; u < 4 && !local; ++u) local = m.xuid == xlive::OnlineXuid(u);
+            if (!local) return true;
+        }
+    }
+    return false;
 }
 
 // ---- session handles ------------------------------------------------------------------------------

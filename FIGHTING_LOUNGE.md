@@ -28,9 +28,14 @@ Known limits and open items:
   two PCs over Steam (relays, real Steam IDs).
 - A host that stalls for more than 12 seconds without leaving splits the lounge in two (its members elect a new
   host; nothing merges lounges yet). A crashed host's lounge record stays listed until it goes stale.
-- If the pinned search does not happen (the plan lasts 2 minutes from Ready, and character select now comes before
-  the search), the match is an ordinary unranked search: the lounge does not hear that it ended, and over Steam it
-  could pair a stranger. The joining side waits 15 seconds for the host's room.
+- The pin never falls back to an ordinary search (2026-11-07, not yet tested in game): every search is pinned until
+  the match starts or the walk ends. The joining side waits 60 seconds for the host's room; the host's room waits
+  120 seconds from its first search for its guest. If either runs out, or a player cancels the search by hand, that
+  player's search is cancelled (START, the window's A) and the player walked back to the lounge ("The match could
+  not start."); its game reports the match as never started (a Result whose winner is all ones), and the host
+  reopens the cabinet with both players seated and not ready. The other player sees the cabinet open and walks back
+  too. A host of an older version takes that report as "winner not known" (MATCH OVER after 30 seconds, seat 2
+  rotates). Two players that both stay in character select are not timed out.
 
 ## Grid and local courtyard (2026-10-25)
 

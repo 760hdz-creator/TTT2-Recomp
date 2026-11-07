@@ -149,6 +149,35 @@ int main() {
     CHECK(g.cab[0].seat[0] == 3 && g.cab[0].seat[1] == 2 && g.cab[0].queue.size() == 2);
     CabinetAction(-1, false); CabinetAction(20, false);
     CHECK(g.cab[0].seat[0] == 3);
+    // a match that never started (kNeverStarted): both stay seated, readiness reset, no rotation, no result
+    auto result = [&](uint64_t peer, uint32_t match, uint64_t winner) {
+        Writer w(Result); w.U8(0); w.U32(match); w.U64(winner);
+        Reader r(w.b.data()+2, w.b.size()-2); HostHandleLocked(peer, Result, r, out);
+    };
+    action(3,0,Ready); action(2,0,Ready);
+    CHECK(g.cab[0].state == Playing && g.cab[0].match == 2);
+    const std::string last = g.cab[0].last;
+    result(4, 2, kNeverStarted); CHECK(g.cab[0].state == Playing);   // not a player of it
+    result(3, 1, kNeverStarted); CHECK(g.cab[0].state == Playing);   // an older match
+    result(3, 2, kNeverStarted);
+    CHECK(g.cab[0].state == Open && g.cab[0].seat[0] == 3 && g.cab[0].seat[1] == 2);
+    CHECK(!g.cab[0].ready[0] && !g.cab[0].ready[1] && g.cab[0].last == last && g.cab[0].reports == 0);
+    CHECK(g.cab[0].queue == std::vector<uint64_t>({4,1}));
+    result(2, 2, kNeverStarted);                                       // the other player's report, late
+    CHECK(g.cab[0].state == Open && g.cab[0].seat[1] == 2 && g.cab[0].queue.size() == 2);
+    action(3,0,Ready); CHECK(g.cab[0].ready[0] && g.cab[0].state == Open);   // ready again
+    // a plain winner-0 report still waits for the second, then rotates seat 2
+    action(2,0,Ready); CHECK(g.cab[0].state == Playing && g.cab[0].match == 3);
+    result(3, 3, 0); CHECK(g.cab[0].state == Playing && g.cab[0].reports == 1);
+    result(2, 3, 0);
+    CHECK(g.cab[0].state == Open && g.cab[0].last == "MATCH OVER" && g.cab[0].seat[0] == 3 && g.cab[0].seat[1] == 4);
+    CHECK(g.cab[0].queue == std::vector<uint64_t>({1,2}));
+    // a seated player who left the lounge during a match that never started: the seat is filled from the queue
+    action(3,0,Ready); action(4,0,Ready); CHECK(g.cab[0].state == Playing && g.cab[0].match == 4);
+    UnseatLocked(4); std::erase_if(g.members, [](const Member& m) { return m.peer == 4; });
+    CHECK(g.cab[0].seat[1] == 4);
+    result(3, 4, kNeverStarted);
+    CHECK(g.cab[0].state == Open && g.cab[0].seat[0] == 3 && g.cab[0].seat[1] == 1 && g.cab[0].queue == std::vector<uint64_t>({2}));
     std::printf("PASS %d live lounge readiness/queue/rotation/request checks\n", checks);
 }
 '''

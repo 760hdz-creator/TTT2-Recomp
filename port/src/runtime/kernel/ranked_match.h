@@ -30,14 +30,29 @@ struct SearchPlan
 {
     enum Kind { Normal, Host, Join } kind = Normal;   // Host: find nothing (the game hosts); Join: only `peer`'s room
     uint64_t peer = 0;
+    bool lounge = false;                               // a lounge cabinet's pin: Join waits LoungeJoinWaitSeconds, never falls back
+    uint32_t gen = 0;                                  // the lounge pin's generation (LoungeWaiting / LoungeJoinDone)
 };
 SearchPlan BeforeSearch(bool canWait);
 void JoinNotFound();                                    // the rematch room never showed up: back to normal searches
-// The FIGHTING LOUNGE (lounge.h): the next search - PLAYER MATCH's QUICK MATCH, unranked - plays `peer` alone, as an
+// The FIGHTING LOUNGE (lounge.h): the searches - PLAYER MATCH's QUICK MATCH, unranked - play `peer` alone, as an
 // agreed rematch does (the lower peer id hosts a room reserved for the other), and no rematch question follows it.
-// LoungePlanned: such a search is due (xsession.cpp then plans any search, not only ranked ones).
+// The pin never falls back to an ordinary search: every search is pinned until the match starts or the lounge ends it
+// (EndLoungePlan: the walk ended, the search was cancelled). It fails when the guest does not find the host's room
+// within 60 s (LoungeJoinDone) or the host's guest has not come 120 s after the host's first search (Frame); then
+// every search finds nothing (the room stays reserved) and lounge::PinFailed walks the player back.
+// LoungePlanned: the pin lives (xsession.cpp then plans any search, not only ranked ones).
 void PlanLoungeMatch(uint64_t peer);
 bool LoungePlanned();
+int LoungeSearches();                                   // the pin's searches so far (0: none yet - character select)
+int LoungeJoinWaitSeconds();
+bool LoungeWaiting(uint32_t gen);                       // pin `gen` lives and has not failed (a pinned Join keeps waiting)
+bool LoungeJoinPending();                               // a pinned Join search is out (the game shows BEGIN SEARCH's page)
+// A pinned Join's wait is over (xsession.cpp): true - join the room found; false - return nothing (no fallback).
+// `waited`: the search could wait (async); a synchronous one that found nothing leaves the pin as it is.
+bool LoungeJoinDone(uint32_t gen, bool found, bool waited, int waitedSeconds);
+void AbortLoungePlan();                                 // the lounge walks back: fail the pin (no PinFailed), searches find nothing
+void EndLoungePlan(const char* why);
 
 // Session records: a rematch host's room carries the peer it waits for (two contexts); other searchers skip it.
 void AddReservation(std::vector<mm::Context>& contexts);

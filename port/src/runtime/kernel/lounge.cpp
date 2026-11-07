@@ -32,7 +32,10 @@ constexpr int kCabinets = 20, kMaxMembers = 32, kRows = 8;  // kRows: menu_doc.c
 constexpr size_t kChatLength = 80, kChatKept = 20;
 constexpr int64_t kPingMs = 2000, kMemberTimeoutMs = 10000, kHostTimeoutMs = 12000, kSnapshotMs = 3000;
 constexpr int64_t kMigrateJoinMs = 12000;                  // a host migration: how long the elected game has to answer
-constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kA = 0x1000, kB = 0x2000, kX = 0x4000;
+constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kStart = 0x0010, kA = 0x1000, kB = 0x2000, kX = 0x4000;
+// A Result's winner: the match never started (its pinned search failed or was cancelled) - the host reopens the
+// cabinet with both players seated. Never a peer id; a host of an older version takes it as "winner not known".
+constexpr uint64_t kNeverStarted = ~0ull;
 constexpr uint32_t kHintX = 57383;                         // the X key's help number (server_ui.cpp)
 
 const char* const kFrame = "FrameOnlineLounge";
@@ -124,7 +127,8 @@ struct Member { uint64_t peer = 0; std::string name; int64_t heardMs = 0; };
 struct ChatLine { std::string name, text; };
 enum class Phase { Off, Searching, Joining, In };
 // The walk from the lounge to a cabinet's match and back (main thread).
-enum class Walk { None, LeavePage, ToPlayerMatch, ToQuickMatch, Searching, InMatch, Back, ToLounge };
+// Abort: the match will not start - the search is cancelled (START, the window's A) and the player walked back.
+enum class Walk { None, LeavePage, ToPlayerMatch, ToQuickMatch, Searching, InMatch, Back, ToLounge, Abort };
 
 struct State
 {
@@ -151,6 +155,9 @@ struct State
     int winnerSide = -1;
     bool overPending = false;
     bool overEnded = false;
+    bool matchStarted = false;                            // its session started (ranked::SessionStarted): never aborted then
+    bool notStartedSent = false;                          // its kNeverStarted report went to the host (once a match)
+    bool pinFailed = false;                               // its pinned search failed (ranked): walk back
     // this game's last report (Result), kept for a new host until a snapshot shows the cabinet moved on
     int resultCab = -1;
     uint32_t resultMatch = 0;
@@ -249,6 +256,7 @@ void StartLocked(int i, std::vector<Out>& out)
             g.matchCab = i;
             g.match = c.match;
             g.opponent = c.seat[1 - s];
+            g.matchStarted = g.pinFailed = g.notStartedSent = false;
         }
         else out.push_back({ c.seat[s], w.b });
     }
@@ -273,6 +281,24 @@ void FinishLocked(int i, std::vector<Out>& out)
         FillLocked(c);
     }
     (void)out;
+}
+
+// The match at cabinet i never started (a player's pinned search failed or was cancelled: kNeverStarted): the cabinet
+// opens again as it was - both players seated, readiness reset, no rotation, no result. A seat whose player left the
+// lounge meanwhile (seats of a match being played stay, UnseatLocked) is freed and filled from the queue.
+void ReopenLocked(int i)
+{
+    Cabinet& c = g.cab[i];
+    c.state = Open;
+    c.ready[0] = c.ready[1] = false;
+    c.winner = 0;
+    c.reports = 0;
+    c.firstReportMs = 0;
+    for (int s = 0; s < 2; ++s)
+        if (c.seat[s] && !MemberOf(c.seat[s])) c.seat[s] = 0;
+    FillLocked(c);
+    std::fprintf(stderr, "[lounge] cabinet %s: match %u never started - cabinet reopened, %016llX and %016llX still seated\n",
+                 CabinetName(i).c_str(), c.match, (unsigned long long)c.seat[0], (unsigned long long)c.seat[1]);
 }
 
 void HostHandleLocked(uint64_t from, Msg type, Reader& r, std::vector<Out>& out)
@@ -364,6 +390,13 @@ void HostHandleLocked(uint64_t from, Msg type, Reader& r, std::vector<Out>& out)
         if (!r.ok || i >= kCabinets) return;
         Cabinet& c = g.cab[i];
         if (c.state != Playing || c.match != match || SeatOf(c, from) < 0) return;   // late, duplicate or not a player
+        if (winner == kNeverStarted)
+        {
+            // one report is enough: the other player may still wait in its search (the snapshot walks it back)
+            ReopenLocked(i);
+            changed = true;
+            break;
+        }
         if (!c.winner && SeatOf(c, winner) >= 0) c.winner = winner;
         if (++c.reports == 1) c.firstReportMs = NowMs();
         if (c.reports >= 2 || c.winner) FinishLocked(i, out);
@@ -550,6 +583,7 @@ void LeaveLounge()
         g.startPending = g.overPending = false;
     }
     std::fprintf(stderr, "[lounge] left\n");
+    ranked::EndLoungePlan("left the lounge");
     SendAll(out);
     if (record) std::thread([record] { mm::Remove(record); }).detach();
 }
@@ -581,6 +615,17 @@ struct Ui
     int resultSteps = 0;                                  // Walk::Back on the result menu: DOWN presses made blind (> kReturnToMenuPlace: A sent)
     bool resultCursorSeen = false;                        // the result menu's cursor was read: no blind presses then
     int searchPresses = 0;                                // Walk::Searching: A presses made on BEGIN SEARCH (capped)
+    int abortPresses = 0;                                 // Walk::Abort: presses made (the log's count)
+    int abortLogged = 0;                                  // Walk::Abort: its waits, logged once each (1 datagrams, 2 join, 4 slower, 8 stopped)
+    int abortStep = 0;                                    // Walk::Abort in the practice fight: 0 START next, 1 its box's A next
+    bool abortReport = false;                             // Walk::Abort: its kNeverStarted report is due once past its guards
+    std::string abortRaw;                                 // Walk::Abort: the RAW report and the pin's searches since abortRawSinceMs
+    int abortSearches = 0;
+    int64_t abortRawSinceMs = 0;
+    bool pendingPageLogged = false;                       // BEGIN SEARCH's page during a pending pinned join: logged once a match
+    // InMatch / Abort: since when the RAW report has named a page with no window and no pinned join search out (0: not)
+    int64_t offSinceMs = 0;
+    Walk lastWalk = Walk::None;                           // the walk as the last frame left it (its end ends the pin)
     int64_t nextPingMs = 0, nextSnapshotMs = 0, nextPublishMs = 0;
 } ui;
 
@@ -921,6 +966,81 @@ void PageFrame(PPCContext& ctx, uint8_t* base)
     ui.mask = ui.walk != Walk::None ? uint16_t(0xFFFF) : uint16_t(0xFFFF & ~kA & ~kB & ~kX & ~(c == kRows - 1 ? kDown : 0) & ~(c == 0 ? kUp : 0));
 }
 
+// ---- a cabinet match that will not start (main thread)
+// Off the search screens: the RAW report names a page, no window shows and no pinned join search is out, this long
+// (Frame keeps ui.offSinceMs). A page passed on the way (the game between a search's answer and the next screen) is not.
+constexpr int64_t kOffSearchMs = 1000;
+int64_t OffSearchMs(int64_t t) { return ui.offSinceMs ? t - ui.offSinceMs : -1; }
+
+void CouldNotStartNote()
+{
+    toast::Note n;
+    n.title = "FIGHTING LOUNGE";
+    n.lines = { "The match could not start.", "Back to the lounge." };
+    toast::Show(n, 6000);
+}
+
+// The host reopens the cabinet with both players seated (a Result with kNeverStarted, kept for a new host as any
+// report): sent once a match - when the pin fails (the other player is freed at once), or at ReportNotStarted.
+void SendNotStarted(const char* why, int64_t onlyMatch = -1)
+{
+    int cab;
+    uint32_t match;
+    {
+        std::lock_guard l(g_m);
+        if (g.matchCab < 0 || g.matchStarted || g.notStartedSent || (onlyMatch >= 0 && g.match != uint32_t(onlyMatch))) return;
+        g.notStartedSent = true;
+        cab = g.matchCab;
+        match = g.match;
+        g.resultCab = cab;
+        g.resultMatch = match;
+        g.resultWinner = kNeverStarted;
+    }
+    std::fprintf(stderr, "[lounge] cabinet %s: match %u never started (%s): reported to the host\n", CabinetName(cab).c_str(), match, why);
+    Writer w(Result);
+    w.U8(uint8_t(cab));
+    w.U32(match);
+    w.U64(kNeverStarted);
+    Request(w);
+}
+
+// This game is off the search screens (or the walk ended): its match cannot start now. The pin ends, and the host
+// hears of it if it has not yet (SendNotStarted).
+void ReportNotStarted(const char* why)
+{
+    uint32_t match;
+    {
+        std::lock_guard l(g_m);
+        if (g.matchCab < 0 || g.matchStarted) return;
+        match = g.match;
+    }
+    SendNotStarted(why, match);
+    {
+        // the same match only (a Start for the next one may have come between the locks)
+        std::lock_guard l(g_m);
+        if (g.matchCab < 0 || g.matchStarted || g.match != match) return;
+        g.matchCab = -1;
+        g.pinFailed = false;
+    }
+    ranked::EndLoungePlan(why);
+}
+
+// The pin failed here (`report`: the host hears of it as soon as Walk::Abort is past its guards - not while the
+// match may be starting), or the cabinet reopened (the other player's failed or was cancelled): cancel the search and
+// walk back. The pin stays failed (searches find nothing, the room stays reserved) until off the search screens.
+void StartAbort(const char* why, bool report)
+{
+    std::fprintf(stderr, "[lounge] pin failed (%s): aborting, walk %d\n", why, int(ui.walk));
+    ranked::AbortLoungePlan();
+    ui.abortReport = report;
+    ui.walk = Walk::Abort;
+    ui.abortPresses = ui.abortLogged = ui.abortStep = 0;
+    ui.abortRaw.clear();
+    ui.walkUntilMs = NowMs() + 30000;                     // then slower, never given up (Walk::Abort)
+    ui.nextPulseMs = NowMs() + 1000;                      // a guest's search thread sees the failed pin first
+    CouldNotStartNote();
+}
+
 // The walk to a cabinet's match (unranked): off the page, PLAYER MATCH on the ONLINE MODE menu (UP / DOWN until
 // there, A), then QUICK MATCH (A), then BEGIN SEARCH (A); the players pick their fighters and the search finds the
 // cabinet opponent alone (ranked::PlanLoungeMatch). After the match: back to the ONLINE MODE menu (B, a question's
@@ -928,7 +1048,8 @@ void PageFrame(PPCContext& ctx, uint8_t* base)
 void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
 {
     const int64_t t = NowMs();
-    if (ui.walk != Walk::None && ui.walk != Walk::InMatch && t > ui.walkUntilMs)
+    // Walk::Abort never gives up: the walk's end would end the pin while the search may still run (a stranger's room)
+    if (ui.walk != Walk::None && ui.walk != Walk::InMatch && ui.walk != Walk::Abort && t > ui.walkUntilMs)
     {
         std::fprintf(stderr, "[lounge] walk %d gave up on frame %s\n", int(ui.walk), frame.c_str());
         ui.walk = Walk::None;
@@ -1042,6 +1163,145 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
         if (frame == kFrame) { ui.walk = Walk::None; break; }
         if (frame == kOnlineMenu) { menu_host::ShowFrame(ctx, base, kFrame); ui.nextPulseMs = t + 1500; }
         break;
+    case Walk::InMatch:
+    {
+        // back on QUICK MATCH's pages before the match started (the RAW report: ui.frame still names BEGIN SEARCH's
+        // page): the player cancelled the search by hand, or left character select - the pin ends, the cabinet reopens.
+        // MEASURED 2026-11-07: while a pinned join search is out the game shows BEGIN SEARCH's page - not a cancel; so
+        // only after a second there with no window and no join search out (OffSearchMs)
+        if (OffSearchMs(t) < kOffSearchMs ||
+            (ui.candidate != kQuickMatchFrame && ui.candidate != kPlayerMatchFrame && ui.candidate != kOnlineMenu))
+            break;
+        bool pending;
+        {
+            std::lock_guard l(g_m);
+            pending = g.matchCab >= 0 && !g.matchStarted;
+        }
+        if (!pending) break;
+        std::fprintf(stderr, "[lounge] search cancelled by hand (now on %s): back to the lounge\n", ui.candidate.c_str());
+        CouldNotStartNote();
+        ReportNotStarted("search cancelled by hand");
+        ui.walk = Walk::Back;
+        ui.resultSteps = 0;
+        ui.resultCursorSeen = false;
+        ui.walkUntilMs = t + 60000;
+        ui.nextPulseMs = t + 700;
+        break;
+    }
+    case Walk::Abort:
+    {
+        // MEASURED 2026-11-06: in the search's practice fight (RAW report "(none)") START opens "Cancel search?"
+        // (A: OK), which returns to BEGIN SEARCH's page; from a named page on, Walk::Back. Character select (also
+        // "(none)", no search yet) is left with B. START never while a window shows or once the match started.
+        // The pin ends only once off the search screens (a named page, no window, no join search out, for a second);
+        // until then it stays failed (searches find nothing, the room stays reserved). Past 30 s the presses come every
+        // 5 s instead of giving up: a walk that ended would end the pin, and the lounge would take the player as idle.
+        bool started;
+        uint64_t opponent;
+        {
+            std::lock_guard l(g_m);
+            started = g.matchStarted;
+            opponent = g.opponent;
+        }
+        if (started)
+        {
+            ui.walk = Walk::InMatch;
+            std::fprintf(stderr, "[lounge] abort walk: the match started meanwhile - not aborted\n");
+            break;
+        }
+        auto once = [](int bit, const char* text) {
+            if (ui.abortLogged & bit) return;
+            ui.abortLogged |= bit;
+            std::fprintf(stderr, "[lounge] abort walk: %s\n", text);
+        };
+        // the opponent's match datagrams come (a guest joining the room): nothing pressed, the match may start
+        const int64_t silence = opponent ? XSocketMatchSilenceMs(opponent) : -1;   // match packets only (lounge pings flow anyway)
+        if (opponent && XSocketMatchPeer() == opponent && silence >= 0 && silence < 3000)
+        {
+            once(1, "the opponent's match datagrams come - waiting, nothing pressed");
+            ui.nextPulseMs = t + 500;
+            break;
+        }
+        // a pinned join search is out (BEGIN SEARCH's page): the failed pin ends its wait within a second
+        if (ranked::LoungeJoinPending())
+        {
+            once(2, "the pinned join search is still out - waiting for it to return, nothing pressed");
+            ui.nextPulseMs = t + 500;
+            break;
+        }
+        // past the guards (not starting, no match datagrams, no join search out): the host reopens the cabinet now
+        if (ui.abortReport)
+        {
+            ui.abortReport = false;
+            SendNotStarted("the pinned search failed");
+        }
+        const int64_t slow = t > ui.walkUntilMs ? 5000 : 0;
+        if (slow) once(4, "30 s without leaving the search screens - pressing every 5 s from now (the pin stays failed)");
+        // two minutes on the same unnamed screen with no new search: an unknown screen - stop pressing (the pin stays
+        // failed), and go on once the RAW report or the search count changes
+        const int searches = ranked::LoungeSearches();
+        if (ui.candidate != ui.abortRaw || searches != ui.abortSearches)
+        {
+            ui.abortRaw = ui.candidate;
+            ui.abortSearches = searches;
+            ui.abortRawSinceMs = t;
+            ui.abortLogged &= ~8;
+        }
+        if (ui.candidate.rfind("Frame", 0) != 0 && ui.abortStep == 0 && t - ui.abortRawSinceMs >= 120000)
+        {
+            once(8, "2 minutes on an unnamed screen with no new search - nothing pressed until it changes (the pin stays failed)");
+            ui.nextPulseMs = t + 1000;
+            break;
+        }
+        const bool window = menu_host::WindowShowing(ctx, base);
+        const bool named = ui.candidate.rfind("Frame", 0) == 0;
+        if (ui.abortStep == 1 && named)
+        {
+            // the START already left the practice fight (or never reached it): an A on a page would choose BEGIN SEARCH
+            ui.abortStep = 0;
+            std::fprintf(stderr, "[lounge] abort walk: the box's A skipped - already on %s\n", ui.candidate.c_str());
+        }
+        if (ui.abortStep == 1)
+        {
+            // MEASURED 2026-11-07: "Cancel search?" does not show as a window (WindowShowing false): its A comes 1.2 s
+            // after the START regardless, then 3 s for the RAW report to change before the next START
+            HostPulseButtons(kA);
+            ui.abortStep = 0;
+            ui.nextPulseMs = t + (std::max)(int64_t(3000), slow);
+            std::fprintf(stderr, "[lounge] abort walk: A (the \"Cancel search?\" box, window %d, press %d)\n", int(window), ++ui.abortPresses);
+        }
+        else if (!window && named)
+        {
+            if (ui.candidateFrames < 8 || OffSearchMs(t) < kOffSearchMs) { ui.nextPulseMs = t + 200; break; }   // settling: nothing pressed
+            std::fprintf(stderr, "[lounge] abort walk: off the search screens (on %s)\n", ui.candidate.c_str());
+            ReportNotStarted("the pin failed");
+            ui.walk = ui.candidate == kFrame ? Walk::None : Walk::Back;
+            ui.resultSteps = 0;
+            ui.resultCursorSeen = false;
+            ui.walkUntilMs = t + 60000;
+            ui.nextPulseMs = t + 700;
+        }
+        else if (window)
+        {
+            HostPulseButtons(kA);
+            ui.nextPulseMs = t + (std::max)(int64_t(1500), slow);
+            std::fprintf(stderr, "[lounge] abort walk: A (a window, press %d)\n", ++ui.abortPresses);
+        }
+        else if (searches > 0 && !named)                  // START only off the named pages (the practice fight)
+        {
+            HostPulseButtons(kStart);
+            ui.abortStep = 1;                             // its box's A next (WindowShowing does not see the box)
+            ui.nextPulseMs = t + 1200;
+            std::fprintf(stderr, "[lounge] abort walk: START (the search's practice fight, press %d)\n", ++ui.abortPresses);
+        }
+        else
+        {
+            HostPulseButtons(kB);
+            ui.nextPulseMs = t + (std::max)(int64_t(700), slow);
+            std::fprintf(stderr, "[lounge] abort walk: B (no search yet - character select, press %d)\n", ++ui.abortPresses);
+        }
+        break;
+    }
     default:
         break;
     }
@@ -1325,6 +1585,10 @@ void PeerMessage(uint64_t from, const uint8_t* data, size_t size)
                 g.matchCab = i;
                 g.match = match;
                 g.opponent = opponent;
+                g.matchStarted = g.pinFailed = g.notStartedSent = false;
+                // as the host's next snapshot will say: a snapshot from before it is not "the cabinet reopened"
+                g.cab[i].state = Playing;
+                g.cab[i].match = match;
                 break;
             }
             case Closed:
@@ -1380,6 +1644,22 @@ void MatchWinner(int side)
     if (g.matchCab < 0) return;
     g.winnerSide = side;
     std::fprintf(stderr, "[lounge] match end: side %d won\n", side);
+}
+
+void MatchStarted()
+{
+    std::lock_guard l(g_m);
+    if (g.matchCab < 0) return;
+    g.matchStarted = true;
+    g.pinFailed = false;
+    std::fprintf(stderr, "[lounge] cabinet %s: match %u started\n", CabinetName(g.matchCab).c_str(), g.match);
+}
+
+void PinFailed()
+{
+    std::lock_guard l(g_m);
+    if (g.matchCab < 0 || g.matchStarted) return;
+    g.pinFailed = true;
 }
 
 void MatchOver(bool ended)
@@ -1439,6 +1719,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
         {
             ranked::PlanLoungeMatch(opponent);
             ui.walk = Walk::LeavePage;
+            ui.pendingPageLogged = false;
             ui.walkUntilMs = NowMs() + 30000;
             ui.nextPulseMs = NowMs() + 300;
             std::fprintf(stderr, "[lounge] match against %016llX: walking to PLAYER MATCH\n", (unsigned long long)opponent);
@@ -1462,7 +1743,49 @@ void Frame(PPCContext& ctx, uint8_t* base)
             std::fprintf(stderr, "[lounge] cabinet match over (winner %016llX): walking back\n", (unsigned long long)winner);
         }
     }
+    // InMatch / Abort: how long off the search screens (OffSearchMs)
+    if (ui.walk == Walk::InMatch || ui.walk == Walk::Abort)
+    {
+        const bool window = menu_host::WindowShowing(ctx, base);
+        const bool joinPending = ranked::LoungeJoinPending();
+        if (joinPending && reported == kQuickMatchFrame && !ui.pendingPageLogged)
+        {
+            ui.pendingPageLogged = true;
+            std::fprintf(stderr, "[lounge] debug: BEGIN SEARCH's page while the pinned join search is out (window %d, walk %d)\n",
+                         int(window), int(ui.walk));
+        }
+        const bool off = reported.rfind("Frame", 0) == 0 && !window && !joinPending;
+        if (!off) ui.offSinceMs = 0;
+        else if (!ui.offSinceMs) ui.offSinceMs = NowMs();
+    }
+    else ui.offSinceMs = 0;
+    // a match that will not start: its pin failed here, or the host reopened the cabinet (the other player's pin failed
+    // or its search was cancelled). The cabinet's match number tells a snapshot from before Start apart; a match that
+    // started is never aborted (a normal end opens the cabinet while the slower player still is on its result screens).
+    {
+        bool failed = false, reopened = false;
+        {
+            std::lock_guard l(g_m);
+            if (g.matchCab >= 0 && !g.matchStarted)
+            {
+                failed = g.pinFailed;
+                const Cabinet& c = g.cab[g.matchCab];
+                reopened = g.phase == Phase::In && (c.match == g.match ? c.state != Playing : int32_t(c.match - g.match) > 0);
+            }
+            g.pinFailed = false;
+        }
+        const bool toMatch = ui.walk == Walk::LeavePage || ui.walk == Walk::ToPlayerMatch || ui.walk == Walk::ToQuickMatch ||
+                             ui.walk == Walk::Searching || ui.walk == Walk::InMatch;
+        if ((failed || reopened) && toMatch) StartAbort(failed ? "the pinned search failed" : "the host reopened the cabinet", failed);
+    }
     WalkFrame(ctx, base, frame);
+    // the walk's end (back in the lounge, or given up) ends the pin; a match that never started is reported
+    if (ui.walk == Walk::None && ui.lastWalk != Walk::None)
+    {
+        ReportNotStarted("the walk ended");
+        ranked::EndLoungePlan("the walk ended");
+    }
+    ui.lastWalk = ui.walk;
 
     // the page
     if (frame == kFrame)

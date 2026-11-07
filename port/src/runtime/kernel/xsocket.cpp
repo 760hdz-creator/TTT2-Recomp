@@ -172,6 +172,14 @@ std::mutex g_fileMutex;
 std::condition_variable g_fileCv;
 std::vector<FileWait*> g_fileWaits;                         // under g_fileMutex
 std::map<uint64_t, std::chrono::steady_clock::time_point> g_heardFrom;   // peers by their last packet, under g_fileMutex
+// peers by their last match packet (TimeSync, the game's sockets - not files, rematch or lounge messages), under g_fileMutex
+std::map<uint64_t, std::chrono::steady_clock::time_point> g_matchHeardFrom;
+void HeardMatch(uint64_t from)
+{
+    std::lock_guard l(g_fileMutex);
+    if (g_matchHeardFrom.size() > 64) g_matchHeardFrom.clear();
+    g_matchHeardFrom[from] = std::chrono::steady_clock::now();
+}
 
 std::vector<uint8_t> FilePayload(uint64_t owner, const std::string& item)
 {
@@ -233,6 +241,7 @@ void Receive(uint64_t from, net::Channel, const uint8_t* data, size_t size)
     if (h.op == Op::TimeSync)
     {
         g_timeSyncPeer.store(from);
+        HeardMatch(from);
         RollbackTimeSyncReceive(payload, payloadSize);
         return;
     }
@@ -251,6 +260,7 @@ void Receive(uint64_t from, net::Channel, const uint8_t* data, size_t size)
         lounge::PeerMessage(from, payload, payloadSize);
         return;
     }
+    HeardMatch(from);                                       // the game's own sockets: match traffic
     if (h.op == Op::Datagram) g_timeSyncPeer.store(from);   // the match's peer (NACE's datagrams)
     std::lock_guard l(g_m);
     const uint32_t fromAddr = xlive::AddrOfPeer(from);
@@ -371,6 +381,15 @@ int64_t XSocketSilenceMs(uint64_t peer)
     std::lock_guard l(g_fileMutex);
     const auto it = g_heardFrom.find(peer);
     if (it == g_heardFrom.end()) return -1;
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - it->second).count();
+}
+
+// How long since `peer`'s last match packet (XSocketSilenceMs without lounge, rematch and file messages; -1: none).
+int64_t XSocketMatchSilenceMs(uint64_t peer)
+{
+    std::lock_guard l(g_fileMutex);
+    const auto it = g_matchHeardFrom.find(peer);
+    if (it == g_matchHeardFrom.end()) return -1;
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - it->second).count();
 }
 
