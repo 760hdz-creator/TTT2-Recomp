@@ -1030,7 +1030,8 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     const KeyboardPad keys = ReadKeyboardPad();
     const KeyboardPad keyboard = keyboardSeparate ? KeyboardPad{} : keys;
     uint8_t stick1 = 0, stick2 = 0;
-    const uint16_t keyboardButtons = keyboard.buttons | (script ? ScriptButtons(*script, elapsedMs, 0, &stick1) : 0);
+    const uint16_t scriptButtons = script ? ScriptButtons(*script, elapsedMs, 0, &stick1) : 0;
+    const uint16_t keyboardButtons = keyboard.buttons | scriptButtons;
     {
         // Input latency tests: when player 1's buttons change, on the [burst] lines' clock.
         static uint16_t shown = 0;
@@ -1103,6 +1104,9 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
         if (pad.sThumbLX < -16000) physicalButtons |= 0x0004;
         if (pad.sThumbLX > 16000) physicalButtons |= 0x0008;
     }
+    // Scripted/injected test presses (TTT2_INPUT_SCRIPT, pad_inject.txt) act as a controller for the
+    // lounge so tests can drive it; the user's keyboard stays out.
+    physicalButtons |= scriptButtons;
     g_physicalButtons.store(physicalButtons);
 
     auto claimed = [&](int user) {
