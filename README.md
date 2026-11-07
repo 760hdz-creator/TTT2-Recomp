@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases/permalink/latest/downloads/ttt2_setup.exe"><img src=".github/assets/download.png" alt="Download for Windows" width="520"></a>
+  <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases/permalink/latest/downloads/ttt2_setup.zip"><img src=".github/assets/download.png" alt="Download for Windows" width="520"></a>
 </p>
 
 <p align="center">
@@ -55,7 +55,7 @@
 
 ## Install
 
-1. Download **[ttt2_setup.exe](https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases/permalink/latest/downloads/ttt2_setup.exe)** (or pick a version on the [Releases](https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases) page).
+1. Download **[ttt2_setup.zip](https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases/permalink/latest/downloads/ttt2_setup.zip)**, unzip it and run `ttt2_setup.exe` (or pick a version on the [Releases](https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/releases) page, which also has the bare `.exe`).
    The installer isn't code-signed, so Windows or your antivirus may warn about it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 2. Point it at your own *Tekken Tag Tournament 2 (USA, Europe)* Xbox 360 disc image and Title Update 3.
 3. Launch the game from your Desktop or Start menu.
@@ -66,12 +66,21 @@
 > [!NOTE]
 > **Antivirus warnings.** `ttt2_setup.exe` is not code-signed (certificates cost money), so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. It also unpacks and rebuilds the game's files on your PC, so a few antivirus engines flag it on heuristics ("ML score", generic "Malware" names). On VirusTotal it's typically 2 or 3 engines out of about 70. Every release is built from the source in this repo; if you'd rather not trust the download, build it yourself with [BUILDING.md](BUILDING.md).
 
-## What's new in 0.2.9
+## What's new in 0.2.10
+
+- **The updater checks GitLab and GitHub.** It asks both at the same time and offers the newer version, so updates keep working if one of them is down. (From this version on; 0.2.9 finds 0.2.10 on GitLab as usual.)
+- **Fighting Lounge cabinet matches get there and back.** When both players pressed Ready, the game stopped on QUICK MATCH's BEGIN SEARCH page, and after the match it got stuck on the results menu. Both are fixed: it now walks to the search, you pick your fighters, and it brings you back to the lounge afterwards. Tested with three copies of the game on one PC; a match between two PCs over Steam is next.
+- **The installer download is a .zip now.** Unzip it and run `ttt2_setup.exe`. The bare `.exe` is still on the release page, and the in-game updater keeps using it.
+
+## All patch notes
+
+<details>
+<summary><b>0.2.9</b></summary>
 
 - **Classic Offline: the character-select cursor can no longer get stuck.** With only a few fighters unlocked, moving the cursor along a row or column of locked fighters could make it search forever and freeze the screen. Now it stays on the fighter you were on.
 - **Antivirus / SmartScreen note** on the release page and in the Install section: the installer isn't code-signed, so if Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 
-## All patch notes
+</details>
 
 <details>
 <summary><b>0.2.8</b></summary>
