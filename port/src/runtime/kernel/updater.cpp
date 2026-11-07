@@ -23,14 +23,24 @@
 #ifndef TTT2_UPDATE_REPO
 #define TTT2_UPDATE_REPO ""
 #endif
+#ifndef TTT2_UPDATE_GITHUB_REPO
+#define TTT2_UPDATE_GITHUB_REPO ""
+#endif
 
 namespace updater {
 namespace {
 
+// One source's installer for the offered version.
+struct Source
+{
+    std::string name;                   // "GitLab" / "GitHub"
+    std::string url, digest;            // the setup asset's download URL and "sha256:<hex>" (GitHub only)
+    uint64_t size = 0;                  // GitHub only
+};
+
 std::mutex g_mutex;
 Status g_status;
-std::string g_url, g_digest;            // the setup asset's download URL and "sha256:<hex>"
-uint64_t g_size = 0;
+Source g_source, g_fallback;            // the chosen source; the other one when it offers the same version
 std::wstring g_setupPath;               // the downloaded installer
 
 std::wstring Wide(const std::string& s)
@@ -189,9 +199,10 @@ std::string VersionText(std::vector<int> v)
     return s;
 }
 
-// ---- HTTPS GET through WinHTTP (redirects followed); `sink` gets the body in chunks.
+// ---- HTTPS GET through WinHTTP (redirects followed); `sink` gets the body in chunks. `name` (the
+// source, "GitLab") is for the error texts.
 template <typename Sink>
-bool Get(const std::wstring& url, const wchar_t* accept, std::string& error, uint64_t& length, Sink sink)
+bool Get(const std::wstring& url, const wchar_t* accept, const std::string& name, std::string& error, uint64_t& length, Sink sink)
 {
     URL_COMPONENTS u{ sizeof u };
     wchar_t host[256] = {}, path[2048] = {};
@@ -217,14 +228,14 @@ bool Get(const std::wstring& url, const wchar_t* accept, std::string& error, uin
     if (!WinHttpSendRequest(request.h, headers.c_str(), DWORD(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.h, nullptr))
     {
-        error = "no answer from GitLab (error " + std::to_string(GetLastError()) + ")";
+        error = name + " did not answer (error " + std::to_string(GetLastError()) + ")";
         return false;
     }
     DWORD status = 0, size = sizeof status;
     WinHttpQueryHeaders(request.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr);
     if (status == 404) { error = "no release found"; return false; }
-    if (status == 403 || status == 429) { error = "GitLab is limiting requests; try again later"; return false; }
-    if (status != 200) { error = "GitLab answered " + std::to_string(status); return false; }
+    if (status == 403 || status == 429) { error = name + " is limiting requests; try again later"; return false; }
+    if (status != 200) { error = name + " answered " + std::to_string(status); return false; }
     wchar_t len[32] = {};
     size = sizeof len;
     length = WinHttpQueryHeaders(request.h, WINHTTP_QUERY_CONTENT_LENGTH, nullptr, len, &size, nullptr) ? _wcstoui64(len, nullptr, 10) : 0;
@@ -245,46 +256,170 @@ void Set(State state, const std::string& error = {})
     g_status.error = error;
 }
 
-void CheckNow()
+// One source's latest release: its version and installer, or why there is none.
+struct Candidate
 {
-    std::string body, error;
-    uint64_t length = 0;
-    if (Repo().empty()) { Set(State::Failed, "no update source in this build"); return; }
-    // GitLab wants the project path URL-encoded ("group/sub/name" -> "group%2Fsub%2Fname").
-    std::string project;
-    for (const char c : Repo()) project += c == '/' ? std::string("%2F") : std::string(1, c);
-    const std::wstring url = L"https://gitlab.com/api/v4/projects/" + Wide(project) + L"/releases/permalink/latest";
-    if (!Get(url, L"application/json", error, length, [&](const char* d, size_t n) { body.append(d, n); return body.size() < (8u << 20); }))
+    Source source;                      // url empty: the release has no installer
+    std::vector<int> version;
+    std::string title, error;
+    bool Strong() const { return source.size && source.digest.compare(0, 7, "sha256:") == 0; }
+};
+
+std::string Lower(std::string t)
+{
+    std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return t;
+}
+bool IsExe(const std::string& t) { return t.size() > 4 && t.compare(t.size() - 4, 4, ".exe") == 0; }
+
+// A few words for an error, for a message naming both sources (one menu line; the log keeps the full text).
+std::string Short(const std::string& error)
+{
+    static const char* const forms[][2] = {
+        { "did not answer", "no answer" },          { "could not connect", "no connection" },
+        { "limiting requests", "rate limited" },    { "no release found", "no release" },
+        { "no version number", "no version number" }, { "no installer", "no installer" },
+        { "unexpected answer", "bad answer" },      { "checksum", "bad checksum" },
+        { "not an installer", "not an installer" }, { "incomplete", "incomplete" },
+        { "broke off", "broke off" },               { "could not save", "could not save" },
+        { "could not write", "could not save" },    { "no internet", "no internet" },
+    };
+    for (const auto& f : forms)
+        if (error.find(f[0]) != std::string::npos) return f[1];
+    if (const size_t at = error.find(" answered "); at != std::string::npos) return "HTTP " + error.substr(at + 10);
+    return error;
+}
+
+// Failures of one or both sources as one message: one source in full ("GitLab: no release found",
+// "GitLab is limiting requests; ..."), two in short ("GitLab: no answer; GitHub: no release").
+std::string Joined(const std::vector<std::pair<std::string, std::string>>& failures)
+{
+    if (failures.size() == 1)
     {
-        std::fprintf(stderr, "[update] check failed: %s\n", error.c_str());
-        Set(State::Failed, error);
-        return;
+        const auto& [name, error] = failures[0];
+        return error.compare(0, name.size(), name) == 0 ? error : name + ": " + error;
     }
+    std::string out;
+    for (const auto& [name, error] : failures) out += (out.empty() ? "" : "; ") + name + ": " + Short(error);
+    return out;
+}
+
+// Fetches and reads one source's latest release (GitLab when `gitlab`, else GitHub). Touches no shared state.
+Candidate Fetch(bool gitlab)
+{
+    Candidate c;
+    c.source.name = gitlab ? "GitLab" : "GitHub";
+    std::wstring url;
+    if (gitlab)
+    {
+        // GitLab wants the project path URL-encoded ("group/sub/name" -> "group%2Fsub%2Fname").
+        std::string project;
+        for (const char ch : Repo()) project += ch == '/' ? std::string("%2F") : std::string(1, ch);
+        url = L"https://gitlab.com/api/v4/projects/" + Wide(project) + L"/releases/permalink/latest";
+    }
+    else
+        url = L"https://api.github.com/repos/" + Wide(GitHubRepo()) + L"/releases/latest";
+    std::string body;
+    uint64_t length = 0;
+    if (!Get(url, gitlab ? L"application/json" : L"application/vnd.github+json", c.source.name, c.error, length,
+             [&](const char* d, size_t n) { body.append(d, n); return body.size() < (8u << 20); }))
+        return c;
     Parser parser{ body };
     const Json release = parser.Value();
-    if (!parser.ok || release.kind != Json::Object) { Set(State::Failed, "unexpected answer from GitLab"); return; }
+    if (!parser.ok || release.kind != Json::Object) { c.error = c.source.name + " sent an unexpected answer"; return c; }
+    c.title = release["name"].text;
     // The version: the tag when it holds one ("v0.1.8"), else the release name ("TTT2 Installer 0.1.8").
-    std::vector<int> latest = VersionIn(release["tag_name"].text);
-    if (latest.empty()) latest = VersionIn(release["name"].text);
-    // The installer: a release link (assets.links; assets.sources are the source archives) named
-    // ttt2_setup.exe, else the first .exe - by name, or by address when the name has no extension.
-    const auto lower = [](std::string t) {
-        std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        return t;
-    };
-    const auto isExe = [](const std::string& t) { return t.size() > 4 && t.compare(t.size() - 4, 4, ".exe") == 0; };
+    c.version = VersionIn(release["tag_name"].text);
+    if (c.version.empty()) c.version = VersionIn(c.title);
+    if (c.version.empty()) { c.error = "the latest release has no version number"; return c; }
     const Json* asset = nullptr;
-    for (const Json& a : release["assets"]["links"].items)
+    if (gitlab)
     {
-        const std::string name = lower(a["name"].text);
-        const bool exe = isExe(name) || isExe(lower(a["url"].text)) || isExe(lower(a["direct_asset_url"].text));
-        if (name == "ttt2_setup.exe" || (!asset && exe)) asset = &a;
+        // The installer: a release link (assets.links; assets.sources are the source archives) named
+        // ttt2_setup.exe, else the first .exe - by name, or by address when the name has no extension.
+        for (const Json& a : release["assets"]["links"].items)
+        {
+            const std::string name = Lower(a["name"].text);
+            const bool exe = IsExe(name) || IsExe(Lower(a["url"].text)) || IsExe(Lower(a["direct_asset_url"].text));
+            if (name == "ttt2_setup.exe" || (!asset && exe)) asset = &a;
+        }
+        if (asset)
+        {
+            c.source.url = (*asset)["direct_asset_url"].text;
+            if (c.source.url.empty()) c.source.url = (*asset)["url"].text;
+        }                               // GitLab release links carry no checksum or size
+    }
+    else
+    {
+        for (const Json& a : release["assets"].items)
+        {
+            const std::string name = Lower(a["name"].text);
+            if (name == "ttt2_setup.exe" || (!asset && IsExe(name))) asset = &a;
+        }
+        if (asset)
+        {
+            c.source.url = (*asset)["browser_download_url"].text;
+            c.source.digest = (*asset)["digest"].text;          // "sha256:<hex>"; JSON null reads as "null"
+            c.source.size = std::strtoull((*asset)["size"].text.c_str(), nullptr, 10);
+        }
+    }
+    return c;
+}
+
+void CheckNow()
+{
+    const bool gitlab = !Repo().empty(), github = !GitHubRepo().empty();
+    if (!gitlab && !github) { Set(State::Failed, "no update source in this build"); return; }
+    // Both sources at once; either may be down (each bounded by Get's timeouts).
+    Candidate lab, hub;
+    std::thread labThread, hubThread;
+    if (gitlab) labThread = std::thread([&] { lab = Fetch(true); });
+    if (github) hubThread = std::thread([&] { hub = Fetch(false); });
+    if (labThread.joinable()) labThread.join();
+    if (hubThread.joinable()) hubThread.join();
+    std::vector<Candidate*> answered;
+    std::vector<std::pair<std::string, std::string>> failures;     // source, error
+    for (Candidate* c : { gitlab ? &lab : nullptr, github ? &hub : nullptr })
+    {
+        if (!c) continue;
+        if (c->error.empty())
+        {
+            std::fprintf(stderr, "[update] %s: release %s%s\n", c->source.name.c_str(), VersionText(c->version).c_str(),
+                         c->source.url.empty() ? ", no installer" : c->Strong() ? ", installer with size and checksum" : ", installer");
+            answered.push_back(c);
+        }
+        else
+        {
+            std::fprintf(stderr, "[update] %s: %s\n", c->source.name.c_str(), c->error.c_str());
+            failures.emplace_back(c->source.name, c->error);
+        }
     }
     const std::vector<int> current = VersionIn(CurrentVersion());
     std::lock_guard l(g_mutex);
-    g_status.title = release["name"].text;
-    g_status.latest = latest.empty() ? std::string() : VersionText(latest);
-    if (latest.empty()) { g_status.state = State::Failed; g_status.error = "the latest release has no version number"; return; }
+    g_source = g_fallback = Source{};
+    if (answered.empty())
+    {
+        g_status.state = State::Failed;
+        g_status.error = Joined(failures);
+        g_status.latest.clear();
+        g_status.title.clear();
+        g_status.source.clear();
+        std::fprintf(stderr, "[update] check failed: %s\n", g_status.error.c_str());
+        return;
+    }
+    // The higher version wins. For the same version: GitHub with size and checksum (the stronger
+    // check), else GitLab, else GitHub; the other one stays as the download's fallback.
+    std::vector<int> latest;
+    for (const Candidate* c : answered) latest = (std::max)(latest, c->version);
+    std::vector<const Candidate*> offers;
+    for (const Candidate* c : answered)
+        if (c->version == latest) offers.push_back(c);
+    const auto rank = [](const Candidate* c) { return c->source.name == "GitHub" ? (c->Strong() ? 0 : 2) : 1; };
+    std::sort(offers.begin(), offers.end(), [&](const Candidate* a, const Candidate* b) { return rank(a) < rank(b); });
+    std::stable_partition(offers.begin(), offers.end(), [](const Candidate* c) { return !c->source.url.empty(); });
+    g_status.title = offers[0]->title;
+    g_status.latest = VersionText(latest);
+    g_status.source = offers[0]->source.name;
     // Strictly newer only: an equal or older release never replaces this build.
     if (!(latest > current))
     {
@@ -292,13 +427,19 @@ void CheckNow()
         std::fprintf(stderr, "[update] latest release %s, this build %s: up to date\n", g_status.latest.c_str(), CurrentVersion());
         return;
     }
-    if (!asset) { g_status.state = State::Failed; g_status.error = "the release has no installer"; return; }
-    g_url = (*asset)["direct_asset_url"].text;
-    if (g_url.empty()) g_url = (*asset)["url"].text;
-    g_digest.clear();                   // GitLab release links carry no checksum or size
-    g_size = 0;
+    if (offers[0]->source.url.empty())
+    {
+        g_status.state = State::Failed;
+        g_status.error = offers[0]->source.name + "'s release has no installer";
+        std::fprintf(stderr, "[update] %s: %s\n", g_status.latest.c_str(), g_status.error.c_str());
+        return;
+    }
+    g_source = offers[0]->source;
+    if (offers.size() > 1 && !offers[1]->source.url.empty()) g_fallback = offers[1]->source;
     g_status.state = State::Available;
-    std::fprintf(stderr, "[update] %s available (this build %s): %s\n", g_status.latest.c_str(), CurrentVersion(), g_url.c_str());
+    std::fprintf(stderr, "[update] %s available from %s (this build %s): %s\n", g_status.latest.c_str(), g_source.name.c_str(),
+                 CurrentVersion(), g_source.url.c_str());
+    if (!g_fallback.url.empty()) std::fprintf(stderr, "[update] fallback %s: %s\n", g_fallback.name.c_str(), g_fallback.url.c_str());
 }
 
 std::string Sha256Hex(const std::wstring& path)
@@ -324,51 +465,76 @@ std::string Sha256Hex(const std::wstring& path)
     return hex;
 }
 
-void DownloadNow()
+// Downloads one source's installer to `part`; false with `error` when it fails or does not check out.
+bool DownloadFrom(const Source& source, const std::wstring& part, uint64_t& done, std::string& error)
 {
-    std::string url, digest, version;
-    uint64_t expected;
-    {
-        std::lock_guard l(g_mutex);
-        url = g_url; digest = g_digest; expected = g_size; version = g_status.latest;
-    }
-    const std::wstring path = Folder(L"\\update") + L"\\ttt2_setup_" + Wide(version) + L".exe";
-    const std::wstring part = path + L".part";
     HANDLE f = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) { Set(State::Failed, "could not write the download"); return; }
-    std::string error;
-    uint64_t length = 0, done = 0;
+    if (f == INVALID_HANDLE_VALUE) { error = "could not write the download"; return false; }
+    uint64_t length = 0;
+    done = 0;
     bool exe = true;                    // GitLab gives no size or checksum: at least require a Windows program ("MZ")
-    const bool ok = Get(Wide(url), L"application/octet-stream", error, length, [&](const char* d, size_t n) {
+    const bool ok = Get(Wide(source.url), L"application/octet-stream", source.name, error, length, [&](const char* d, size_t n) {
         if (done == 0 && (n < 2 || d[0] != 'M' || d[1] != 'Z')) { exe = false; return false; }
         DWORD put = 0;
         if (!WriteFile(f, d, DWORD(n), &put, nullptr) || put != n) return false;
         done += n;
-        const uint64_t total = length ? length : expected;
+        const uint64_t total = length ? length : source.size;
         std::lock_guard l(g_mutex);
         g_status.percent = total ? int((std::min)(done * 100 / total, uint64_t(99))) : 0;
         return true;
     });
     CloseHandle(f);
-    if (!exe) error = "the download is not an installer (is the release public?)";
-    if (ok && ((expected && done != expected) || (length && done != length))) { error = "the download is incomplete"; }
-    if (ok && error.empty() && digest.compare(0, 7, "sha256:") == 0 && Sha256Hex(part) != digest.substr(7))
+    if (!exe) error = "the download is not an installer; release private?";
+    if (ok && ((source.size && done != source.size) || (length && done != length))) { error = "the download is incomplete"; }
+    if (ok && error.empty() && source.digest.compare(0, 7, "sha256:") == 0 && Sha256Hex(part) != Lower(source.digest.substr(7)))
         error = "the download is damaged (checksum mismatch)";
-    if (!ok || !error.empty())
+    if (ok && error.empty()) return true;
+    DeleteFileW(part.c_str());
+    return false;
+}
+
+void DownloadNow()
+{
+    Source sources[2];
+    std::string version;
     {
-        DeleteFileW(part.c_str());
-        std::fprintf(stderr, "[update] download failed: %s\n", error.c_str());
-        Set(State::Failed, error);
-        return;
+        std::lock_guard l(g_mutex);
+        sources[0] = g_source; sources[1] = g_fallback; version = g_status.latest;
     }
+    const std::wstring path = Folder(L"\\update") + L"\\ttt2_setup_" + Wide(version) + L".exe";
+    const std::wstring part = path + L".part";
+    // The chosen source first; when that fails, the other source's copy of the same version.
+    // The state stays Downloading in between (each state change shows a message box).
+    std::vector<std::pair<std::string, std::string>> failures;     // source, error
+    const Source* used = nullptr;
+    uint64_t done = 0;
+    for (const Source& source : sources)
+    {
+        if (source.url.empty()) continue;
+        {
+            std::lock_guard l(g_mutex);
+            g_status.percent = 0;
+        }
+        std::string error;
+        if (DownloadFrom(source, part, done, error)) { used = &source; break; }
+        std::fprintf(stderr, "[update] download from %s failed: %s\n", source.name.c_str(), error.c_str());
+        failures.emplace_back(source.name, error);
+    }
+    const auto fail = [](const std::string& error) {
+        std::lock_guard l(g_mutex);
+        g_status.state = State::Failed;
+        g_status.error = error;
+        g_status.download = true;
+    };
+    if (!used) { fail(failures.empty() ? "nothing to download" : Joined(failures)); return; }
     DeleteFileW(path.c_str());
-    if (!MoveFileW(part.c_str(), path.c_str())) { Set(State::Failed, "could not save the download"); return; }
+    if (!MoveFileW(part.c_str(), path.c_str())) { fail("could not save the download"); return; }
     std::lock_guard l(g_mutex);
     g_setupPath = path;
     g_status.percent = 100;
     g_status.state = State::Downloaded;
-    std::fprintf(stderr, "[update] %s downloaded (%llu bytes%s)\n", version.c_str(), (unsigned long long)done,
-                 digest.empty() ? "" : ", checksum verified");
+    std::fprintf(stderr, "[update] %s downloaded from %s (%llu bytes%s)\n", version.c_str(), used->name.c_str(), (unsigned long long)done,
+                 used->digest.compare(0, 7, "sha256:") == 0 ? ", checksum verified" : "");
 }
 
 std::wstring ExeDir(std::wstring* exe = nullptr)
@@ -414,22 +580,36 @@ const char* CurrentVersion()
     return v;
 }
 
+namespace {
+// [Update] <key>= in settings.ini overrides the build's value (TTT2_SETTINGS_INI for tests); an
+// empty value turns that source off.
+std::string Setting(const char* key, const char* fallback)
+{
+    std::string ini;
+    if (const char* e = std::getenv("TTT2_SETTINGS_INI"); e && *e) ini = e;
+    else
+    {
+        char dir[MAX_PATH] = {};
+        const DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", dir, MAX_PATH);
+        ini = std::string(n && n < MAX_PATH ? dir : ".") + "\\TTT2Recomp\\settings.ini";
+    }
+    char value[256] = {};
+    GetPrivateProfileStringA("Update", key, fallback, value, sizeof value, ini.c_str());
+    return std::string(value);
+}
+} // namespace
+
 const std::string& Repo()
 {
-    static const std::string repo = [] {
-        // [Update] Repo=owner/name in settings.ini overrides the build's (TTT2_SETTINGS_INI for tests).
-        std::string ini;
-        if (const char* e = std::getenv("TTT2_SETTINGS_INI"); e && *e) ini = e;
-        else
-        {
-            char dir[MAX_PATH] = {};
-            const DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", dir, MAX_PATH);
-            ini = std::string(n && n < MAX_PATH ? dir : ".") + "\\TTT2Recomp\\settings.ini";
-        }
-        char value[256] = {};
-        GetPrivateProfileStringA("Update", "Repo", TTT2_UPDATE_REPO, value, sizeof value, ini.c_str());
-        return std::string(value);
-    }();
+    // [Update] Repo=group/project
+    static const std::string repo = Setting("Repo", TTT2_UPDATE_REPO);
+    return repo;
+}
+
+const std::string& GitHubRepo()
+{
+    // [Update] GitHubRepo=owner/name
+    static const std::string repo = Setting("GitHubRepo", TTT2_UPDATE_GITHUB_REPO);
     return repo;
 }
 
@@ -442,6 +622,7 @@ void Check()
         if (g_status.state == State::Checking || g_status.state == State::Downloading) return;
         g_status.state = State::Checking;
         g_status.error.clear();
+        g_status.download = false;
     }
     std::thread(CheckNow).detach();
 }
@@ -450,12 +631,18 @@ void Download()
 {
     {
         std::lock_guard l(g_mutex);
-        if (g_status.state != State::Available && !(g_status.state == State::Failed && !g_url.empty())) return;
-        g_status.state = State::Downloading;
-        g_status.percent = 0;
-        g_status.error.clear();
+        if (g_status.state != State::Available && g_status.state != State::Failed) return;
+        if (!g_source.url.empty())      // a newer version found (Available, or Failed in its download)
+        {
+            g_status.state = State::Downloading;
+            g_status.percent = 0;
+            g_status.error.clear();
+            g_status.download = false;
+            std::thread(DownloadNow).detach();
+            return;
+        }
     }
-    std::thread(DownloadNow).detach();
+    Check();                            // a failed check: nothing to download yet, so check again
 }
 
 bool CanInstall()

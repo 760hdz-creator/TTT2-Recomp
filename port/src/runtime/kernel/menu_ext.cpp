@@ -522,6 +522,18 @@ void ChangeExtra(int row, int dir)
 enum UpdateRow { kUpdateCurrent, kUpdateLatest, kUpdateCheck, kUpdateInstall };
 std::atomic<int> g_updateAction{ 0 };                    // 1 download, 2 install
 updater::State g_updateTold = updater::State::Idle;       // the last state a message box reported
+// An updater error as the end of a sentence: a full stop unless it already ends in ')', '?' or '.'.
+std::string UpdateSentence(const std::string& error)
+{
+    return !error.empty() && (error.back() == ')' || error.back() == '?' || error.back() == '.') ? error : error + ".";
+}
+// What a failure is introduced with: a download's, a check's, or a check that found a release without an installer.
+const char* UpdateFailure(const updater::Status& st, const char* download, const char* check, const char* noInstaller)
+{
+    const std::string tail = "has no installer";
+    const bool none = st.error.size() >= tail.size() && st.error.compare(st.error.size() - tail.size(), tail.size(), tail) == 0;
+    return st.download ? download : none ? noInstaller : check;
+}
 void BuildUpdate(Ui& ui)
 {
     const updater::Status st = updater::Get();
@@ -534,17 +546,33 @@ void BuildUpdate(Ui& ui)
     case S::Checking: status = "CHECKING..."; break;
     case S::UpToDate: status = "UP TO DATE"; break;
     case S::Available: status = "UPDATE AVAILABLE"; break;
-    case S::Failed: status = "FAILED"; break;
+    case S::Failed: status = st.download ? "UPDATE AVAILABLE" : "FAILED"; install = st.download ? "FAILED" : ""; break;
     case S::Downloading: status = "UPDATE AVAILABLE"; install = "DOWNLOADING " + std::to_string(st.percent) + "%"; break;
     case S::Downloaded: status = "UPDATE AVAILABLE"; install = "READY"; break;
     }
-    std::string checkHelp = "A: check again. Updates come from gitlab.com/" + updater::Repo() + ".";
-    if (st.state == S::Failed && !st.error.empty()) checkHelp = "Could not check: " + st.error + ".";
+    // Both sources' paths do not fit one help line: CHECK names GitLab's, LATEST RELEASE GitHub's
+    // (or, once checked, the path of the source the latest version comes from).
+    const bool github = !updater::GitHubRepo().empty();
+    std::string checkHelp = !github                ? "A: check again. Updates come from gitlab.com/" + updater::Repo() + "."
+                            : updater::Repo().empty() ? "A: check again. Updates come from github.com/" + updater::GitHubRepo() + "."
+                                                      : "A: check again. Updates from gitlab.com/" + updater::Repo() + " and GitHub.";
+    // After a failed check DOWNLOAD AND INSTALL checks again (updater::Download).
+    std::string installHelp = st.state == S::Failed && !st.download ? "A: check for the newest version again."
+                                                                    : "A: download the newest version and install it. The game restarts afterwards.";
+    if (st.state == S::Failed && !st.error.empty())
+        (st.download ? installHelp : checkHelp) =
+            UpdateFailure(st, "Download failed: ", "Could not check: ", "No update to download: ") + UpdateSentence(st.error);
+    std::string latestHelp = !github                ? std::string("The newest version published on GitLab.")
+                             : updater::Repo().empty() ? "The newest version published on github.com/" + updater::GitHubRepo() + "."
+                                                       : "The newest version on gitlab.com or github.com/" + updater::GitHubRepo() + ".";
+    if (!st.source.empty() && st.state != S::Checking && !(st.state == S::Failed && !st.download))
+        latestHelp = st.source == "GitHub" ? "The newest version, from github.com/" + updater::GitHubRepo() + "."
+                                           : "The newest version, from gitlab.com/" + updater::Repo() + ".";
     ui.rows = {
         { "INSTALLED VERSION", updater::CurrentVersion(), "The version you are playing." },
-        { "LATEST RELEASE", latest, "The newest version published on GitLab." },
+        { "LATEST RELEASE", latest, latestHelp },
         { "CHECK FOR UPDATES", status, checkHelp },
-        { "DOWNLOAD AND INSTALL", install, "A: download the newest version and install it. The game restarts afterwards." },
+        { "DOWNLOAD AND INSTALL", install, installHelp },
     };
 }
 void QuitForUpdate()
@@ -601,7 +629,8 @@ void UpdateFrame()
                   { "YES", "NO" }, 1);
         break;
     case S::Failed:
-        UpdateBox("The update failed:\n" + st.error + ".", { "OK" }, 0);
+        UpdateBox(std::string(UpdateFailure(st, "The download failed:\n", "The update check failed:\n", "No update to download:\n")) +
+                  UpdateSentence(st.error), { "OK" }, 0);
         break;
     case S::Downloaded: ConfirmInstall(st); break;
     default: shown = false; break;
@@ -1311,10 +1340,14 @@ toast::Note UpdateNote(const updater::Status& st)
     using S = updater::State;
     toast::Note note;
     note.highlight = true;
-    note.clickable = st.state != S::Downloading;
+    note.clickable = st.state != S::Downloading && st.state != S::Checking;
     const std::string build = std::string("Build ") + updater::CurrentVersion();
     switch (st.state)
     {
+    case S::Checking:                                 // a click after a failed check checks again
+        note.title = "CHECKING FOR UPDATES";
+        note.lines = { "Looking for a newer version...", build };
+        break;
     case S::Downloading:
         note.title = "DOWNLOADING UPDATE";
         note.lines = { "Version " + st.latest + "  -  " + std::to_string(st.percent) + "%", build };
@@ -1376,6 +1409,7 @@ void SignInNotice()
     {
         updater::Check();
         waiting = true;
+        interactive = false; shown.clear();   // new sign-in: fresh notice, no stale clickable note
     }
     signedIn = now;
     if (waiting)
@@ -1427,6 +1461,16 @@ void SignInNotice()
             return;
         }
         st = updater::Get();
+    }
+    if (st.state == S::UpToDate)                      // a re-check found nothing newer: a short note ends it
+    {
+        toast::Note note;
+        note.title = std::string("TTT2 RECOMP ") + updater::CurrentVersion();
+        note.lines = { "You are on the latest update." };
+        toast::Show(note, 6000);
+        interactive = false;
+        shown.clear();
+        return;
     }
     const toast::Note note = UpdateNote(st);
     const std::string text = note.title + note.lines.front();
@@ -1593,7 +1637,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
         if (ui.cursor == kUpdateCheck) { g_updateTold = S::Checking; updater::Check(); }
         else if (ui.cursor == kUpdateInstall)
         {
-            if (st.state == S::Available || (st.state == S::Failed && !st.latest.empty())) updater::Download();
+            if (st.state == S::Available || (st.state == S::Failed && st.download)) { g_updateTold = S::Downloading; updater::Download(); }
             else if (st.state == S::Downloaded) ConfirmInstall(st);
             else if (st.state == S::UpToDate) g_updateTold = S::Idle;   // tell it again
             else if (st.state != S::Checking && st.state != S::Downloading) { g_updateTold = S::Checking; updater::Check(); }
