@@ -24,9 +24,12 @@ Code: `port/src/runtime/kernel/lounge.h`, `lounge.cpp`; the menu row and page in
 
 Known limits and open items:
 
-- The cabinet match itself (the pinned ranked search, the winner report, rotation) is not tested yet: it needs two
-  PCs on Steam.
-- The lounge closes when its host leaves.
+- The cabinet match has been played end to end with game instances on one PC (2026-11-06, below), not yet between
+  two PCs over Steam (relays, real Steam IDs).
+- The lounge closes when its host leaves. A host that crashes leaves its lounge listed.
+- If the pinned search does not happen (the plan lasts 2 minutes from Ready, and character select now comes before
+  the search), the match is an ordinary unranked search: the lounge does not hear that it ended, and over Steam it
+  could pair a stranger. The joining side waits 15 seconds for the host's room.
 
 ## Grid and local courtyard (2026-10-25)
 
@@ -63,8 +66,24 @@ Verification: `port/tools/test_lounge_view.py --work-dir <existing-temporary-dir
 add `--host`, `--input`, or `--paint` to exercise the production state owner, UI input transitions, or painter.
 `--paint --capture` additionally writes synthetic-state PNG previews (requires Pillow for the test only).
 `port/tools/test_input_polling.py` covers the physical-only snapshot alongside the existing input regressions.
-Two-PC Steam matches and in-game transitions still require manual testing; standalone checks do not establish
-that the native match bridge works end to end.
+Standalone checks do not establish that the native match bridge works end to end; the instance test below does.
+
+## Cabinet match on one PC (2026-11-06)
+
+Three game instances on the loopback transport played a cabinet match: B and C joined A's lounge, A and B sat at
+cabinet 01, C queued, both pressed Ready. The walk went PLAYER MATCH -> QUICK MATCH -> BEGIN SEARCH, the players
+picked their fighters, and the pinned search paired them (A hosted a room reserved for B; B found only that room).
+Both reported the same winner, the host recorded `cabinet 01: match 1 over, TTT2 WON`, both walked back to the
+lounge, and the rotation worked: the winner stayed, C took the loser's seat, the loser went to the back of the queue.
+
+Fixed on the way: QUICK MATCH opens BEGIN SEARCH's page first (the walk now presses it; character select reports
+no frame name, so the walk stops pressing once the page is gone), and the result menu ignores B (the walk back now
+chooses RETURN TO MENU). Scripted test presses (`pad_inject<tag>.txt`) now reach the lounge grid.
+
+How to run it: per instance `TTT2_INSTANCE=<tag>`, `TTT2_NET=loopback`, its own `TTT2_SAVE_ROOT` and
+`TTT2_SETTINGS_INI`, `TTT2_WINDOW_AT`, `TTT2_FBDUMP=request`. The grid takes input only while its window has focus,
+and `fbdump` frames are read before the presenter draws the grid (capture the window from the desktop instead).
+Session records of killed instances stay in `%LOCALAPPDATA%\TTT2Recomp\net\sessions`: remove them between runs.
 
 ## Plan
 
