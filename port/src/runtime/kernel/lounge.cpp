@@ -40,7 +40,15 @@ const char* const kOnlineMenu = "FrameOnlineMenu";
 const char* const kOnlineMenuItems = "MenuOnlineMenu";
 const char* const kPlayerMatchFrame = "FrameOnline0201-quick_match";   // PLAYER MATCH's page: QUICK MATCH first
 const char* const kPlayerMatchMenu = "MenuOnline0201-quick_match";     // (a guessed name reads -1: taken as row 0)
+// QUICK MATCH's page: BEGIN SEARCH first (A), then character select; the search runs after the pick (MEASURED 2026-11-06)
+const char* const kQuickMatchFrame = "FrameOnline020101-start_create";
 constexpr int kPlayerMatchPlace = 1;                       // PLAYER MATCH's row of MenuOnlineMenu
+// After a cabinet match (MEASURED 2026-11-06): rows SEARCH AGAIN (cursor starts here), NEW SEARCH, LICENSE, RETURN TO MENU;
+// RETURN TO MENU goes straight to the ONLINE MODE menu, no question
+const char* const kMatchResultFrame = "FrameRankMatchResult";
+const char* const kMatchResultMenu = "MenuRankMatchResult";           // (name confirmed, MEASURED 2026-11-06: the cursor read 3 on RETURN TO MENU; the blind DOWN path in Walk::Back is only a
+//  fallback should the cursor read -1, it assumes the cursor starts on row 0)
+constexpr int kReturnToMenuPlace = 3;
 
 enum Msg : uint8_t { Hello = 1, Snapshot = 2, Chat = 3, ChatOut = 4, Act = 5, Bye = 6, Start = 7, Result = 8, Closed = 9, Ping = 10 };
 enum Action : uint8_t { Sit = 1, Leave = 2, Ready = 3 };
@@ -548,6 +556,9 @@ struct Ui
     // the walk to a match and back
     Walk walk = Walk::None;
     int64_t nextPulseMs = 0, walkUntilMs = 0, frameSinceMs = 0;
+    int resultSteps = 0;                                  // Walk::Back on the result menu: DOWN presses made blind (> kReturnToMenuPlace: A sent)
+    bool resultCursorSeen = false;                        // the result menu's cursor was read: no blind presses then
+    int searchPresses = 0;                                // Walk::Searching: A presses made on BEGIN SEARCH (capped)
     int64_t nextPingMs = 0, nextSnapshotMs = 0, nextPublishMs = 0;
 } ui;
 
@@ -889,8 +900,9 @@ void PageFrame(PPCContext& ctx, uint8_t* base)
 }
 
 // The walk to a cabinet's match (unranked): off the page, PLAYER MATCH on the ONLINE MODE menu (UP / DOWN until
-// there, A), then QUICK MATCH (A); its search finds the cabinet opponent alone (ranked::PlanLoungeMatch). After the
-// match: back to the ONLINE MODE menu (B, a question's first answer A) and into the lounge.
+// there, A), then QUICK MATCH (A), then BEGIN SEARCH (A); the players pick their fighters and the search finds the
+// cabinet opponent alone (ranked::PlanLoungeMatch). After the match: back to the ONLINE MODE menu (B, a question's
+// first answer A) and into the lounge.
 void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
 {
     const int64_t t = NowMs();
@@ -931,6 +943,7 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
             {
                 HostPulseButtons(kA);
                 ui.walk = Walk::Searching;
+                ui.searchPresses = 0;
                 ui.walkUntilMs = t + 20000;
                 ui.nextPulseMs = t + 1500;
                 std::fprintf(stderr, "[lounge] QUICK MATCH chosen\n");
@@ -945,10 +958,61 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
     case Walk::Searching:
         // QUICK MATCH's questions while it searches (the host's "create a session?") take their first answer
         if (frame == kPlayerMatchFrame && menu_host::WindowShowing(ctx, base)) { HostPulseButtons(kA); ui.nextPulseMs = t + 1200; }
+        else if (frame == kQuickMatchFrame)
+        {
+            // BEGIN SEARCH is row 0; A again every 3 s (a lost A), at most 3 presses, each refreshing the give-up
+            // timer. ui.frame stays kQuickMatchFrame through character select and the fight (those screens report no
+            // "Frame" name - MEASURED 2026-11-06), so the RAW report decides: A only while it still names BEGIN SEARCH's
+            // page, and once it has left (after a press) the walk is in the match - character select (the players' own
+            // time) is never pressed and not cancelled by the give-up timer
+            if (ui.searchPresses > 0 && ui.candidate != kQuickMatchFrame && ui.candidateFrames >= 8)
+            {
+                ui.walk = Walk::InMatch;
+                std::fprintf(stderr, "[lounge] left BEGIN SEARCH's page (now '%s'): in the match\n", ui.candidate.c_str());
+            }
+            else if (menu_host::WindowShowing(ctx, base)) { HostPulseButtons(kA); ui.nextPulseMs = t + 1200; }
+            else if (ui.candidate == kQuickMatchFrame && t - ui.frameSinceMs >= 1200 && ui.searchPresses < 3)   // a menu just shown ignores presses for a moment
+            {
+                HostPulseButtons(kA);
+                ++ui.searchPresses;
+                ui.nextPulseMs = t + 3000;
+                ui.walkUntilMs = t + 20000;
+                std::fprintf(stderr, "[lounge] BEGIN SEARCH chosen (press %d)\n", ui.searchPresses);
+            }
+        }
         else if (frame != kPlayerMatchFrame && t - ui.frameSinceMs >= 1500) ui.walk = Walk::InMatch;   // in the room
         break;
     case Walk::Back:
         if (frame == kOnlineMenu) { ui.walk = Walk::ToLounge; ui.nextPulseMs = t + 400; }
+        else if (frame == kMatchResultFrame && !menu_host::WindowShowing(ctx, base))
+        {
+            // the result menu: RETURN TO MENU is its last row; a menu just shown ignores presses for a moment
+            if (t - ui.frameSinceMs < 1200) break;
+            const int at = menu_host::Cursor(ctx, base, kMatchResultMenu);
+            if (at >= 0) ui.resultCursorSeen = true;
+            if (at >= 0 && ui.resultSteps <= kReturnToMenuPlace)
+            {
+                if (at != kReturnToMenuPlace) { HostPulseButtons(at > kReturnToMenuPlace ? kUp : kDown); ui.nextPulseMs = t + 250; }
+                else
+                {
+                    HostPulseButtons(kA);
+                    ui.resultSteps = kReturnToMenuPlace + 1;  // the A is sent once: the frame may read the same for a few ticks after it
+                    ui.nextPulseMs = t + 1500;
+                    std::fprintf(stderr, "[lounge] RETURN TO MENU chosen (cursor %d)\n", at);
+                }
+            }
+            else if (at < 0 && !ui.resultCursorSeen)
+            {
+                if (ui.resultSteps < kReturnToMenuPlace) { HostPulseButtons(kDown); ++ui.resultSteps; ui.nextPulseMs = t + 250; }
+                else if (ui.resultSteps == kReturnToMenuPlace)
+                {
+                    HostPulseButtons(kA);
+                    std::fprintf(stderr, "[lounge] RETURN TO MENU chosen (blind, %d DOWNs)\n", ui.resultSteps);
+                    ui.resultSteps = kReturnToMenuPlace + 1;      // a lost A is not repeated: the cursor must not pass RETURN TO MENU
+                    ui.nextPulseMs = t + 1500;
+                }
+            }
+        }
         else if (!menu_host::WindowShowing(ctx, base)) { HostPulseButtons(kB); ui.nextPulseMs = t + 700; }
         else { HostPulseButtons(kA); ui.nextPulseMs = t + 700; }          // a question on the way: its first answer
         break;
@@ -1128,6 +1192,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
     {
         ui.frame = ui.candidate;
         ui.frameSinceMs = NowMs();
+        if (ui.frame == kMatchResultFrame) { ui.resultSteps = 0; ui.resultCursorSeen = false; }
         if (ui.walk != Walk::None) std::fprintf(stderr, "[lounge] walk %d: frame %s\n", int(ui.walk), ui.frame.c_str());
     }
     const std::string& frame = ui.frame;
@@ -1179,6 +1244,8 @@ void Frame(PPCContext& ctx, uint8_t* base)
             w.U64(winner);
             Request(w);
             ui.walk = Walk::Back;
+            ui.resultSteps = 0;
+            ui.resultCursorSeen = false;
             ui.walkUntilMs = NowMs() + 60000;
             ui.nextPulseMs = NowMs() + 4000;              // the result screens first
             std::fprintf(stderr, "[lounge] cabinet match over (winner %016llX): walking back\n", (unsigned long long)winner);
