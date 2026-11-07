@@ -26,7 +26,8 @@ Known limits and open items:
 
 - The cabinet match has been played end to end with game instances on one PC (2026-11-06, below), not yet between
   two PCs over Steam (relays, real Steam IDs).
-- The lounge closes when its host leaves. A host that crashes leaves its lounge listed.
+- A host that stalls for more than 12 seconds without leaving splits the lounge in two (its members elect a new
+  host; nothing merges lounges yet). A crashed host's lounge record stays listed until it goes stale.
 - If the pinned search does not happen (the plan lasts 2 minutes from Ready, and character select now comes before
   the search), the match is an ordinary unranked search: the lounge does not hear that it ended, and over Steam it
   could pair a stranger. The joining side waits 15 seconds for the host's room.
@@ -84,6 +85,22 @@ How to run it: per instance `TTT2_INSTANCE=<tag>`, `TTT2_NET=loopback`, its own 
 `TTT2_SETTINGS_INI`, `TTT2_WINDOW_AT`, `TTT2_FBDUMP=request`. The grid takes input only while its window has focus,
 and `fbdump` frames are read before the presenter draws the grid (capture the window from the desktop instead).
 Session records of killed instances stay in `%LOCALAPPDATA%\TTT2Recomp\net\sessions`: remove them between runs.
+
+## Host migration (2026-11-06)
+
+The lounge no longer closes when its host leaves. When the host leaves (it sends Closed) or goes silent for 12
+seconds (a crash), the members elect the lowest peer id in the last member list the host sent them. That game takes
+over the seats, queues and chat, publishes a new lounge record, and the others join it with their usual Hello. A
+candidate that does not answer within 12 seconds is passed over. No message or wire format changed.
+
+Matches in progress: a match between two other players keeps going and the new host records its winner; a match
+one of whose players was the old host is dropped, and its other player stays seated. A player's last match result
+is kept and sent again to a new host. The old host can come back as a normal member.
+
+Tested with three loopback instances: a graceful leave, the old host rejoining, a killed host with two players
+seated (seats kept), a pinned match under the new host, a host killed mid-match as a player (match dropped), and a
+host killed during the other two players' match (still playing, winner recorded). Not tested yet: two hosts
+killed at once, a result that has to be resent, Steam.
 
 ## Plan
 
