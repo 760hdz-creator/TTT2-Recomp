@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="#install"><b>Install</b></a> &nbsp;•&nbsp;
-  <a href="#whats-new-in-026"><b>What's new</b></a> &nbsp;•&nbsp;
+  <a href="#whats-new-in-0211"><b>What's new</b></a> &nbsp;•&nbsp;
   <a href="#all-patch-notes"><b>Patch notes</b></a> &nbsp;•&nbsp;
   <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/issues/new?issuable_template=Bug"><b>Report a bug</b></a> &nbsp;•&nbsp;
   <a href="https://gitlab.com/octagram-labs-group/TTT2-Recomp/-/issues/new?issuable_template=Idea"><b>Suggest an idea</b></a> &nbsp;•&nbsp;
@@ -88,13 +88,22 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
 
-## What's new in 0.2.10
+## What's new in 0.2.11
+
+- **TEKKEN TUNES plays your own music.** Put `.mp3`, `.ogg`, `.flac` or `.wav` files in `%LOCALAPPDATA%\TTT2Recomp\music`, then pick them per stage in TEKKEN TUNES (L1/R1 to **ORIGINAL MUSIC LIBRARY**), like on the Xbox 360. See [Custom music](#custom-music-tekken-tunes).
+- **Fighting Lounge: the lounge survives its host leaving.** Another player takes over as host and everyone stays in the room.
+- **Fighting Lounge: a cabinet match never falls back to a stranger.** If the cabinet opponent can't be reached, the search finds nobody and you're walked back to the lounge instead of being matched with someone else.
+
+## All patch notes
+
+<details>
+<summary><b>0.2.10</b></summary>
 
 - **The updater checks GitLab and GitHub.** It asks both at the same time and offers the newer version, so updates keep working if one of them is down. (From this version on; 0.2.9 finds 0.2.10 on GitLab as usual.)
 - **Fighting Lounge cabinet matches get there and back.** When both players pressed Ready, the game stopped on QUICK MATCH's BEGIN SEARCH page, and after the match it got stuck on the results menu. Both are fixed: it now walks to the search, you pick your fighters, and it brings you back to the lounge afterwards. Tested with three copies of the game on one PC; a match between two PCs over Steam is next.
 - **The installer download is a .zip now.** Unzip it and run `ttt2_setup.exe`. The bare `.exe` is still on the release page, and the in-game updater keeps using it.
 
-## All patch notes
+</details>
 
 <details>
 <summary><b>0.2.9</b></summary>
