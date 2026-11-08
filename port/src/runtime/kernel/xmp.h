@@ -1,7 +1,8 @@
 // XMP (XAM app 0xFA, the music player): the messages TEKKEN TUNES sends (docs/tekken_tunes_plan.md).
-// Today: XMPGetMediaSources answers no sources, every app-0xFA message is logged, and with env
-// TTT2_TUNES_STUB=1 a stub source with three silent songs lets the menu and fight traffic be seen
-// (plan Task 1).
+// With [Tunes] Enabled=1 and the music folder present, XMPGetMediaSources reports one source whose
+// songs are the folder's music files, and the fight player's playlist / play / status / volume /
+// stop messages drive xmp_player.cpp. Otherwise no sources, as before. Env TTT2_TUNES_STUB=1 gives
+// three silent songs instead of the folder.
 #pragma once
 #include <cstdint>
 

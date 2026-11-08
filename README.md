@@ -66,6 +66,28 @@
 > [!NOTE]
 > **Antivirus warnings.** `ttt2_setup.exe` is not code-signed (certificates cost money), so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. It also unpacks and rebuilds the game's files on your PC, so a few antivirus engines flag it on heuristics ("ML score", generic "Malware" names). On VirusTotal it's typically 2 or 3 engines out of about 70. Every release is built from the source in this repo; if you'd rather not trust the download, build it yourself with [BUILDING.md](BUILDING.md).
 
+## Custom music (TEKKEN TUNES)
+
+TEKKEN TUNES (on the main menu) can play your own music files in place of the game's music, as on the Xbox 360.
+
+1. Put your music in `%LOCALAPPDATA%\TTT2Recomp\music` (create the folder if it isn't there). Subfolders are fine.
+2. Open TEKKEN TUNES, pick a slot (a stage, for example) and press L1/R1 until **ORIGINAL MUSIC LIBRARY** shows. Each subfolder is a group there, and the songs in it are listed by file name. Files directly in `music` are in the group "(root)".
+3. Pick a song. The game saves your choice and plays the file whenever that music comes up. A short song starts over when it ends.
+
+- **Formats:** `.mp3`, `.ogg` (Vorbis), `.flac` and `.wav`.
+- **Up to 1000 songs.** The game reads at most 1000 songs. If you have more, only the first 1000 by folder and file name are listed.
+- If you rename, move or delete a file you picked, the game skips it instead of playing it.
+- The music follows the game's BGM volume.
+
+Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Enabled` | `1` | `0` turns custom music off |
+| `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
+| `Gain` | `1.0` | extra volume for your music, `0` to `4` |
+| `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
 ## What's new in 0.2.10
 
 - **The updater checks GitLab and GitHub.** It asks both at the same time and offers the newer version, so updates keep working if one of them is down. (From this version on; 0.2.9 finds 0.2.10 on GitLab as usual.)

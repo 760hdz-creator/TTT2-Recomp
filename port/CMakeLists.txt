@@ -68,7 +68,8 @@ add_executable(tekken_recomp
     ${RUNTIME_KERNEL})
 target_include_directories(tekken_recomp PRIVATE
     "${PPC_DIR}" "${XENON_UTILS}" "${SIMDE_DIR}"
-    "${CMAKE_SOURCE_DIR}/src/runtime" "${CMAKE_SOURCE_DIR}/src/runtime/kernel")
+    "${CMAKE_SOURCE_DIR}/src/runtime" "${CMAKE_SOURCE_DIR}/src/runtime/kernel"
+    "${CMAKE_SOURCE_DIR}/third_party/dr_libs")   # TEKKEN TUNES decoders (kernel/xmp_player.cpp)
 target_compile_definitions(tekken_recomp PRIVATE TTT2_LOCAL_SAVES=$<BOOL:${TTT2_LOCAL_SAVES}>)
 target_compile_definitions(tekken_recomp PRIVATE TTT2_DRAW_CAPTURE_DIAGNOSTICS=1)
 target_compile_definitions(tekken_recomp PRIVATE TTT2_D3D11_MOVIE_BACKEND=1)
