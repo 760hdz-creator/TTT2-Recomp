@@ -65,7 +65,7 @@
 > **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
 
 > [!NOTE]
-> **Antivirus warnings.** `ttt2_setup.exe` is not code-signed (certificates cost money), so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. It also unpacks and rebuilds the game's files on your PC, so a few antivirus engines flag it on heuristics ("ML score", generic "Malware" names). On VirusTotal it's typically 2 or 3 engines out of about 70. Every release is built from the source in this repo; if you'd rather not trust the download, build it yourself with [BUILDING.md](BUILDING.md).
+> **Antivirus and "Windows protected your PC" warnings.** `ttt2_setup.exe` is not code-signed (signing certificates cost money), so Windows SmartScreen and some antivirus programs may warn about it or flag it on heuristics. It also unpacks and rebuilds the game's files on your PC, which some engines dislike; on VirusTotal it's typically 2 or 3 engines out of about 70. These are false positives: I can assure you nothing in it is malicious. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. Every release is built from the source code in this repo, so if you would rather not trust the download, you can [build it yourself](BUILDING.md).
 
 ## Custom music (TEKKEN TUNES)
 
