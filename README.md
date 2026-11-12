@@ -22,6 +22,9 @@
   <a href="BUILDING.md"><b>Build from source</b></a>
 </p>
 
+> [!NOTE]
+> **Antivirus and "Windows protected your PC" warnings.** `ttt2_setup.exe` is not code-signed (signing certificates cost money), so Windows SmartScreen and some antivirus programs may warn about it or flag it on heuristics. It also unpacks and rebuilds the game's files on your PC, which some engines dislike; on VirusTotal it's typically 2 or 3 engines out of about 70. These are false positives: I can assure you nothing in it is malicious. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. All of the source code is right here in this repo, so if that would make you feel more comfortable, you're always welcome to [build it yourself](BUILDING.md). Thanks for giving it a try!
+
 **TTT2 Recomp** by 8gram Labs is a patched build of the native PC static recompilation of *Tekken Tag Tournament 2* (Xbox 360), with fixes and quality-of-life improvements for online play. It's not an emulator: the game's own code runs natively on your PC.
 
 <p align="center">
@@ -63,9 +66,6 @@
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
-
-> [!NOTE]
-> **Antivirus and "Windows protected your PC" warnings.** `ttt2_setup.exe` is not code-signed (signing certificates cost money), so Windows SmartScreen and some antivirus programs may warn about it or flag it on heuristics. It also unpacks and rebuilds the game's files on your PC, which some engines dislike; on VirusTotal it's typically 2 or 3 engines out of about 70. These are false positives: I can assure you nothing in it is malicious. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. Every release is built from the source code in this repo, so if you would rather not trust the download, you can [build it yourself](BUILDING.md).
 
 ## Custom music (TEKKEN TUNES)
 
