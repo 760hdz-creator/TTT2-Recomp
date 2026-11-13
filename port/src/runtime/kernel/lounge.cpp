@@ -165,6 +165,7 @@ struct State
 } g;
 std::mutex g_m;
 std::atomic<bool> g_searchRunning{ false };
+std::atomic<bool> g_walkActive{ false };                     // CabinetWalkActive: ui.walk != Walk::None
 
 uint64_t Self() { return xlive::LocalPeerId(); }
 
@@ -1786,6 +1787,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
         ranked::EndLoungePlan("the walk ended");
     }
     ui.lastWalk = ui.walk;
+    g_walkActive.store(ui.walk != Walk::None);
 
     // the page
     if (frame == kFrame)
@@ -1835,5 +1837,7 @@ void KeyHints(PPCContext& ctx, uint8_t* base)
     const int c = menu_host::Cursor(ctx, base, kMenu);
     if (c >= 0 && ui.top + c >= 1) menu_host::KeyHint(ctx, base, kHintX, "LEAVE CABINET");
 }
+
+bool CabinetWalkActive() { return g_walkActive.load(); }
 
 } // namespace lounge

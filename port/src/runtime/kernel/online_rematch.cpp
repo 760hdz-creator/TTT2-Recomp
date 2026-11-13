@@ -15,6 +15,7 @@
 // player who lost the last match chooses (the game's own rule - its room puts the loser second, the chooser; the straight
 // paths keep the order, so the host passes it on: online_stage_chooser.cpp).
 #include "online_2v2.h"
+#include "lounge.h"
 #undef PlaySound                               // windows.h (mmsystem): menu_host's is meant
 #include "display_settings.h"
 #include "menu_doc.h"
@@ -159,6 +160,7 @@ std::string MyName() { return profiles::Active().name; }
 bool MenuOn()
 {
     if (!menu_doc::MenuRematchFrames()) return false;
+    if (lounge::CabinetWalkActive()) return false;      // a FIGHTING LOUNGE cabinet's match: the lounge walks its end menu
     if (XSessionLocalHosts()) return display_settings::GetRematchMenu();
     std::lock_guard l(g_lock);
     return g_hostMenuOn;

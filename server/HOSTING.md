@@ -144,9 +144,9 @@ someone outside your network to add it: if they can, the port is open.
   README.md "Admin panel" sets up the same in a browser.
 - **Updating the server**: stop it, replace `ttt2-server` (or `ttt2-server.exe`) with the new one, start it again.
   `server.toml` and `data/` stay as they are. When a game update changes its online version, its release notes say
-  what to change in `accepted_protocols`. For game 0.2.12 that is `accepted_protocols = ["ttt2-port-10-rollback"]`:
-  the new server only uses it by itself in a new `server.toml`, an old file keeps the line it has, and until you
-  change it 0.2.12 players see your server as OTHER VERSION.
+  what to change in `accepted_protocols`: the new server only uses its default by itself in a new `server.toml`, an
+  old file keeps the line it has, and until you change it players of the new version see your server as OTHER
+  VERSION.
 
 ## When something goes wrong
 
