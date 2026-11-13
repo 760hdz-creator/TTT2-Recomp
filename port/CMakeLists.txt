@@ -260,12 +260,23 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
         DEPENDS tekken_recomp
         COMMENT "Game executable for the installer (GUI subsystem)"
         VERBATIM)
-    add_custom_target(ttt2_game_exe DEPENDS "${TTT2_GAME_EXE}")
+    # The checksums of everything the installer carries (it checks them before and after writing each file).
+    set(TTT2_PAYLOAD_HASHES "${TTT2_PAYLOAD_DIR}/payload.sha256")
+    add_custom_command(OUTPUT "${TTT2_PAYLOAD_HASHES}"
+        COMMAND ${CMAKE_COMMAND} "-DOUT=${TTT2_PAYLOAD_HASHES}" "-DF101=${TTT2_GAME_EXE}" "-DF102=${TTT2_STEAM_DLL}"
+                "-DF103=${CRT_MSVCP140}" "-DF104=${CRT_MSVCP140_ATOMIC}" "-DF105=${CRT_VCRUNTIME140}"
+                "-DF106=${CRT_VCRUNTIME140_1}" "-DF107=${TTT2_README_TXT}" -P "${CMAKE_SOURCE_DIR}/tools/hash_payload.cmake"
+        DEPENDS "${TTT2_GAME_EXE}" "${TTT2_STEAM_DLL}" "${CRT_MSVCP140}" "${CRT_MSVCP140_ATOMIC}" "${CRT_VCRUNTIME140}"
+                "${CRT_VCRUNTIME140_1}" "${TTT2_README_TXT}" "${CMAKE_SOURCE_DIR}/tools/hash_payload.cmake"
+        COMMENT "Installer payload checksums"
+        VERBATIM)
+    add_custom_target(ttt2_game_exe DEPENDS "${TTT2_GAME_EXE}" "${TTT2_PAYLOAD_HASHES}")
 
     # Disc / title-update readers + XenonUtils' XEX delta patcher (MIT) and its dependencies.
     add_library(ttt2_setup_core STATIC
         src/setup/xdvdfs.cpp
         src/setup/stfs.cpp
+        src/setup/dlc_install.cpp
         src/setup/game_data.cpp
         "${XENON_UTILS}/xex_patcher.cpp"
         "${XENON_UTILS}/memory_mapped_file.cpp"

@@ -640,9 +640,13 @@ bool Client::Connect(const Options& opts, Welcome& welcome, std::string& error)
     m.reader = std::thread([&m] { m.ReaderLoop(); });
     m.writer = std::thread([&m] { m.WriterLoop(); });
     m.timer = std::thread([&m] { m.TimerLoop(); });
-    std::fprintf(stderr, "[community] connected to %s \"%s\" (%s, %s, key %s, %s)\n", server.c_str(), welcome.name.c_str(),
+    // this game takes its own license from a server whose ranks are its own (title_server.cpp), and says so: the
+    // server lets only such games put a license there or play ranked matches that count
+    if (m.serverRanks) m.Queue(kOwnRanks, {});
+    std::fprintf(stderr, "[community] connected to %s \"%s\" (%s, %s, key %s, %s; ranks: %s)\n", server.c_str(), welcome.name.c_str(),
                  welcome.region.c_str(), welcome.tls.c_str(), welcome.fingerprint.c_str(),
-                 welcome.verified ? "Steam ID checked" : "Steam ID NOT checked");
+                 welcome.verified ? "Steam ID checked" : "Steam ID NOT checked",
+                 m.serverRanks ? "the server's own" : "each player's own");
     return true;
 }
 
@@ -853,6 +857,17 @@ bool Client::NamesOf(const std::vector<uint64_t>& xuids, std::map<uint64_t, std:
 }
 
 bool Client::KeepsFiles() const { return Connected() && impl_->files; }
+bool Client::ServerRanks() const { return Connected() && impl_->serverRanks; }
+std::string Client::ServerKey() const { return impl_ ? impl_->serverKey : std::string(); }
+
+void Client::DeleteOwnFile(uint64_t ownXuid, const std::string& item)
+{
+    if (!ServerRanks() || !ownXuid || item.empty() || item.size() > 32) return;
+    Writer w;
+    w.U64(ownXuid);
+    w.Str(item);
+    impl_->Queue(kFileDel, w.b);
+}
 
 void Client::PutFile(uint64_t ownXuid, const std::string& item, const std::vector<uint8_t>& data)
 {
@@ -866,7 +881,7 @@ void Client::PutFile(uint64_t ownXuid, const std::string& item, const std::vecto
 
 int Client::GetFile(uint64_t ownerXuid, const std::string& item, std::vector<uint8_t>& data, int timeoutMs)
 {
-    if (!KeepsFiles() || !ownerXuid || item.empty() || item.size() > 32) return -1;
+    if (!KeepsFiles() || (!ownerXuid && !ServerRanks()) || item.empty() || item.size() > 32) return -1;
     Impl& m = *impl_;
     uint32_t id;
     {
@@ -1055,6 +1070,7 @@ bool ParseInfo(const uint8_t* data, size_t size, uint64_t nonce, ServerInfo& inf
     const uint8_t flags = r.U8();
     out.password = (flags & 1) != 0;
     out.verified = (flags & 2) != 0;
+    out.ownRanks = (flags & 4) != 0;
     out.name = Clean(r.Str(256), 64);
     out.region = Clean(r.Str(256), 32);
     out.online = r.U16();

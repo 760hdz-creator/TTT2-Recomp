@@ -3,10 +3,19 @@
 //   Mode=0|1|2            (windowed, borderless, fullscreen)
 //   Resolution=1920x1080
 //   Sharpness=0..10       (0 = off)
-//   AntiAliasing=0|1      (off, FXAA)
-//   TextureFilter=0..4    (the game's own, anisotropic 2x / 4x / 8x / 16x)
+//   AntiAliasing=0-3      (off, SMAA, SSAA 1.5X, SSAA 2X)
+//   TextureFiltering=0..5 (the game's own, trilinear, anisotropic 2x / 4x / 8x / 16x)
 //   VSync=1|0             (frames at the display's refresh / at once)
+//   Brightness=-5..5      (the presented picture's gamma curve; 0 = as the game draws it)
+//   LowLatencyMode=0|1|2  (AUTO, ON, OFF: in fights each frame drawn before its own swap / the game's order; OFF default)
 //   Shadows=1|0           (cast shadows drawn / not)
+//   DepthOfField=1|0      (the game's depth of field drawn / not)
+//   Bloom=1|0             (the game's glare drawn / not)
+//   LightShafts=1|0       (the game's sun shafts drawn / not)
+//   Weather=1|0           (the stages' particle effects, falling rain among them, drawn / not)
+// (DynamicResolution=0|1, up to TEST 16: the row is gone - the full width always, post_dof.cpp; a save removes the key.)
+// (LowLatency=0|1|2, TEST 16: its AUTO default went into every file it saved, so only its ON carries over, and only
+//  while there is no LowLatencyMode; a save removes the key.)
 //   [Game]
 //   InputDelay=0|1        (the game's 2-frame offline input delay: removed / original)
 //   KeyboardPlayer=0|1    (the keyboard: part of player 1's controller / a player of its own)
@@ -20,6 +29,7 @@
 //   Netcode=0..3          (STANDARD, PRIORITIZE RESPONSE, PRIORITIZE GRAPHICS, CUSTOM)
 //   CustomDelay=1..6      (CUSTOM's input delay, frames)
 //   CustomRollback=1..8   (CUSTOM's prediction limit, frames)
+//   RematchMenu=1|0       (the rooms' rematch menu after a match: on / off)
 // in %LOCALAPPDATA%\TTT2Recomp\settings.ini, read once at first use.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -104,6 +114,7 @@ void LoadLocked()
     if (g_loaded) return;
     g_loaded = true;
     const std::string ini = IniPath();
+    const std::string fileNote = FileNote(ini);
     g_mode = std::clamp<int>(GetPrivateProfileIntA("Display", "Mode", Windowed, ini.c_str()), Windowed, Fullscreen);
     char res[32] = {};
     GetPrivateProfileStringA("Display", "Resolution", "1280x720", res, sizeof(res), ini.c_str());
@@ -155,7 +166,7 @@ void LoadLocked()
     g_loadedFlag.store(true, std::memory_order_release);
     std::fprintf(stderr, "[display] settings: mode=%d resolution=%ux%u input delay %s, online netcode %d (custom: delay %d, rollback %d) (%s)\n",
                  g_mode, Resolutions()[g_resolution].width, Resolutions()[g_resolution].height, g_inputDelay ? "on" : "off",
-                 g_netcode, g_customDelay, g_customRollback, ini.c_str());
+                 g_netcode, g_customDelay, g_customRollback, ini.c_str(), fileNote.c_str());
 }
 
 void SaveLocked()
@@ -172,9 +183,23 @@ void SaveLocked()
     std::snprintf(value, sizeof(value), "%d", g_antiAliasing.load());
     WritePrivateProfileStringA("Display", "AntiAliasing", value, ini.c_str());
     std::snprintf(value, sizeof(value), "%d", g_textureFilter.load());
-    WritePrivateProfileStringA("Display", "TextureFilter", value, ini.c_str());
+    WritePrivateProfileStringA("Display", "TextureFiltering", value, ini.c_str());
+    WritePrivateProfileStringA("Display", "TextureFilter", nullptr, ini.c_str());         // the older key (above): deleted
     WritePrivateProfileStringA("Display", "VSync", g_vsync.load() ? "1" : "0", ini.c_str());
+    std::snprintf(value, sizeof(value), "%d", g_brightness.load());
+    WritePrivateProfileStringA("Display", "Brightness", value, ini.c_str());
+    std::snprintf(value, sizeof(value), "%d", g_lowLatency.load());
+    WritePrivateProfileStringA("Display", "LowLatencyMode", value, ini.c_str());
+    WritePrivateProfileStringA("Display", "LowLatency", nullptr, ini.c_str());            // TEST 16's key (above): deleted
     WritePrivateProfileStringA("Display", "Shadows", g_shadows.load() ? "1" : "0", ini.c_str());
+    WritePrivateProfileStringA("Display", "DepthOfField", g_depthOfField.load() ? "1" : "0", ini.c_str());
+    WritePrivateProfileStringA("Display", "Bloom", g_bloom.load() ? "1" : "0", ini.c_str());
+    WritePrivateProfileStringA("Display", "LightShafts", g_lightShafts.load() ? "1" : "0", ini.c_str());
+    WritePrivateProfileStringA("Display", "DynamicResolution", nullptr, ini.c_str());     // gone (TEST 17): the key deleted
+    WritePrivateProfileStringA("Display", "Weather", g_weather.load() ? "1" : "0", ini.c_str());
+    std::snprintf(value, sizeof(value), "%d", g_fpsCounter.load());
+    WritePrivateProfileStringA("Display", "FpsCounter", value, ini.c_str());
+    WritePrivateProfileStringA("Game", "QuickStart", g_quickStart.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "InputDelay", g_inputDelay ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "KeyboardPlayer", g_keyboardPlayer.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "Vibration", g_vibration.load() ? "1" : "0", ini.c_str());
@@ -218,6 +243,7 @@ void SaveLocked()
     WritePrivateProfileStringA("Online", "CustomDelay", value, ini.c_str());
     std::snprintf(value, sizeof(value), "%d", g_customRollback);
     WritePrivateProfileStringA("Online", "CustomRollback", value, ini.c_str());
+    WritePrivateProfileStringA("Online", "RematchMenu", g_rematchMenu ? "1" : "0", ini.c_str());
 }
 
 // One clamped int setting: stored and logged when it changes.
@@ -411,6 +437,16 @@ int GetCustomRollback() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); 
 void SetNetcode(int netcode) { SetInt(g_netcode, netcode, NetStandard, NetCustom, "online netcode"); }
 void SetCustomDelay(int frames) { SetInt(g_customDelay, frames, kMinDelay, kMaxCustomDelay, "custom input delay"); }
 void SetCustomRollback(int frames) { SetInt(g_customRollback, frames, 1, kMaxRollback, "custom rollback"); }
+bool GetRematchMenu() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); return g_rematchMenu; }
+void SetRematchMenu(bool on)
+{
+    std::lock_guard<std::mutex> l(g_mutex);
+    LoadLocked();
+    if (on == g_rematchMenu) return;
+    g_rematchMenu = on;
+    SaveLocked();
+    std::fprintf(stderr, "[display] rematch menu -> %s\n", on ? "on" : "off");
+}
 
 // Upstream's Display Settings setters, onto GRAPHICS SETTINGS (its rows are not added; kept for the natives).
 int GetSharpness() { return GetAtomic(g_sharpness); }

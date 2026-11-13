@@ -270,6 +270,33 @@ statistics (bit 2): XUIDs are recorded there. Without it the game asks the games
 Limits: FILE_PUT 1 every 5 s (burst 6), beyond that dropped; FILE_GET 5 a second (burst 20), beyond that answered 2.
 Malformed (a file of 0 or more than 16384 bytes, bytes missing or left over): error 8.
 
+## Ranks
+
+Whose ranks count is the server owner's choice (`ranks` in server.toml). A player's ranks live in their license
+(`licence.dat`: each character's rank and points, the highest rank, Battle Points, the online record) and in
+`penalty.dat` (a ranked match left early, charged at the next visit).
+
+- `ranks = "server"` (the default): the server's own. Its WELCOME has flag bit 5 (with bit 4). The game answers
+  OWN_RANKS right after WELCOME and from then on keeps the player's license and penalties on the server, not on the
+  player's PC: it reads them with FILE_GET owner 0 at each ONLINE MODE visit (and again when the player switches to
+  this server inside ONLINE MODE), writes them with FILE_PUT and deletes them with FILE_DEL. The server keeps them
+  apart from the copies other players view (database item `server/licence.dat`, `server/penalty.dat`; FILE_GET of
+  another player's `licence.dat` answers their `server/licence.dat`). A player new to the server starts as a beginner
+  there: their game makes a beginner's license, never one from their own save. A game that did not send OWN_RANKS (an
+  older version) still plays here, but its FILE_PUTs are dropped and its ranked matches do not count (ARB_REGISTER is
+  refused). Wiping a player's statistics (`ttt2-server admin wipe`) also deletes these files: they start again.
+- `ranks = "player"`: each player's own. No bit 5; OWN_RANKS / FILE_DEL close the connection (error 8). The game keeps
+  the license and penalties on the player's PC as on Steam, and gives the server a copy for others to view (FILE_PUT).
+
+The player's PC keeps none of a server's ranks. The game also mirrors the license's fields in its own save: it copies a
+license it reads into the save, builds the license it stores from the save, and builds one from the save when none is
+found. While a server's own ranks are in use, the game puts the player's own fields back into every save it writes
+(the save on the PC keeps their own ranks; the server's apply only while they play there), and their `licence.dat`
+is not touched. Switching back to Steam or a `"player"` server reads the PC's license again.
+
+Trust: a game sends its license itself. A modified game could send a made-up one; the server does not check the
+license against the ranked results it records.
+
 ## UDP: the server list's status query
 
 `u8 kind` first; nothing else is ever sent over UDP.
@@ -277,7 +304,7 @@ Malformed (a file of 0 or more than 16384 bytes, bytes missing or left over): er
 | Kind | Name | Direction | Payload |
 |---|---|---|---|
 | 1 | INFO_REQ | C->S | u32 magic `TTSI`, u64 nonce, zero padding to at least 128 bytes |
-| 2 | INFO | S->C | u32 magic, u64 nonce, u16 protocol version, u8 flags (bit 0 password required, bit 1 Steam IDs checked), str name, str region, u16 players online, u16 max players, u16 players in a match, u16 open sessions, str message of the day (cut so the reply is at most 3 x the request), str accepted game protocols (comma separated) |
+| 2 | INFO | S->C | u32 magic, u64 nonce, u16 protocol version, u8 flags (bit 0 password required, bit 1 Steam IDs checked, bit 2 the ranks are this server's own - "Ranks"), str name, str region, u16 players online, u16 max players, u16 players in a match, u16 open sessions, str message of the day (cut so the reply is at most 3 x the request), str accepted game protocols (comma separated) |
 
 INFO is for the server list (the answer time is the ping; also broadcast on the LAN). "Players in a match" is
 the players in open sessions (hosts and who joined them) - the server sees no match traffic (the admin's `status`

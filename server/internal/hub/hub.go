@@ -535,6 +535,7 @@ func (h *Hub) login(c *tls.Conn, raw net.Conn, ip, prefix string) (*Player, erro
 	p := &Player{
 		Peer: peer, Name: CleanName(name), Proto: proto, Verified: verified, ip: ip, prefix: prefix, conn: c, raw: raw,
 		out: make(chan []byte, sendQueue), closed: make(chan struct{}), since: time.Now(),
+		serverRanks: h.keepsFiles() && cfg.Ranks == config.RanksServer,
 	}
 	h.mu.Lock()
 	old := h.players[peer]

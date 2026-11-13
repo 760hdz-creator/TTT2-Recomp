@@ -31,6 +31,8 @@
 
 bool SessionEnabled();   // rollback_session.cpp: rollback sessions (TTT2_ROLLBACK)
 
+namespace online2v2 { bool PairMode(); }   // online_2v2_pair.cpp: PAIR PLAY's pages are open
+
 namespace {
 
 constexpr uint32_t S_OK_ = 0, E_FAIL_ = 0x80004005u, E_INVALIDARG_ = 0x80070057u;
@@ -92,6 +94,7 @@ Session* Lookup(uint8_t* base, uint32_t objectPtr)
     return it == g_sessions.end() ? nullptr : &it->second;
 }
 
+
 // A host's matchmaking / peer-network session, as searchers see it (under g_mutex).
 void Publish(const Session& s)
 {
@@ -112,6 +115,7 @@ void Publish(const Session& s)
     if (SessionEnabled())
         r.netcode = mm::kNetcodeKnown | uint32_t(display_settings::GetNetcode()) | uint32_t(display_settings::GetCustomDelay()) << 8 |
                     uint32_t(display_settings::GetCustomRollback()) << 16;
+    if (online2v2::PairMode()) r.netcode |= mm::kPairRoom;
     mm::Publish(r);
 }
 
