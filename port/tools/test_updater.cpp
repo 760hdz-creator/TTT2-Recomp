@@ -1,7 +1,7 @@
 // test_updater: the in-game updater (kernel/updater.cpp) against the real release sources. Checks for
 // an update and prints the result; with --download also downloads the offered installer (never installs).
 // The sources and the version come from the environment:
-//   TTT2_SETTINGS_INI=<absolute path>   [Update] Repo= / GitHubRepo= override the built-in sources
+//   TTT2_SETTINGS_INI=<absolute path>   [Update] Repo= / ForgeRepo= override the built-in sources
 //   TTT2_VERSION_OVERRIDE=<version>     pretend to be that build
 //
 //   test_updater [--download]           exit code 0 = the check (and download) ended without Failed
@@ -9,7 +9,7 @@
 // Built by hand from a VS x64 developer prompt (not part of the game's CMake build), e.g.:
 //   cl /nologo /std:c++17 /EHsc /O2 /W3 /I port\src\runtime\kernel
 //      /DTTT2_VERSION_STR=\"0.2.9\" /DTTT2_UPDATE_REPO=\"octagram-labs-group/TTT2-Recomp\"
-//      /DTTT2_UPDATE_GITHUB_REPO=\"8gramlabs/TTT2-Recomp\"
+//      /DTTT2_UPDATE_FORGE_REPO=\"8gramlabs/TTT2-Recomp\"
 //      port\tools\test_updater.cpp port\src\runtime\kernel\updater.cpp /Fe<out>\test_updater.exe /Fo<out>\ (a folder)
 #include "updater.h"
 #include <windows.h>
@@ -57,8 +57,8 @@ void Print(const char* what, const updater::Status& st)
 int main(int argc, char** argv)
 {
     const bool download = argc > 1 && std::strcmp(argv[1], "--download") == 0;
-    std::printf("this build %s, GitLab \"%s\", GitHub \"%s\"\n", updater::CurrentVersion(), updater::Repo().c_str(),
-                updater::GitHubRepo().c_str());
+    std::printf("this build %s, GitLab \"%s\", forge \"%s\"\n", updater::CurrentVersion(), updater::Repo().c_str(),
+                updater::ForgeRepo().c_str());
     std::fflush(stdout);
     updater::Check();
     updater::Status st = WaitWhile(updater::State::Checking);

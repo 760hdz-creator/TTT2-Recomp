@@ -23,8 +23,8 @@
 #ifndef TTT2_UPDATE_REPO
 #define TTT2_UPDATE_REPO ""
 #endif
-#ifndef TTT2_UPDATE_GITHUB_REPO
-#define TTT2_UPDATE_GITHUB_REPO ""
+#ifndef TTT2_UPDATE_FORGE_REPO
+#define TTT2_UPDATE_FORGE_REPO ""
 #endif
 
 namespace updater {
@@ -33,9 +33,9 @@ namespace {
 // One source's installer for the offered version.
 struct Source
 {
-    std::string name;                   // "GitLab" / "GitHub"
-    std::string url, digest;            // the setup asset's download URL and "sha256:<hex>" (GitHub only)
-    uint64_t size = 0;                  // GitHub only
+    std::string name;                   // "GitLab" / "Forge"
+    std::string url, digest;            // the setup asset's download URL and "sha256:<hex>" (when the source gives one)
+    uint64_t size = 0;                  // the forge only
 };
 
 std::mutex g_mutex;
@@ -291,7 +291,7 @@ std::string Short(const std::string& error)
 }
 
 // Failures of one or both sources as one message: one source in full ("GitLab: no release found",
-// "GitLab is limiting requests; ..."), two in short ("GitLab: no answer; GitHub: no release").
+// "GitLab is limiting requests; ..."), two in short ("GitLab: no answer; Forge: no release").
 std::string Joined(const std::vector<std::pair<std::string, std::string>>& failures)
 {
     if (failures.size() == 1)
@@ -304,11 +304,12 @@ std::string Joined(const std::vector<std::pair<std::string, std::string>>& failu
     return out;
 }
 
-// Fetches and reads one source's latest release (GitLab when `gitlab`, else GitHub). Touches no shared state.
+// Fetches and reads one source's latest release (GitLab when `gitlab`, else the 8gram Labs forge,
+// git.8gramlabs.com, a Forgejo whose API answers like GitHub's). Touches no shared state.
 Candidate Fetch(bool gitlab)
 {
     Candidate c;
-    c.source.name = gitlab ? "GitLab" : "GitHub";
+    c.source.name = gitlab ? "GitLab" : "Forge";
     std::wstring url;
     if (gitlab)
     {
@@ -318,10 +319,10 @@ Candidate Fetch(bool gitlab)
         url = L"https://gitlab.com/api/v4/projects/" + Wide(project) + L"/releases/permalink/latest";
     }
     else
-        url = L"https://api.github.com/repos/" + Wide(GitHubRepo()) + L"/releases/latest";
+        url = L"https://git.8gramlabs.com/api/v1/repos/" + Wide(ForgeRepo()) + L"/releases/latest"; // skips drafts and pre-releases
     std::string body;
     uint64_t length = 0;
-    if (!Get(url, gitlab ? L"application/json" : L"application/vnd.github+json", c.source.name, c.error, length,
+    if (!Get(url, L"application/json", c.source.name, c.error, length,
              [&](const char* d, size_t n) { body.append(d, n); return body.size() < (8u << 20); }))
         return c;
     Parser parser{ body };
@@ -359,7 +360,7 @@ Candidate Fetch(bool gitlab)
         if (asset)
         {
             c.source.url = (*asset)["browser_download_url"].text;
-            c.source.digest = (*asset)["digest"].text;          // "sha256:<hex>"; JSON null reads as "null"
+            c.source.digest = (*asset)["digest"].text;          // "sha256:<hex>" if ever sent; absent or null: no checksum
             c.source.size = std::strtoull((*asset)["size"].text.c_str(), nullptr, 10);
         }
     }
@@ -368,18 +369,18 @@ Candidate Fetch(bool gitlab)
 
 void CheckNow()
 {
-    const bool gitlab = !Repo().empty(), github = !GitHubRepo().empty();
-    if (!gitlab && !github) { Set(State::Failed, "no update source in this build"); return; }
+    const bool gitlab = !Repo().empty(), forge = !ForgeRepo().empty();
+    if (!gitlab && !forge) { Set(State::Failed, "no update source in this build"); return; }
     // Both sources at once; either may be down (each bounded by Get's timeouts).
     Candidate lab, hub;
     std::thread labThread, hubThread;
     if (gitlab) labThread = std::thread([&] { lab = Fetch(true); });
-    if (github) hubThread = std::thread([&] { hub = Fetch(false); });
+    if (forge) hubThread = std::thread([&] { hub = Fetch(false); });
     if (labThread.joinable()) labThread.join();
     if (hubThread.joinable()) hubThread.join();
     std::vector<Candidate*> answered;
     std::vector<std::pair<std::string, std::string>> failures;     // source, error
-    for (Candidate* c : { gitlab ? &lab : nullptr, github ? &hub : nullptr })
+    for (Candidate* c : { gitlab ? &lab : nullptr, forge ? &hub : nullptr })
     {
         if (!c) continue;
         if (c->error.empty())
@@ -407,14 +408,14 @@ void CheckNow()
         std::fprintf(stderr, "[update] check failed: %s\n", g_status.error.c_str());
         return;
     }
-    // The higher version wins. For the same version: GitHub with size and checksum (the stronger
-    // check), else GitLab, else GitHub; the other one stays as the download's fallback.
+    // The higher version wins. For the same version: the forge (its size is checked, and its downloads
+    // are counted on the site), else GitLab; the other one stays as the download's fallback.
     std::vector<int> latest;
     for (const Candidate* c : answered) latest = (std::max)(latest, c->version);
     std::vector<const Candidate*> offers;
     for (const Candidate* c : answered)
         if (c->version == latest) offers.push_back(c);
-    const auto rank = [](const Candidate* c) { return c->source.name == "GitHub" ? (c->Strong() ? 0 : 2) : 1; };
+    const auto rank = [](const Candidate* c) { return c->source.name == "Forge" ? 0 : 1; };
     std::sort(offers.begin(), offers.end(), [&](const Candidate* a, const Candidate* b) { return rank(a) < rank(b); });
     std::stable_partition(offers.begin(), offers.end(), [](const Candidate* c) { return !c->source.url.empty(); });
     g_status.title = offers[0]->title;
@@ -606,10 +607,10 @@ const std::string& Repo()
     return repo;
 }
 
-const std::string& GitHubRepo()
+const std::string& ForgeRepo()
 {
-    // [Update] GitHubRepo=owner/name
-    static const std::string repo = Setting("GitHubRepo", TTT2_UPDATE_GITHUB_REPO);
+    // [Update] ForgeRepo=owner/name on git.8gramlabs.com (empty turns the forge off)
+    static const std::string repo = Setting("ForgeRepo", TTT2_UPDATE_FORGE_REPO);
     return repo;
 }
 

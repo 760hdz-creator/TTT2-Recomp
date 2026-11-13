@@ -194,13 +194,13 @@ target_compile_definitions(community_net_test PRIVATE _CRT_SECURE_NO_WARNINGS)
 # One version for the game executable's VERSIONINFO, the installer and Add or remove programs.
 set(TTT2_VERSION "0.2.12")
 string(REPLACE "." "," TTT2_VERSION_COMMAS "${TTT2_VERSION},0")
-# In-game updates (updater.cpp): the GitLab project (and GitHub repository) whose latest release is offered. A release's
+# In-game updates (updater.cpp): the GitLab project (and its copy on the git.8gramlabs.com forge) whose latest release is offered. A release's
 # version is read from its tag or its name and must be higher than TTT2_VERSION to be offered.
 set(TTT2_UPDATE_REPO "octagram-labs-group/TTT2-Recomp" CACHE STRING "GitLab group/project the in-game updater checks")
 # The second source, asked at the same time (the higher version wins); empty turns it off.
-set(TTT2_UPDATE_GITHUB_REPO "8gramlabs/TTT2-Recomp" CACHE STRING "GitHub owner/name the in-game updater also checks")
+set(TTT2_UPDATE_FORGE_REPO "8gramlabs/TTT2-Recomp" CACHE STRING "git.8gramlabs.com owner/name the in-game updater also checks")
 target_compile_definitions(tekken_recomp PRIVATE TTT2_VERSION_STR="${TTT2_VERSION}" TTT2_UPDATE_REPO="${TTT2_UPDATE_REPO}"
-                           TTT2_UPDATE_GITHUB_REPO="${TTT2_UPDATE_GITHUB_REPO}")
+                           TTT2_UPDATE_FORGE_REPO="${TTT2_UPDATE_FORGE_REPO}")
 target_link_libraries(tekken_recomp PRIVATE winhttp)
 # Original art (port/tools/make_icon.py), not the game's.
 set(TTT2_SETUP_ICON "${CMAKE_SOURCE_DIR}/src/setup/ttt2.ico")

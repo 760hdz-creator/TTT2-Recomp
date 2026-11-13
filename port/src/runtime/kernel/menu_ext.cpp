@@ -572,23 +572,23 @@ void BuildUpdate(Ui& ui)
     case S::Downloading: status = "UPDATE AVAILABLE"; install = "DOWNLOADING " + std::to_string(st.percent) + "%"; break;
     case S::Downloaded: status = "UPDATE AVAILABLE"; install = "READY"; break;
     }
-    // Both sources' paths do not fit one help line: CHECK names GitLab's, LATEST RELEASE GitHub's
+    // Both sources' paths do not fit one help line: CHECK names GitLab's, LATEST RELEASE the forge's
     // (or, once checked, the path of the source the latest version comes from).
-    const bool github = !updater::GitHubRepo().empty();
-    std::string checkHelp = !github                ? "A: check again. Updates come from gitlab.com/" + updater::Repo() + "."
-                            : updater::Repo().empty() ? "A: check again. Updates come from github.com/" + updater::GitHubRepo() + "."
-                                                      : "A: check again. Updates from gitlab.com/" + updater::Repo() + " and GitHub.";
+    const bool forge = !updater::ForgeRepo().empty();
+    std::string checkHelp = !forge                 ? "A: check again. Updates come from gitlab.com/" + updater::Repo() + "."
+                            : updater::Repo().empty() ? "A: check again. Updates come from git.8gramlabs.com/" + updater::ForgeRepo() + "."
+                                                      : "A: check again. Updates from gitlab.com/" + updater::Repo() + " and git.8gramlabs.com.";
     // After a failed check DOWNLOAD AND INSTALL checks again (updater::Download).
     std::string installHelp = st.state == S::Failed && !st.download ? "A: check for the newest version again."
                                                                     : "A: download the newest version and install it. The game restarts afterwards.";
     if (st.state == S::Failed && !st.error.empty())
         (st.download ? installHelp : checkHelp) =
             UpdateFailure(st, "Download failed: ", "Could not check: ", "No update to download: ") + UpdateSentence(st.error);
-    std::string latestHelp = !github                ? std::string("The newest version published on GitLab.")
-                             : updater::Repo().empty() ? "The newest version published on github.com/" + updater::GitHubRepo() + "."
-                                                       : "The newest version on gitlab.com or github.com/" + updater::GitHubRepo() + ".";
+    std::string latestHelp = !forge                 ? std::string("The newest version published on GitLab.")
+                             : updater::Repo().empty() ? "The newest version published on git.8gramlabs.com/" + updater::ForgeRepo() + "."
+                                                       : "The newest version on gitlab.com or git.8gramlabs.com/" + updater::ForgeRepo() + ".";
     if (!st.source.empty() && st.state != S::Checking && !(st.state == S::Failed && !st.download))
-        latestHelp = st.source == "GitHub" ? "The newest version, from github.com/" + updater::GitHubRepo() + "."
+        latestHelp = st.source == "Forge" ? "The newest version, from git.8gramlabs.com/" + updater::ForgeRepo() + "."
                                            : "The newest version, from gitlab.com/" + updater::Repo() + ".";
     ui.rows = {
         { "INSTALLED VERSION", updater::CurrentVersion(), "The version you are playing." },
