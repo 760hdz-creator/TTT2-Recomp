@@ -1179,10 +1179,27 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
                 ((frame == kOnlineMenu && t - ui.frameSinceMs >= 3000) || frame == "FrameMainMenu"))
             {
                 std::fprintf(stderr, "[lounge] the cabinet match's end was not seen (now on %s): the walk ends\n", frame.c_str());
+                // the host still has the cabinet PLAYING: report the end as the normal path does (Frame's `over`), with
+                // no winner known (0) - two reports, or one and 30 s, free it; kept for a new host as well
+                int cab = -1;
+                uint32_t match = 0;
                 {
                     std::lock_guard l(g_m);
+                    cab = g.matchCab;
+                    match = g.match;
                     g.matchCab = -1;
                     g.matchStarted = false;
+                    g.resultCab = cab;
+                    g.resultMatch = match;
+                    g.resultWinner = 0;
+                }
+                if (cab >= 0)
+                {
+                    Writer w(Result);
+                    w.U8(uint8_t(cab));
+                    w.U32(match);
+                    w.U64(0);
+                    Request(w);
                 }
                 if (frame == kOnlineMenu)
                 {
