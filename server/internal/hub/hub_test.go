@@ -19,7 +19,7 @@ import (
 	"ttt2-server/internal/wire"
 )
 
-const proto = "ttt2-port-10-rollback"
+const proto = "ttt2-fork-12-rollback"
 
 type server struct {
 	h   *Hub

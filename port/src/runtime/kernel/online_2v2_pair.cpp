@@ -5,6 +5,7 @@
 #undef PlaySound                               // windows.h (mmsystem): menu_host's is meant
 #include "matchmaking.h"
 #include "menu_host.h"
+#include "menu_doc.h"
 #include <atomic>
 #include <cstdio>
 #include <string>
@@ -17,8 +18,10 @@ namespace online2v2 {
 namespace {
 std::atomic<bool> g_pairMode{ false };
 std::atomic<bool> g_pairArmed{ false };        // the ONLINE MODE menu's cursor is on PAIR PLAY (its pages may open next)
-// MenuOnlineMenu's rows by place: 0 RANKED MATCH, 1 PLAYER MATCH, 2 PAIR PLAY, 3 WORLD ARENA, ... (menu_doc.cpp)
+// MenuOnlineMenu's rows by place: 0 RANKED MATCH, 1 PLAYER MATCH, 2 PAIR PLAY, 3 WORLD ARENA, ... (menu_doc.cpp) - when
+// menu_doc.cpp added the PAIR PLAY row (MenuPairPlayRow, as server_ui.cpp's places); without it no place is PAIR PLAY's.
 constexpr int kPairPlayPlace = 2;
+bool OnPairPlayRow(int cursor) { return menu_doc::MenuPairPlayRow() && cursor == kPairPlayPlace; }
 }
 
 bool PairMode() { return g_pairMode.load(); }
@@ -49,12 +52,12 @@ void PairFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
     if (frame == "FrameOnlineMenu")
     {
         lastCursor = menu_host::Cursor(ctx, base, "MenuOnlineMenu");
-        g_pairArmed = lastCursor == kPairPlayPlace;
+        g_pairArmed = OnPairPlayRow(lastCursor);
         if (g_pairMode.exchange(false)) std::fprintf(stderr, "[pair] back on the ONLINE MODE menu: pair mode off\n");
     }
     else if (frame == "FrameOnline0201-quick_match" && lastFrame == "FrameOnlineMenu")
     {
-        const bool pair = lastCursor == kPairPlayPlace;
+        const bool pair = OnPairPlayRow(lastCursor);
         g_pairMode = pair;
         std::fprintf(stderr, "[pair] %s opened its pages\n", pair ? "PAIR PLAY" : "PLAYER MATCH");
     }

@@ -67,13 +67,13 @@ func Default() Config {
 		MaxPlayers:         64,
 		Port:               28200,
 		DataDir:            "data",
-		AcceptedProtocols:  []string{"ttt2-port-10-rollback"},
+		AcceptedProtocols:  []string{"ttt2-fork-12-rollback"},
 		SteamAppID:         480,
 		MaxConnsPerIP:      8,
 		MaxUploadStorageMB: 1024,
 		KickMinutes:        10,
 		KeepMatchesDays:    365,
-		Ranks:              RanksServer,
+		Ranks:              RanksPlayer,
 		AdminPanelPort:     28201,
 		AdminPanelBind:     "0.0.0.0",
 	}
@@ -103,7 +103,7 @@ bind_address = ""
 data_dir = "data"
 
 # Game versions this server accepts (the port's online protocol strings).
-accepted_protocols = ["ttt2-port-10-rollback"]
+accepted_protocols = ["ttt2-fork-12-rollback"]
 
 # Players are identified by their Steam ID, checked with Steam at every login. That needs a Steam Web API key:
 # https://steamcommunity.com/dev/apikey (keep it secret; this file should be readable by the server only).
@@ -128,7 +128,8 @@ keep_matches_days = 365
 #            the ranks are kept by the server, so a player's own saved rank (or an edited save) never counts here,
 #            and what they earn here never changes their rank on Steam or on other servers.
 #  "player": the rank each player brings from their PC. Their ranked matches here change their own saved rank.
-ranks = "server"
+# Without this line: "player" (as before game 0.2.12).
+ranks = "player"
 
 # The web admin panel: players, kicks, bans and matches in a browser (HTTPS), on its own TCP port. Off by default.
 # Before turning it on, make its login: "ttt2admin panel-setup" (or "ttt2-server admin panel-setup") shows a password

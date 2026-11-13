@@ -233,13 +233,14 @@ The server will not start until you choose.
 
 `ranks` in `server.toml` decides whose ranks count on your server:
 
-- **`"server"` (the default): the server's own.** Every player starts here as a beginner (every fighter Beginner, no
+- **`"server"`: the server's own.** Every player starts here as a beginner (every fighter Beginner, no
   Battle Points) and ranks up by playing ranked matches here. The server keeps each player's license - their rank and
   points per fighter, highest rank, Battle Points, online record - and the penalty for leaving a ranked match early.
   A player's saved rank, or an edited save, never counts here. And what they earn here stays here: the save on their
   PC keeps their own ranks, which are the ones that count on Steam and on `"player"` servers. Needs the game 0.2.12 or
   newer; an older game still plays Player Matches here, but its ranked matches do not count.
-- **`"player"`: the rank each player brings from their PC**, as on Steam. Their ranked matches here change their own
+- **`"player"` (the default, also when `server.toml` has no `ranks` line): the rank each player brings from their
+  PC**, as on Steam. Their ranked matches here change their own
   saved rank; the server keeps a copy for other players to see. Someone with an edited save brings its rank.
 
 You can change it later (`reload` or a restart; players online then keep the old setting until they connect again).

@@ -112,12 +112,13 @@ motd = "Welcome! Be nice."       # shown when a player looks at the server
 **Whose ranks count** (README.md, "Ranks"):
 
 ```toml
-ranks = "server"   # the default: everyone starts as a beginner here and ranks up by playing here
-#ranks = "player"  # players bring the rank saved on their PC (as on Steam) - an edited save brings its rank too
+ranks = "player"   # the default (also with no ranks line): players bring the rank saved on their PC (as on Steam)
+#ranks = "server"  # everyone starts as a beginner here and ranks up by playing here (game 0.2.12 or newer)
 ```
 
 With `"server"`, ranks earned on your server stay on your server, and a player's own saved rank stays theirs for
-Steam and other servers. Pick `"player"` if you trust your players and want their ranks to carry over.
+Steam and other servers - but an edited save brings its rank with `"player"`. Pick `"server"` if you want ranks
+earned only on your server.
 
 A private server: set `password = "..."`; players type it when they add the server.
 
@@ -146,7 +147,8 @@ someone outside your network to add it: if they can, the port is open.
   `server.toml` and `data/` stay as they are. When a game update changes its online version, its release notes say
   what to change in `accepted_protocols`: the new server only uses its default by itself in a new `server.toml`, an
   old file keeps the line it has, and until you change it players of the new version see your server as OTHER
-  VERSION.
+  VERSION. For game 0.2.12 that is `accepted_protocols = ["ttt2-fork-12-rollback"]` (0.2.11 and older used
+  `"ttt2-port-10-rollback"`; list both while players update).
 
 ## When something goes wrong
 

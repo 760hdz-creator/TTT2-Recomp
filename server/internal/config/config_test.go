@@ -18,7 +18,7 @@ func TestDefaultFileParsesToDefault(t *testing.T) {
 	}
 	d := Default()
 	if c.Name != d.Name || c.Region != d.Region || c.Port != d.Port || c.MaxPlayers != d.MaxPlayers ||
-		len(c.AcceptedProtocols) != 1 || c.AcceptedProtocols[0] != "ttt2-port-10-rollback" || c.SteamAppID != 480 ||
+		len(c.AcceptedProtocols) != 1 || c.AcceptedProtocols[0] != "ttt2-fork-12-rollback" || c.SteamAppID != 480 ||
 		c.KickMinutes != 10 || d.KickMinutes != 10 || c.KeepMatchesDays != 365 || d.KeepMatchesDays != 365 {
 		t.Fatalf("%+v", c)
 	}
@@ -85,10 +85,10 @@ func TestKickAndMatchKeeping(t *testing.T) {
 }
 
 func TestRanks(t *testing.T) {
-	if Default().Ranks != RanksServer {
-		t.Fatal(`a server's ranks are its own unless the owner says "player"`)
+	if Default().Ranks != RanksPlayer {
+		t.Fatal(`the players' own ranks count unless the owner says "server"`)
 	}
-	for text, want := range map[string]string{"": RanksServer, `ranks = "server"`: RanksServer, `ranks = "player"`: RanksPlayer} {
+	for text, want := range map[string]string{"": RanksPlayer, `ranks = "server"`: RanksServer, `ranks = "player"`: RanksPlayer} {
 		if c, err := parse(t, text); err != nil || c.Ranks != want {
 			t.Fatalf("%q: %+v %v", text, c, err)
 		}

@@ -155,7 +155,8 @@ guess before it waits instead.
 
 Both players always share one input delay: the host's ONLINE NETCODE decides it. CUSTOM
 ROLLBACK (how many frames your game may correct before it waits) applies to your own game.
-Rollback versions only play online with each other - not with 0.1.6 or older.
+Rollback versions only play online with each other - not with 0.1.6 or older. 0.2.12 and newer play
+online only with each other (0.2.11 and older, and other builds of the port, are OTHER VERSION).
 
 
 COMMUNITY SERVERS

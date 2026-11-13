@@ -28,7 +28,7 @@ connections that send nothing for 30 s (the client pings every 5 s) and handshak
 
 | Type | Name | Direction | Payload |
 |---|---|---|---|
-| 1 | HELLO | C->S | u16 protocol version (2), str game protocol (e.g. `ttt2-port-7-rollback`), str client version |
+| 1 | HELLO | C->S | u16 protocol version (2), str game protocol (e.g. `ttt2-fork-12-rollback`, game 0.2.12; 0.2.11 and older: `ttt2-port-10-rollback`), str client version |
 | 2 | AUTH | C->S | u64 Steam ID, str profile name, blob Steam Web API ticket (hex text, made for `identity`; empty when the game has no Steam), str password (empty if none) |
 | 3 | PING | C->S | u64 nonce |
 | 4 | SESSION_PUT | C->S | blob session record (`SES2`, below) |
@@ -278,7 +278,7 @@ Whose ranks count is the server owner's choice (`ranks` in server.toml). A playe
 (`licence.dat`: each character's rank and points, the highest rank, Battle Points, the online record) and in
 `penalty.dat` (a ranked match left early, charged at the next visit).
 
-- `ranks = "server"` (the default): the server's own. Its WELCOME has flag bit 6 (with bit 4). The game answers
+- `ranks = "server"`: the server's own. Its WELCOME has flag bit 6 (with bit 4). The game answers
   OWN_RANKS right after WELCOME and from then on keeps the player's license and penalties on the server, not on the
   player's PC: it reads them with FILE_GET owner 0 at each ONLINE MODE visit (and again when the player switches to
   this server inside ONLINE MODE), writes them with FILE_PUT and deletes them with FILE_DEL. The server keeps them
@@ -287,7 +287,7 @@ Whose ranks count is the server owner's choice (`ranks` in server.toml). A playe
   there: their game makes a beginner's license, never one from their own save. A game that did not send OWN_RANKS (an
   older version) still plays here, but its FILE_PUTs are dropped and its ranked matches do not count (ARB_REGISTER is
   refused). Wiping a player's statistics (`ttt2-server admin wipe`) also deletes these files: they start again.
-- `ranks = "player"`: each player's own. No bit 6; OWN_RANKS / FILE_DEL close the connection (error 8). The game keeps
+- `ranks = "player"` (the default, and with no `ranks` key): each player's own. No bit 6; OWN_RANKS / FILE_DEL close the connection (error 8). The game keeps
   the license and penalties on the player's PC as on Steam, and gives the server a copy for others to view (FILE_PUT).
 
 The player's PC keeps none of a server's ranks. The game also mirrors the license's fields in its own save: it copies a

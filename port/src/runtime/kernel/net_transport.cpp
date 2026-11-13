@@ -421,9 +421,12 @@ const char* GameProtocol()
     // "-13": TEST 20 (2026-11-09) - the end menu's LEAVE and its decision's stage chooser (the loser chooses: the game host
     //        moves - online_stage_mirror.cpp), the PAIR PLAY places' coin: a "-12" PC would start the engine with another
     //        host (two hosts or none).
-    // This fork stays on "-10" (its own lobby protocol since the 0.1.7 merge); upstream's "-11".."-13" are listed above for
-    // reference only.
-    return ::SessionEnabled() ? "ttt2-port-10-rollback" : "ttt2-port-1";
+    // This fork (TTT2-Recomp) was on "ttt2-port-10-rollback" up to 0.2.11; upstream's "-11".."-13" above are upstream's.
+    // "ttt2-fork-12-rollback": the fork's 0.2.12 (upstream 0.2.0 merged: the rematch menu, PAIR PLAY, the end menu's
+    //        straight paths, the stage mirror, the sync pace) - its own string, so it never meets upstream's builds ("-12",
+    //        "-13") nor the fork's 0.2.11 ("-10"), whose room and rematch packets differ. Community servers accept it once
+    //        their accepted_protocols says so (this fork's server by default).
+    return ::SessionEnabled() ? "ttt2-fork-12-rollback" : "ttt2-port-1";
 }
 
 std::shared_ptr<community::Client> Community() { return std::atomic_load(&g_server); }

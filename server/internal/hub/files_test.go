@@ -138,7 +138,9 @@ func TestPlayerFiles(t *testing.T) {
 // read with owner 0, written back here - kept apart from the copies of players' own licenses; an older game (no
 // OWN_RANKS) neither puts a license nor registers a ranked match.
 func TestServerRanks(t *testing.T) {
-	s, db := startFilesWith(t, trusting())
+	cfg := trusting()
+	cfg.Ranks = config.RanksServer
+	s, db := startFilesWith(t, cfg)
 	// a copy of Dave's own license, kept while the server had "player" ranks: never his rank here
 	if err := db.PutPlayerFile(peerD, "licence.dat", bytes.Repeat([]byte{0xD4}, 3420), time.Now()); err != nil {
 		t.Fatal(err)
@@ -272,7 +274,9 @@ func TestPlayerFilesNeedTheServerToKeepThem(t *testing.T) {
 // counts for nobody: that game's registration is refused, so the pair never forms.
 func TestServerRanksOlderGameRankedDoesNotCount(t *testing.T) {
 	store.SetBoardFreshness(0)
-	s, _ := startFilesWith(t, trusting())
+	cfg := trusting()
+	cfg.Ranks = config.RanksServer
+	s, _ := startFilesWith(t, cfg)
 	a, _ := s.loginOld(t, peerA, "HOST A")
 	b := s.login(t, peerB, "GUEST B")
 	const match = 0x8000000000AC0001
