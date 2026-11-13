@@ -3056,6 +3056,14 @@ bool GpuHwDumpResolved(uint32_t destBase, const char* path)
     return ok;
 }
 
+void GpuDiagFirstUses(double seconds, int& ps, int& vs)     // DIAGNOSTIC BUILD (kernel_video.cpp's freeze watch)
+{
+    ps = vs = 0;
+#if defined(TTT2_GPU_HW_BACKEND)
+    ttt2_hw::DiagFirstUsesWithin(seconds, ps, vs);
+#endif
+}
+
 void GpuHwWriteBackRange(uint32_t start, uint32_t size, bool fromGuard)
 {
 #if defined(TTT2_GPU_HW_BACKEND)

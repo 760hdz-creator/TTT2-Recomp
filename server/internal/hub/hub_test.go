@@ -19,7 +19,7 @@ import (
 	"ttt2-server/internal/wire"
 )
 
-const proto = "ttt2-port-13-rollback"
+const proto = "ttt2-port-10-rollback"
 
 type server struct {
 	h   *Hub
@@ -121,12 +121,12 @@ func (s *server) udpConn(t *testing.T) *net.UDPConn {
 	return u
 }
 
-// login logs in as the current game does: on a server whose ranks are its own (WELCOME flag bit 5) it says it takes
+// login logs in as the current game does: on a server whose ranks are its own (WELCOME flag bit 6) it says it takes
 // its rank from there (OWN_RANKS).
 func (s *server) login(t *testing.T, peer uint64, name string) *client {
 	t.Helper()
 	cl, flags := s.loginOld(t, peer, name)
-	if flags&32 != 0 {
+	if flags&64 != 0 {
 		cl.send(wire.OwnRanks, nil)
 	}
 	return cl

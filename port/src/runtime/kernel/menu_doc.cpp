@@ -397,7 +397,6 @@ void AddKeyboardMode(Doc& d);
 void AddInputDelay(Doc& d);
 void AddOnlineNetcode(Doc& d);
 void AddKeyboardPlayer(Doc& d);
-void AddDisplayImage(Doc& d);
 void HideDisplay3D(Doc& d);
 
 void Edit(Doc& d, const PcLists& lists, std::string* note)
@@ -746,58 +745,8 @@ void HideDisplay3D(Doc& d)
     }
 }
 
-// ---- Options -> Display Settings: VSYNC, SHARPNESS, ANTI-ALIASING, TEXTURE FILTERING, SHADOWS after RESOLUTION
-// (display_settings.h; the presenter, the texture samplers and the renderer apply them as the cursor moves).
-// Clones of 3D DEPTH like DISPLAY MODE / RESOLUTION, natives renamed to PC ones of the same lengths
-// (menu_ext.cpp registers them); the page's icon arrays grow to 12 rows; help texts go by position
-// (rows 7..11, DEFAULT's becomes "StaticMode007-04-012").
-void AddDisplayImage(Doc& d)
-{
-    const PcRow rows[] = {
-        { "VSYNC", "MenuOptionDisplayVSyncOnOff", "DisplaySettingSetVSyncOn",
-          "OFF: less input lag, the picture may tear. Still 60 fps.", { "ON", "OFF" } },
-        { "BRIGHTNESS", "MenuOptionDisplayBrightness", "DisplaySettingSetBrightn",
-          "Brighter or darker picture. 0: as the game draws it.",
-          { "-5", "-4", "-3", "-2", "-1", "0", "+1", "+2", "+3", "+4", "+5" }, 5 },
-        { "LOW LATENCY", "MenuOptionDisplayLowLatency", "DisplaySettingSetLowLatn",
-          "ON: a frame less input lag in fights, can cost fps. AUTO: if it fits.", { "AUTO", "ON", "OFF" }, 2 },   // OFF since TEST 17
-        { "QUICK START", "MenuOptionDisplayQuickStart", "DisplaySettingSetQuickGo",
-          "ON: skip the logos and the intro movie when the game starts.", { "OFF", "ON" } },
-    };
-    const char* const numbers[] = { "11", "12", "13", "14" };
-    const Node depth = d.Find("MenuItemMode007-04-04");
-    const Node svTemplate = d.Find("SelectValueMenuItemMode007-04-02");
-    std::vector<Node> items, lists;
-    for (size_t i = 0; i < std::size(rows); ++i)
-        MakePcRow(d, depth, svTemplate, rows[i], std::string("MenuItemMode007-04-") + numbers[i],
-                  std::string("SelectValueMenuItemMode007-04-") + numbers[i], items, lists);
-    // Rows before DEFAULT (after RESOLUTION), value lists after RESOLUTION's (document order).
-    {
-        size_t at = 0;
-        std::vector<Node>& list = d.ListOf("MenuItemMode007-04-05", at);
-        list.insert(list.begin() + std::ptrdiff_t(at), items.begin(), items.end());
-    }
-    {
-        size_t at = 0;
-        std::vector<Node>& list = d.ListOf("SelectValueMenuItemMode007-04-07", at);
-        list.insert(list.begin() + std::ptrdiff_t(at) + 1, lists.begin(), lists.end());
-    }
-    XtalExtendArrays(d.Event(d.Find("MenuMode007-04-01"), "OnLoad").text, { 1, 2 }, 12);
-    HideDisplay3D(d);
-    size_t at = 0;
-    std::vector<Node>& list = d.ListOf("StaticMode007-04-07", at);
-    std::vector<Node> helps;
-    for (size_t i = 0; i < std::size(rows); ++i)
-    {
-        Node help = list[at];
-        d.Set(help, "name", ("StaticMode007-04-0" + std::to_string(7 + i)).c_str());
-        d.Set(help, "text", rows[i].help);
-        d.Set(help, "textid", nullptr);
-        helps.push_back(std::move(help));
-    }
-    d.Set(list[at], "name", ("StaticMode007-04-0" + std::to_string(7 + std::size(rows))).c_str());
-    list.insert(list.begin() + std::ptrdiff_t(at), helps.begin(), helps.end());
-}
+// (Upstream's AddDisplayImage - VSYNC / BRIGHTNESS / LOW LATENCY / QUICK START rows in Display Settings - is not part of
+// this fork: GRAPHICS SETTINGS and EXTRA SETTINGS, menu_ext.cpp, hold those options.)
 
 // ---- Options -> Controller Setup: KEYBOARD mode (KEYBOARD_PLAN.md). The screen's artwork has room
 // for three rows only (a fourth has no bar and hides EXIT), so player 1's BUTTON SETTINGS row shows
@@ -906,175 +855,8 @@ bool XtalHas(const std::string& blob, const std::string& name)
     return false;
 }
 
-// ---- Options -> GRAPHICS SETTINGS (5th row, after DISPLAY SETTINGS): SHARPNESS, ANTI-ALIASING, TEXTURE FILTERING,
-// SHADOWS, DEPTH OF FIELD, BLOOM, LIGHT SHAFTS, WEATHER EFFECTS and DEFAULT (display_settings.h; the presenter, the
-// texture samplers, the renderer, the game's post filters and particle jobs apply them as the cursor moves; TEST 17
-// removed DYNAMIC RESOLUTION, post_dof.cpp: WEATHER EFFECTS moved up to row 8, DEFAULT to 9). Display Settings fits 10 rows
-// above the info bar (MEASURED 2026-10-29: an 11th put DEFAULT half behind it, and the automatic layout ignores
-// positions), so the picture options have a page of their own: FrameMode007-07-01, built from Display Settings' parts
-// with names of its own -
-//   the frame's OnFocus, OnLostFocus, OnCancel and OnTick are Display Settings'. OnFocus initialises Display
-//     Settings' own lists (lib::MenuSelectValueSetCursor, which menu_ext.cpp follows with this page's values) and
-//     its hidden 3D rows, as Display Settings does; OnCancel returns to Options. There is no frame OnEnter (Display
-//     Settings' stores MOTION BLUR and 3D from its lists; these rows store as they change);
-//   the menu's scripts are Display Settings' (the icon arrays are globals, renamed: Display Settings' would be
-//     overwritten), the arrays sized to the rows; help texts go by position ("StaticMode007-07-0" + row);
-//   the rows are PC rows (MakePcRow); DEFAULT is Display Settings' with lib::GraphicsSettingResetToDefaults for
-//     lib::DisplaySettingResetToDefaults (it then re-initialises the lists like OnFocus).
-// The Options row is DISPLAY SETTINGS' with OnEnter retargeted; its icons and help / value texts are inserted at
-// position 5 (COPYRIGHT's and SWITCH PROFILE's help texts move to 6 and 7).
-void AddGraphicsPage(Doc& d)
-{
-    const PcRow rows[] = {
-        { "SHARPNESS", "MenuOptionDisplaySharpening", "DisplaySettingSetSharpen",
-          "Sharpen the picture (contrast adaptive sharpening).",
-          { "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" } },
-        { "ANTI-ALIASING", "MenuOptionDisplayEdgeSmooth", "DisplaySettingSetEdgesAA",
-          "Smooth jagged edges. SMAA: light. SSAA: above RESOLUTION, heavier.",
-          { "OFF", "SMAA", "SSAA 1.5X", "SSAA 2X" } },
-        { "TEXTURE FILTERING", "MenuOptionDisplayTexFilters", "DisplaySettingSetTexFilt",
-          "TRILINEAR: smoother distant textures. ANISOTROPIC: sharp at an angle.",
-          { "STANDARD", "TRILINEAR", "ANISOTROPIC 2X", "ANISOTROPIC 4X", "ANISOTROPIC 8X", "ANISOTROPIC 16X" } },
-        { "SHADOWS", "MenuOptionDisplayShadowsOff", "DisplaySettingSetShadows",
-          "OFF: fighters and stage objects cast no shadows. Lighter on the GPU.", { "ON", "OFF" } },
-        { "DEPTH OF FIELD", "MenuOptionDisplayDepthField", "DisplaySettingSetDofBlur",
-          "OFF: no depth of field blur, the stage stays sharp. Lighter on the GPU.", { "ON", "OFF" } },
-        { "BLOOM", "MenuOptionDisplayBloomGlare", "DisplaySettingSetBloomFx",
-          "OFF: no glow around bright light. A little lighter on the GPU.", { "ON", "OFF" } },
-        { "LIGHT SHAFTS", "MenuOptionDisplayLightShaft", "DisplaySettingSetShaftFx",
-          "OFF: no rays of light on the stages that have them.", { "ON", "OFF" } },
-        { "WEATHER EFFECTS", "MenuOptionDisplayRainSnowFx", "DisplaySettingSetWeather",
-          "OFF: no falling rain or other stage particles. Lighter on the CPU.", { "ON", "OFF" } },
-        { "FPS COUNTER", "MenuOptionDisplayFpsCounter", "DisplaySettingSetFpsShow",
-          "Show the frames per second in a corner of the screen.", { "OFF", "TOP LEFT", "TOP RIGHT", "BOTTOM LEFT", "BOTTOM RIGHT" } },
-    };
-    const size_t count = std::size(rows) + 1;                   // + DEFAULT
-    const std::string frameName = "FrameMode007-07-01", menuName = "MenuMode007-07-01", helpPrefix = "StaticMode007-07-0";
-
-    size_t at = 0;
-    std::vector<Node>& top = d.ListOf("FrameMode007-04-01", at);
-    const Node source = top[at];
-    auto child = [&](const Node& parent, const char* name) -> const Node& {
-        for (const Node& c : parent.children)
-            if (d.Get(c, "name") == name) return c;
-        throw Fail(std::string("no ") + name + " in Display Settings");
-    };
-    auto event = [&](const Node& parent, const char* name) -> Node {
-        return d.Event(const_cast<Node&>(parent), name);
-    };
-    const Node& menuSource = child(source, "MenuMode007-04-01");
-    // the menu's scripts with this page's names
-    auto rename = [&](std::string& blob) {
-        const std::pair<const char*, std::string> names[] = {
-            { "MenuMode007-04-01", menuName },
-            { "StaticIcon007-04", "StaticIcon007-07" },
-            { "StaticMode007-04-0", helpPrefix },
-            { "MenuMode007_04_icon_S_array", "MenuMode007_07_icon_S_array" },
-            { "MenuMode007_04_icon_L_array", "MenuMode007_07_icon_L_array" } };
-        for (const auto& [from, to] : names)
-            if (XtalHas(blob, from)) XtalRename(blob, from, to);
-    };
-
-    Node frame;
-    frame.index = source.index;
-    frame.text = source.text;
-    frame.attrs = source.attrs;
-    d.Set(frame, "name", frameName.c_str());
-    for (const char* name : { "OnFocus", "OnLostFocus", "OnCancel", "OnTick" })
-    {
-        Node e = event(source, name);
-        if (std::string(name) == "OnFocus") XtalRename(e.text, "StaticTelopMode007-04", "StaticTelopMode007-07");
-        if (std::string(name) == "OnTick") XtalRename(e.text, "MenuMode007-04-01", menuName);
-        frame.children.push_back(std::move(e));
-    }
-
-    Node menu;
-    menu.index = menuSource.index;
-    menu.text = menuSource.text;
-    menu.attrs = menuSource.attrs;
-    d.Set(menu, "name", menuName.c_str());
-    const Node depth = d.Find("MenuItemMode007-04-04");
-    const Node svTemplate = d.Find("SelectValueMenuItemMode007-04-02");
-    std::vector<Node> items, lists;
-    for (size_t i = 0; i < std::size(rows); ++i)
-        MakePcRow(d, depth, svTemplate, rows[i], "MenuItemMode007-07-0" + std::to_string(i + 1),
-                  "SelectValueMenuItemMode007-07-0" + std::to_string(i + 1), items, lists);
-    Node reset = child(menuSource, "MenuItemMode007-04-05");
-    d.Set(reset, "name", ("MenuItemMode007-07-0" + std::to_string(count)).c_str());
-    XtalRename(d.Event(reset, "OnEnter").text, "DisplaySettingResetToDefaults", "GraphicsSettingResetToDefaults");
-    items.push_back(std::move(reset));
-    for (Node& item : items) menu.children.push_back(std::move(item));
-    for (const Node& c : menuSource.children)
-    {
-        if (c.index == d.E("menuitemtext")) continue;
-        Node e = c;                                              // the menu's events
-        rename(e.text);
-        if (c.index == d.E("OnLoad")) XtalResizeArrays(e.text, { 1, 2 }, count);
-        menu.children.push_back(std::move(e));
-    }
-    frame.children.push_back(std::move(menu));
-
-    // value column (document order): the lists, then DEFAULT's empty value; then the help texts, the icon, the info
-    // bar text and the hidden "from" text the Options row writes
-    for (Node& list : lists) frame.children.push_back(std::move(list));
-    Node resetValue = child(source, "StaticTextMenuItemMode007-04-05");
-    d.Set(resetValue, "name", ("StaticTextMenuItemMode007-07-0" + std::to_string(count)).c_str());
-    frame.children.push_back(std::move(resetValue));
-    const Node& helpTemplate = child(source, "StaticMode007-04-01");
-    for (size_t i = 0; i < std::size(rows); ++i)
-    {
-        Node h = helpTemplate;
-        d.Set(h, "name", (helpPrefix + std::to_string(i + 1)).c_str());
-        d.Set(h, "text", rows[i].help);
-        d.Set(h, "textid", nullptr);
-        frame.children.push_back(std::move(h));
-    }
-    const Node* resetHelp = nullptr;                             // DEFAULT's: the game's text 4,643
-    for (const Node& c : source.children)
-        if (d.Get(c, "textid") == "4,643") resetHelp = &c;
-    if (!resetHelp) throw Fail("no DEFAULT help text");
-    Node h = *resetHelp;
-    d.Set(h, "name", (helpPrefix + std::to_string(count)).c_str());
-    frame.children.push_back(std::move(h));
-    for (const char* name : { "StaticIconMode007-04", "StaticTelopMode007-04", "StaticMode007-04From" })
-    {
-        Node s = child(source, name);
-        std::string renamed = name;
-        renamed.replace(renamed.find("007-04"), 6, "007-07");
-        d.Set(s, "name", renamed.c_str());
-        frame.children.push_back(std::move(s));
-    }
-    top.insert(top.begin() + std::ptrdiff_t(at) + 1, std::move(frame));
-
-    // The Options row, after DISPLAY SETTINGS.
-    Node row = d.Find("MenuItemMode007-04");
-    d.Set(row, "name", "MenuItemMode007-07");
-    d.Set(row, "text", "GRAPHICS SETTINGS");
-    d.Set(row, "textid", nullptr);
-    d.Set(row, "textid360", nullptr);
-    std::string& enter = d.Event(row, "OnEnter").text;
-    XtalRename(enter, "FrameMode007-04-01", frameName);
-    XtalRename(enter, "StaticMode007-04From", "StaticMode007-07From");
-    {
-        std::vector<Node>& list = d.ListOf("MenuItemMode007-04", at);
-        list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(row));
-    }
-    XtalInsertArrayElements(d.Event(d.Find("MenuMode007-01"), "OnLoad").text, 4);  // a copy of DISPLAY SETTINGS' icons
-    for (const char* prefix : { "StaticMode007-0", "StaticValueMode007-0" })
-    {
-        const std::string p = prefix;
-        d.Set(d.Find((p + "6").c_str()), "name", (p + "7").c_str());
-        d.Set(d.Find((p + "5").c_str()), "name", (p + "6").c_str());
-        std::vector<Node>& list = d.ListOf((p + "4").c_str(), at);
-        Node copy = list[at];
-        d.Set(copy, "name", (p + "5").c_str());
-        // as short as the game's own (a longer text scrolls - MEASURED 2026-10-29)
-        d.Set(copy, "text", p == "StaticMode007-0" ? "Adjust picture quality, such as sharpness and shadows." : "");
-        d.Set(copy, "textid", nullptr);
-        d.Set(copy, "textid360", nullptr);
-        list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(copy));
-    }
-}
+// (Upstream's AddGraphicsPage, a GRAPHICS SETTINGS page built from Display Settings' parts, is not part of this fork:
+// its GRAPHICS SETTINGS page is drawn by the port, AddHostPage / menu_ext.cpp.)
 
 // ---- System UI frames (menu_ext.cpp, PROFILE_PLAN.md): the console-side screens - Select Profile
 // and profile name entry - drawn in Display Settings' style (IFMainMenuL: long bars, a value
@@ -1440,7 +1222,10 @@ void AddPairPlayRow(Doc& d)
     d.Set(row, "text", "PAIR PLAY");
     d.Set(row, "textid", nullptr);
     d.Set(row, "textid360", nullptr);
-    for (int k = 7; k >= 3; --k)
+    // the texts after PLAYER MATCH's move down one: SERVER's 007 and, with this fork's FIGHTING LOUNGE row, its 008 too
+    int last = 7;
+    try { d.Find("StaticOnlineMode008"); last = 8; } catch (const Fail&) {}
+    for (int k = last; k >= 3; --k)
         for (const char* stem : { "StaticOnlineMode00", "StaticOnlineModeValue00" })
         {
             const std::string from = stem + std::to_string(k), to = stem + std::to_string(k + 1);
@@ -1759,6 +1544,18 @@ std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, st
             Doc withLounge = d;
             try { AddLoungeRow(withLounge); AddListFrame(withLounge, kLoungePage); d = std::move(withLounge); }
             catch (const Fail& e) { if (note) *note = std::string("ONLINE MODE FIGHTING LOUNGE left out: ") + e.what(); }
+            // Upstream 0.2.0's room REMATCH MENU row, the rematch menu, PAIR PLAY's names and its ONLINE MODE row: each
+            // an edit of a copy, so a part that does not fit leaves only itself out (the lounge's row stays as it is).
+            auto attempt = [&](const char* what, auto edit) {
+                Doc copy = d;
+                try { edit(copy); d = std::move(copy); return true; }
+                catch (const Fail& e) { if (note) *note += std::string(note->empty() ? "" : "; ") + what + " left out: " + e.what(); }
+                return false;
+            };
+            attempt("the room's REMATCH MENU row", [](Doc& c) { AddRematchRow(c); });
+            if (attempt("the rematch menu", [](Doc& c) { AddRematchFrames(c); })) g_rematchFrames = true;
+            if (attempt("PAIR PLAY names", [](Doc& c) { AddPairNames(c); })) g_pairNamesFrame = true;
+            if (attempt("PAIR PLAY row", [](Doc& c) { AddPairPlayRow(c); })) g_pairPlayRow = true;
         }
         else Edit(d, lists, note);
         std::string body;

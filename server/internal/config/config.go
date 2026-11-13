@@ -67,7 +67,7 @@ func Default() Config {
 		MaxPlayers:         64,
 		Port:               28200,
 		DataDir:            "data",
-		AcceptedProtocols:  []string{"ttt2-port-13-rollback"},
+		AcceptedProtocols:  []string{"ttt2-port-10-rollback"},
 		SteamAppID:         480,
 		MaxConnsPerIP:      8,
 		MaxUploadStorageMB: 1024,
@@ -103,7 +103,7 @@ bind_address = ""
 data_dir = "data"
 
 # Game versions this server accepts (the port's online protocol strings).
-accepted_protocols = ["ttt2-port-13-rollback"]
+accepted_protocols = ["ttt2-port-10-rollback"]
 
 # Players are identified by their Steam ID, checked with Steam at every login. That needs a Steam Web API key:
 # https://steamcommunity.com/dev/apikey (keep it secret; this file should be readable by the server only).

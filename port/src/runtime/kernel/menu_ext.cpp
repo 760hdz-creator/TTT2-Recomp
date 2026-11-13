@@ -405,11 +405,12 @@ void HideDialog(PPCContext& ctx, uint8_t* base)
 }
 
 // ---- Options -> GRAPHICS SETTINGS (display_settings::Graphics): the page's rows, in order.
-// More rows than the frame's 9 scroll (Draw).
+// More rows than the frame's 9 scroll (Draw). LOW LATENCY and the game's own effects (DEPTH OF FIELD, BLOOM, LIGHT
+// SHAFTS, WEATHER EFFECTS) are upstream 0.2.0's options (its Display / Graphics Settings rows), here on this page.
 enum GraphicsRow
 {
-    kPreset, kVsync, kRenderScale, kUpscaler, kFsrMode, kAntiAliasing, kFiltering, kSharpen, kShadows, kBrightness, kFps,
-    kDefault, kGraphicsRows
+    kPreset, kVsync, kLowLatency, kRenderScale, kUpscaler, kFsrMode, kAntiAliasing, kFiltering, kSharpen, kShadows,
+    kDepthOfField, kBloom, kLightShafts, kWeather, kBrightness, kFps, kDefault, kGraphicsRows
 };
 void BuildGraphics(Ui& ui)
 {
@@ -418,12 +419,15 @@ void BuildGraphics(Ui& ui)
     static const char* const sharpen[] = { "OFF", "LOW", "MEDIUM", "HIGH" };
     static const char* const fsrModes[] = { "NATIVE", "ULTRA QUALITY", "QUALITY", "BALANCED", "PERFORMANCE" };
     static const char* const aa[] = { "OFF", "FXAA", "SMAA" };
+    static const char* const lowLatency[] = { "AUTO", "ON", "OFF" };
     const int preset = display_settings::PresetOf(g);
     const int aniso = display_settings::Anisotropies()[size_t(g.anisotropy)];
     ui.rows = {
         { "PRESET", preset < 0 ? "CUSTOM" : presets[preset],
           "Set the picture options below at once. LOW and MEDIUM render below the resolution." },
         { "V-SYNC", g.vsync ? "ON" : "OFF", "ON: no tearing. OFF: lowest latency; the picture may tear." },
+        { "LOW LATENCY", lowLatency[std::clamp(display_settings::GetLowLatency(), 0, 2)],
+          "ON: a frame less input lag in fights, can cost fps. AUTO: if it fits." },
         { "RENDER SCALE", std::to_string(display_settings::RenderScales()[size_t(g.renderScale)]) + "%",
           "Render above the resolution and scale down for a cleaner image. Demanding." },
         { "UPSCALER", g.upscaler ? "FSR 1" : "OFF",
@@ -436,6 +440,10 @@ void BuildGraphics(Ui& ui)
           "Anisotropic filtering keeps floors and walls sharp at an angle." },
         { "SHARPENING", sharpen[g.sharpen], g.upscaler ? "Sharpen the final image (FSR 1's RCAS when it enlarges)." : "Sharpen the final image." },
         { "SHADOWS", g.shadows ? "ON" : "OFF", "OFF: fighters and stage objects cast no shadows. Lighter on the GPU." },
+        { "DEPTH OF FIELD", g.depthOfField ? "ON" : "OFF", "OFF: no depth of field blur, the stage stays sharp. Lighter on the GPU." },
+        { "BLOOM", g.bloom ? "ON" : "OFF", "OFF: no glow around bright light. A little lighter on the GPU." },
+        { "LIGHT SHAFTS", g.lightShafts ? "ON" : "OFF", "OFF: no rays of light on the stages that have them." },
+        { "WEATHER EFFECTS", g.weather ? "ON" : "OFF", "OFF: no falling rain or other stage particles. Lighter on the CPU." },
         { "BRIGHTNESS", std::to_string(g.brightness), "Adjust the brightness of the picture." },
         { "FPS COUNTER", g.fpsCounter ? "ON" : "OFF", "Show frames per second in the corner. The game runs at a fixed 60." },
         { "DEFAULT", "", "Reset to default settings." },
@@ -455,6 +463,7 @@ void ChangeGraphics(int row, int dir)
         break;
     }
     case kVsync: g.vsync = !g.vsync; break;
+    case kLowLatency: display_settings::SetLowLatency((display_settings::GetLowLatency() + dir + 3) % 3); return;
     case kRenderScale: g.renderScale = step(g.renderScale, int(display_settings::RenderScales().size())); break;
     case kUpscaler: g.upscaler = !g.upscaler; break;
     case kFsrMode: g.fsrMode = step(g.fsrMode, int(display_settings::FsrModes().size())); break;
@@ -462,9 +471,17 @@ void ChangeGraphics(int row, int dir)
     case kFiltering: g.anisotropy = step(g.anisotropy, int(display_settings::Anisotropies().size())); break;
     case kSharpen: g.sharpen = step(g.sharpen, 4); break;
     case kShadows: g.shadows = !g.shadows; break;
+    case kDepthOfField: g.depthOfField = !g.depthOfField; break;
+    case kBloom: g.bloom = !g.bloom; break;
+    case kLightShafts: g.lightShafts = !g.lightShafts; break;
+    case kWeather: g.weather = !g.weather; break;
     case kBrightness: g.brightness = std::clamp(g.brightness + dir, 0, 10); break;
     case kFps: g.fpsCounter = !g.fpsCounter; break;
-    case kDefault: if (dir > 0) g = {}; break;
+    case kDefault:
+        if (dir <= 0) break;
+        g = {};
+        display_settings::SetLowLatency(display_settings::LowLatencyOff);
+        break;
     }
     display_settings::SetGraphics(g);
 }
@@ -472,7 +489,7 @@ void ChangeGraphics(int row, int dir)
 // ---- Options -> EXTRA SETTINGS: VIBRATION (display_settings.h; kernel_xam.cpp sends no rumble while OFF),
 // then voice chat (display_settings::Voice, voice_chat.h): mode, talk key, volume, then
 // the players met this session (A / LEFT / RIGHT mutes or unmutes one).
-enum ExtraRow { kVibration, kVoiceMode, kVoiceKey, kVoiceVolume, kVoicePlayers };
+enum ExtraRow { kVibration, kQuickStart, kVoiceMode, kVoiceKey, kVoiceVolume, kVoicePlayers };
 std::atomic<bool> g_voiceCapture{ false };               // PUSH-TO-TALK KEY waits for a key
 std::atomic<int> g_voiceKey{ 0 };
 std::vector<uint64_t> g_voicePeers;                      // the player rows' peers, in row order
@@ -483,6 +500,7 @@ void BuildExtra(Ui& ui)
     const bool capturing = g_voiceCapture.load();
     ui.rows = {
         { "VIBRATION", display_settings::GetVibration() ? "ON" : "OFF", "Controller rumble in matches (Xbox and PlayStation pads)." },
+        { "QUICK START", display_settings::GetQuickStart() ? "ON" : "OFF", "ON: skip the logos and the intro movie when the game starts." },
         { "VOICE CHAT", modes[v.mode], "Talk with players in online lobbies and matches." },
         { "PUSH-TO-TALK KEY", capturing ? "PRESS A KEY" : keyboard_keys::KeyName(v.pushToTalkKey),
           capturing ? "Press the key to hold while talking.   ESC: cancel" : "A: choose the key you hold to talk (PUSH TO TALK)." },
@@ -505,6 +523,7 @@ void BuildExtra(Ui& ui)
 void ChangeExtra(int row, int dir)
 {
     if (row == kVibration) { display_settings::SetVibration(!display_settings::GetVibration()); return; }
+    if (row == kQuickStart) { display_settings::SetQuickStart(!display_settings::GetQuickStart()); return; }
     display_settings::Voice v = display_settings::GetVoice();
     if (row == kVoiceMode) v.mode = (v.mode + dir + 3) % 3;
     else if (row == kVoiceVolume) v.volume = std::clamp(v.volume + dir, 0, 10);
@@ -2175,6 +2194,9 @@ void UiFrame(PPCContext& ctx, uint8_t* base)
     keyui::Frame(ctx, base);
     server_ui::Frame(ctx, base);
     lounge::Frame(ctx, base);
+    rank_sync::Frame(ctx, base);
+    online2v2::Frame(ctx, base);
+    unlock_all::Frame(ctx, base);
     static uint32_t tick = 0;
     if (++tick % 30) return;
     FILE* f = std::fopen("C:/ttt2/port/ui.trigger", "rb");
@@ -2238,7 +2260,8 @@ bool SysUiOwnsInput()
 }
 bool SysUiKeyCaptureActive() { return keyui::g_capture.load() || sysui::g_voiceCapture.load(); }
 uint16_t SysUiGameButtonMask() { return keyui::g_gameMask.load() & server_ui::GameButtonMask() & ranked::GameButtonMask() &
-                                     classic_offline::GameButtonMask() & lounge::GameButtonMask(); }
+                                     classic_offline::GameButtonMask() & lounge::GameButtonMask() & rank_sync::GameButtonMask() &
+                                     unlock_all::GameButtonMask(); }
 void SysUiOnKey(int vk)
 {
     if (sysui::g_voiceCapture.load()) { sysui::g_voiceKey = vk; return; }
@@ -2676,18 +2699,6 @@ PPC_FUNC(sub_823747C0)
     display_settings::SetKeyboardPlayer(false);
 }
 
-// lib::DisplaySettingResetToDefaults (impl sub_823752A0, only the native table refers to it): Display Settings' DEFAULT
-// resets VSYNC, BRIGHTNESS, LOW LATENCY and QUICK START too (their cursors follow when the page re-initialises MOTION BLUR's).
-// DISPLAY MODE and RESOLUTION stay: they are the window's, not the picture's.
-PPC_FUNC(sub_823752A0)
-{
-    __imp__sub_823752A0(ctx, base);
-    display_settings::SetVSync(true);
-    display_settings::SetBrightness(0);
-    display_settings::SetLowLatency(display_settings::LowLatencyOff);
-    display_settings::SetQuickStart(false);
-}
-
 // TitleMode::Impl::state_title_main: the logo waiting for START (sub_82622B70); impl+40 counts the
 // frames in the state and the attract demo starts when it reaches impl+128 (MEASURED 2026-10-12).
 // The logo stays up while the system UI is open.
@@ -3021,6 +3032,8 @@ PPC_FUNC(sub_8237F5D0)
         if (logged++ < 2) std::fprintf(stderr, "[menu] ONLINE MODE description: the Steam notice (lr %08X)%c", uint32_t(ctx.lr), 10);
         ctx.r3.u64 = steam;
     }
+    // a script's text 1328 (lib::MenuGetTextResourceByID, sub_8256F9F8, looks its texts up from 0x8256FA7C)
+    if (id == 0x530 && lr == 0x8256FA7Cu) CustomizeRefusal(base, ctx.r3.u32);
     static const bool trace = std::getenv("TTT2_TEXT_TRACE") != nullptr;
     if (trace)
     {
@@ -3108,6 +3121,12 @@ extern "C" PPC_FUNC(__imp__sub_8241B588);
 PPC_FUNC(sub_8241B588)
 {
     static const bool trace = EnvFlag("TTT2_SRV_TRACE");
+    // The PAIR PLAY screen (online_2v2_places.cpp) opens over the room, whose scripts keep printing its hints (GAME CHAT,
+    // TOGGLE LOG DISPLAY, MENU DISPLAY - through lib::WindowPrintKeyInfo, 0x8241FA04; the room takes none of those keys
+    // meanwhile): only the screen's own (SELECT, OK, BACK, from its C++ code) are shown.
+    // Its OK hint (key 1, printed at 0x8238B63C through sub_8241E6F8) goes too: online, OK takes nobody's place - the places
+    // are decided once everyone has picked a side (online_2v2_places.cpp strips the OK button).
+    if (online2v2::PlacesActive() && (uint32_t(ctx.lr) == 0x8241FA04u || uint32_t(ctx.lr) == 0x8238B63Cu)) return;
     if (trace && ctx.r5.u32)
     {
         static std::mutex m;

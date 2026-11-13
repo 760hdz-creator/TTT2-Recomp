@@ -237,7 +237,7 @@ The server will not start until you choose.
   Battle Points) and ranks up by playing ranked matches here. The server keeps each player's license - their rank and
   points per fighter, highest rank, Battle Points, online record - and the penalty for leaving a ranked match early.
   A player's saved rank, or an edited save, never counts here. And what they earn here stays here: the save on their
-  PC keeps their own ranks, which are the ones that count on Steam and on `"player"` servers. Needs the game 0.2.0 or
+  PC keeps their own ranks, which are the ones that count on Steam and on `"player"` servers. Needs the game 0.2.12 or
   newer; an older game still plays Player Matches here, but its ranked matches do not count.
 - **`"player"`: the rank each player brings from their PC**, as on Steam. Their ranked matches here change their own
   saved rank; the server keeps a copy for other players to see. Someone with an edited save brings its rank.
@@ -331,7 +331,7 @@ commands). Use a port above 1024 (the defaults 28200 and 28201 are fine): it nee
 ### Docker
 
 ```bash
-docker build -t ttt2-server --build-arg VERSION=0.2.0 .
+docker build -t ttt2-server --build-arg VERSION=0.1.7 .
 docker run -it --name ttt2 -p 28200:28200/tcp -p 28200:28200/udp -v /srv/ttt2:/srv/ttt2 ttt2-server
 ```
 

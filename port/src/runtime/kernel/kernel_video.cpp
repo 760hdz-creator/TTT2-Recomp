@@ -3943,6 +3943,18 @@ static void SwapStallWatchdog()
     }
 }
 
+// TEST ONLY (TTT2_DIAG_FIGHTERS=<file>): input latency work - the four fighter objects (0x28B0 bytes each from
+// 0x82E88960, ROLLBACK_PLAN.md) appended at every swap after its number (the [swap] lines'), to see in which frame
+// a fighter's state reacts to an input against the frame the picture does.
+static void DiagFighterDump(uint8_t* base, uint32_t swapNumber)
+{
+    static FILE* f = [] { const char* p = std::getenv("TTT2_DIAG_FIGHTERS"); return p && *p ? std::fopen(p, "wb") : nullptr; }();
+    if (!f) return;
+    const uint32_t header[2] = { swapNumber, 4 * 0x28B0 };
+    std::fwrite(header, sizeof(header), 1, f);
+    std::fwrite(base + 0x82E88960u, 4 * 0x28B0, 1, f);
+}
+
 PPC_FUNC(__imp__VdSwap)
 {
     KTrace("VdSwap");
@@ -3950,6 +3962,7 @@ PPC_FUNC(__imp__VdSwap)
     static const bool stallWatch = (std::thread(SwapStallWatchdog).detach(), true);
     (void)stallWatch;
     g_presentCount.fetch_add(1);                   // the bone capture's frame number
+    DiagFighterDump(base, uint32_t(g_gameSwaps.load() + 1));
     struct SwapTimer
     {
         std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();

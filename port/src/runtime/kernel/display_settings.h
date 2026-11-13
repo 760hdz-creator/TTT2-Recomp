@@ -23,17 +23,14 @@ void SetResolutionIndex(int index);     // clamps, persists, notifies the presen
 // Bumped on every change; the presenter compares it to apply new settings once.
 uint32_t Generation();
 
-// Options -> Graphics Settings picture options, applied live (the presenter, the texture samplers):
-//   SHARPNESS 0 (OFF) .. 10: contrast adaptive sharpening of the scaled image   [Display] Sharpness
-//   ANTI-ALIASING 0 OFF, 1 SMAA 1x (at render resolution), 2 / 3 SSAA 1.5X / 2X: the game drawn at 1.5 / 2 times
-//     the RESOLUTION setting (at most 4 times the console's 720p) and scaled down to the window [Display] AntiAliasing
-//   TEXTURE FILTERING 0 STANDARD (the game's own filters, as on the console), 1 TRILINEAR (mipmapped textures blend
-//     between their levels), 2..5 anisotropic 2x / 4x / 8x / 16x (trilinear too)  [Display] TextureFiltering
-//     (the older TextureFilter key: 0 standard, 1..4 anisotropic - carried over, display_settings.cpp)
-// All default to 0: the picture as the game draws it. Cheap to read (atomics): the renderer asks
-// every frame and every draw.
-constexpr int kMaxSharpness = 10, kMaxAntiAliasing = 3, kMaxTextureFilter = 5;   // AA: OFF, SMAA, SSAA 1.5X, SSAA 2X
-float SupersampleFactor();              // 1, or SSAA's 1.5 / 2 (a change bumps Generation())
+// Upstream's picture option getters / setters (its Display Settings and Graphics Settings rows are not part of this
+// fork): copies of GRAPHICS SETTINGS (Graphics, below), cheap to read (atomics) - the renderer asks every frame and
+// every draw.
+//   SHARPNESS 0 (OFF) .. 10: Graphics::sharpen on that scale
+//   ANTI-ALIASING 0 OFF, 1 FXAA (Graphics::antiAliasing 1; its SMAA is the presenter's own)
+//   TEXTURE FILTERING 0 STANDARD (the game's own filters), 1 TRILINEAR (not offered here), 2..5 anisotropic 2x / 4x / 8x /
+//     16x (trilinear too): Graphics::anisotropy (the texture samplers read this scale)
+constexpr int kMaxSharpness = 10, kMaxAntiAliasing = 3, kMaxTextureFilter = 5;
 int GetSharpness();
 int GetAntiAliasing();
 int GetTextureFilter();
@@ -141,6 +138,10 @@ struct Graphics
     bool shadows = true;        // OFF: the game's shadow map is not drawn (lighter on the GPU)
     int brightness = 5;         // 0..10, 5 = unchanged
     bool fpsCounter = false;    // frames per second in the top-left corner
+    bool depthOfField = true;   // the game's depth of field (post_dof.cpp); OFF draws the scene sharp
+    bool bloom = true;          // the game's glare around bright light (post_dof.cpp)
+    bool lightShafts = true;    // the game's sun shafts (post_dof.cpp)
+    bool weather = true;        // the stages' particle emitters, falling rain among them (stage_fx.cpp)
 };
 const std::vector<int>& RenderScales();      // percent: 100 125 150 200
 const std::vector<int>& Anisotropies();      // 1 (off) 2 4 8 16

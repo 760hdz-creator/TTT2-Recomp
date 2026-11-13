@@ -18,7 +18,7 @@ func TestDefaultFileParsesToDefault(t *testing.T) {
 	}
 	d := Default()
 	if c.Name != d.Name || c.Region != d.Region || c.Port != d.Port || c.MaxPlayers != d.MaxPlayers ||
-		len(c.AcceptedProtocols) != 1 || c.AcceptedProtocols[0] != "ttt2-port-13-rollback" || c.SteamAppID != 480 ||
+		len(c.AcceptedProtocols) != 1 || c.AcceptedProtocols[0] != "ttt2-port-10-rollback" || c.SteamAppID != 480 ||
 		c.KickMinutes != 10 || d.KickMinutes != 10 || c.KeepMatchesDays != 365 || d.KeepMatchesDays != 365 {
 		t.Fatalf("%+v", c)
 	}

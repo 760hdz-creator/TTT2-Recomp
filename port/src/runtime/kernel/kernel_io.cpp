@@ -6,6 +6,8 @@
 #include "save_store.h"
 #include "kernel_content.h"
 #include "phys_mirror.h"
+#include "dlc_content.h"
+#include "log_utf8.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <atomic>
@@ -566,6 +568,7 @@ PPC_FUNC(__imp__NtReadFile)
         // A valid zero-length read succeeds without changing the file position.
     }
     LogSlowIo("read", ioStart, length, file->path.c_str());
+    NoteFrameRead(ioStart, read);
     {
         static std::atomic<uint64_t> dlog{0};
         uint64_t dn = ++dlog;

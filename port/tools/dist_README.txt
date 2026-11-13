@@ -31,13 +31,11 @@ The keyboard also works as player 1:
 
     Alt+Enter       windowed <-> borderless full screen
 
-Window mode (windowed / borderless / full screen), the render resolution, VSYNC, BRIGHTNESS and
-LOW LATENCY are in the game's own menus: OPTIONS > DISPLAY SETTINGS. EXIT on the main menu, or
-closing the window, quits.
-BRIGHTNESS (-5 to +5, 0 by default) makes the picture brighter or darker without washing out black
-or white; it helps the darker stages when SHADOWS, BLOOM or LIGHT SHAFTS are off. DEFAULT on that
-page puts VSYNC, BRIGHTNESS, LOW LATENCY and QUICK START back too; DISPLAY MODE and RESOLUTION stay as they are.
-QUICK START (OFF by default): ON skips the logos and the intro movie when the game starts, straight to Press Start.
+Window mode (windowed / borderless / full screen) and the render resolution are in the game's own
+menus: OPTIONS > DISPLAY SETTINGS. EXIT on the main menu, or closing the window, quits.
+The picture options, V-SYNC and LOW LATENCY are on OPTIONS > GRAPHICS SETTINGS (below).
+QUICK START (OPTIONS > EXTRA SETTINGS, OFF by default): ON skips the logos and the intro movie when
+the game starts, straight to Press Start.
 LOW LATENCY (OFF by default): ON shows each picture one frame (16.7 ms) sooner in fights. The work
 that normally overlaps with the next frame then has to fit in the same one, so on a slower PC (a
 dual-core processor, for example) fights can drop below 60 fps - leave it OFF there. AUTO turns it
@@ -48,7 +46,7 @@ window, click the game or Alt+Tab to it (the log names the program that was in f
 In BORDERLESS and FULLSCREEN the mouse pointer is hidden over the game. For the smoothest edges on
 a strong graphics card, pick a RESOLUTION above your screen's: the picture is then scaled down to
 the window.
-VSYNC (ON by default) decides when a finished frame reaches the screen; the game runs at 60 frames
+V-SYNC (ON by default) decides when a finished frame reaches the screen; the game runs at 60 frames
 a second either way. OFF shows every frame at once: less input lag, but the picture may tear (not
 on a G-SYNC / FreeSync display). It works in FULLSCREEN, and in BORDERLESS when Windows lets the
 game flip the screen directly. In WINDOWED mode Windows always shows frames at the display's
@@ -60,25 +58,26 @@ forth.
 
 OPTIONS > GRAPHICS SETTINGS has the picture options. Every row applies at once; DEFAULT puts them
 all back.
-  SHARPNESS (OFF, 1-10), ANTI-ALIASING and TEXTURE FILTERING: OFF / STANDARD by default, the
-  game as it looks on the console. TEXTURE FILTERING offers TRILINEAR (smoother distant textures,
-  very light) and ANISOTROPIC 2X-16X (sharp at an angle).
-  ANTI-ALIASING: SMAA (light, keeps the picture sharp), or SSAA 1.5X / 2X - the game drawn at 1.5 / 2 times the RESOLUTION setting
-  (at most 4 times 720p) and scaled down to the window. The smoothest edges, but much heavier on the GPU.
+  PRESET (LOW to ULTRA) sets render scale, upscaler, anti-aliasing, filtering and sharpening at once.
+  V-SYNC and LOW LATENCY (above). RENDER SCALE draws above the RESOLUTION and scales down; UPSCALER
+  FSR 1 with FSR MODE draws below it and enlarges. ANTI-ALIASING (OFF, FXAA, SMAA), TEXTURE
+  FILTERING (STANDARD, ANISOTROPIC 2X-16X) and SHARPENING: off by default, the game as it looks on
+  the console.
   SHADOWS, DEPTH OF FIELD (the blur of the stage behind the fighters), BLOOM (the glow around
   bright light) and LIGHT SHAFTS (rays of light on the stages that have them): ON by default.
   OFF is lighter on older graphics cards.
   WEATHER EFFECTS (ON by default): the falling rain and other particle effects some stages have.
   OFF saves processor time on slower PCs. It changes only the picture: online, each player can
   choose it for themselves.
-  FPS COUNTER (OFF by default): the frames per second in a corner of the screen you choose.
+  BRIGHTNESS (5 = as the game draws it) and FPS COUNTER (OFF by default, top left corner).
 
 Downloadable content: the bonus music packs (TEKKEN TUNES > TEKKEN MUSIC LIBRARY, switch
 libraries with LB / RB) and bonus movie packs (GALLERY > TEKKEN THEATER) work when you have the
-packages from your console. Choose their folder in the
-installer's "Downloadable content" field. To add them to a game you already installed with the
-same installer, leave the disc image and title update fields empty, choose the DLC folder and the
-install folder, and press Install. Online, the other player does not need the same DLC.
+packages from your console. Choose their folder with the installer's ADD DLC... button. To add
+them to a game you already installed with the same installer, leave the disc image and title
+update fields empty, choose the DLC folder and the install folder, and press Install. Online, the
+other player does not need the same DLC. The ORIGINAL MUSIC LIBRARY (your own music files, see
+README) stays where it is: switch libraries with LB / RB.
 
 Profiles: OPTIONS > SWITCH PROFILE opens the profile list; Y renames the highlighted profile (its
 saves stay with it).

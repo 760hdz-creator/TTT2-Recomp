@@ -28,6 +28,7 @@ namespace {
 enum : uint8_t { kHello = 1, kAuth = 2, kPing = 3, kSessionPut = 4, kSessionDel = 5, kSessionList = 6, kSessionGet = 7, kInviteSend = 8,
                  kGinRequest = 9, kStatsWrite = 10, kStatsBoard = 11, kStatsPlayers = 12, kArbRegister = 13, kPeerCheck = 14, kXuidNames = 15,
                  kMatchEvent = 16, kFilePut = 17, kFileGet = 18, kRankedLeft = 19, kConductGet = 20,
+                 kOwnRanks = 21, kFileDel = 22,   // upstream's "Ranks" frames (19/20 there), after the fork's conduct frames
                  kWelcome = 101, kError = 102, kPong = 103, kListResult = 104, kGetResult = 105, kInvite = 106,
                  kNotice = 109, kGinResponse = 110, kStatsResult = 111, kPeerResult = 112, kNamesResult = 113,
                  kFileResult = 114, kConductResult = 115 };
@@ -216,6 +217,8 @@ struct Client::Impl
     bool matches = false;                      // ... records matches (bit 3)
     bool files = false;                        // ... keeps the players' license files (bit 4)
     bool conduct = false;                      // ... keeps ranked conduct (bit 5)
+    bool serverRanks = false;                  // ... the ranks are its own (bit 6)
+    std::string serverKey;                     // the server key's fingerprint (64 hex digits): which server this is
     std::deque<std::string> notices;           // NOTICE texts not taken yet (TakeNotice)
     std::atomic<uint64_t> banUntil{ ~0ull };   // ERROR 6's until (~0: not said)
     std::set<uint32_t> outstanding;            // requests still waited for (answers to others are dropped)
@@ -620,11 +623,14 @@ bool Client::Connect(const Options& opts, Welcome& welcome, std::string& error)
     welcome.matches = (flags & 8) != 0;
     welcome.files = (flags & 16) != 0;
     welcome.conduct = (flags & 32) != 0;
+    welcome.serverRanks = welcome.files && (flags & 64) != 0;
     m.gin = welcome.gin;
     m.stats = welcome.stats;
     m.matches = welcome.matches;
     m.files = welcome.files;
     m.conduct = welcome.conduct;
+    m.serverRanks = welcome.serverRanks;
+    m.serverKey = fingerprint;
     welcome.name = Clean(r.Str(256), 64);
     welcome.region = Clean(r.Str(64), 32);
     welcome.motd = Clean(r.Str(4096), 1000);

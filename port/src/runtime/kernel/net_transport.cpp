@@ -421,7 +421,9 @@ const char* GameProtocol()
     // "-13": TEST 20 (2026-11-09) - the end menu's LEAVE and its decision's stage chooser (the loser chooses: the game host
     //        moves - online_stage_mirror.cpp), the PAIR PLAY places' coin: a "-12" PC would start the engine with another
     //        host (two hosts or none).
-    return ::SessionEnabled() ? "ttt2-port-13-rollback" : "ttt2-port-1";
+    // This fork stays on "-10" (its own lobby protocol since the 0.1.7 merge); upstream's "-11".."-13" are listed above for
+    // reference only.
+    return ::SessionEnabled() ? "ttt2-port-10-rollback" : "ttt2-port-1";
 }
 
 std::shared_ptr<community::Client> Community() { return std::atomic_load(&g_server); }

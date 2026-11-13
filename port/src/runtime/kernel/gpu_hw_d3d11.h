@@ -26,6 +26,7 @@
 #include "lounge_view.h"
 #include "AreaTex.h"                  // SMAA's lookup textures (third_party/smaa, MIT)
 #include "SearchTex.h"
+#include "log_utf8.h"
 #include <d3d11_1.h>
 #include <d3d11_4.h>
 #include <dxgi1_2.h>
@@ -59,6 +60,8 @@
 extern void (*g_gpuFrameNote)(const char*);   // gpu_render.cpp: the frame log (framelog.trigger)
 extern HANDLE g_mainThreadHandle;               // main.cpp: the game's main thread (frame cost reports)
 namespace hitch { uint32_t GuestEntryOfThread(DWORD tid); }   // diag_hooks.cpp: labels guest threads in the frame cost report
+void DiagThreadsReport(double tscPerMs, uint64_t presents, double frameMs);   // kernel_thread.cpp (DIAGNOSTIC BUILD, p72)
+void DiagThreadsReportAsync(double tscPerMs, uint64_t presents, double frameMs);   // diag16: on its own thread
 void GpuNoteMemory(int kind, uint32_t addr, uint32_t bytes);   // kernel_video.cpp (TTT2_RB_GPUMEM diagnostics)
 bool PoisonOn();                                                                              // TEST ONLY (p_diag35)
 void PoisonScan(const char* kind, uint32_t addr, uint32_t bytes, uint64_t a, uint64_t b);     // kernel_memory.cpp
@@ -271,17 +274,63 @@ inline bool g_newestBlocksOff = false;
 class DirtyTracker
 {
 public:
+    // Sync at most once per command batch (g_cpSyncEpoch): the game writes what a batch samples before it publishes
+    // the batch, and a batch also ends wherever the CPU may act on the GPU's progress inside one (fence and memory
+    // writes, waits, interrupts). Texture binds asked the write watch ~1450 times a frame, a system call each
+    // (0.85 ms a frame on a fast PC, MEASURED 2026-10-25 - system calls cost several times more on older CPUs).
+    uint32_t SyncOnce(uint32_t start, uint32_t size, const char* tag = "?")
+    {
+        static const bool onceOn = [] { const char* e = std::getenv("TTT2_SYNC_ONCE"); return !(e && *e == '0'); }();   // p_diag31
+        GeoDump('S', start, size, nullptr, 0);         // TEST ONLY (p102)
+        if (!onceOn) return Sync(start, size, tag);
+        const uint32_t epoch = ::g_cpSyncEpoch.load(std::memory_order_relaxed);
+        if (epoch != onceEpoch_) { onceEpoch_ = epoch; once_.clear(); }
+        if (once_.insert(uint64_t(start) << 32 | size).second)
+        {
+            if (!ClustersOn() || !size) return Sync(start, size, tag);
+            // p_diag45: the run of adjoining texture ranges (used in the last seconds) this range is in - one call for
+            // all of them, once a batch. A larger range synced is never wrong (each page keeps its own sequence).
+            recent_[uint64_t(start) << 32 | size] = epoch;
+            if (epoch - clustersBuilt_ > 2048) RebuildClusters(epoch);
+            const uint32_t lo = start >> 12, hi = uint32_t((uint64_t(start) + size + 4095) >> 12);
+            auto it = std::upper_bound(clusters_.begin(), clusters_.end(), lo, [](uint32_t v, const Cluster& c) { return v < c.lo; });
+            if (it == clusters_.begin()) return Sync(start, size, tag);
+            Cluster& c = *(it - 1);
+            if (c.lo > lo || hi > c.hi) return Sync(start, size, tag);       // not in one cluster (yet): alone
+            if (c.epoch != epoch) { c.epoch = epoch; return Sync(c.lo << 12, (c.hi - c.lo) << 12, tag); }
+            g_diagSyncClustered.fetch_add(1, std::memory_order_relaxed);
+        }
+        else g_diagSyncSkipped.fetch_add(1, std::memory_order_relaxed);
+        static const bool verify = [] { const char* e = std::getenv("TTT2_DIAG_VERIFY"); return e && *e == '1'; }();
+        if (verify && size && usable_)
+        {
+            // Written inside the batch, or (p_diag45) since its cluster was synced? (Read the bits without resetting them.)
+            const uint64_t first = start >> 12, last = (uint64_t(start) + size + 4095) >> 12;
+            std::vector<PVOID> a(size_t(last - first));
+            ULONG_PTR count = a.size();
+            DWORD granularity = 0;
+            if (GetWriteWatch(0, g_base + (first << 12), size_t(last - first) << 12, a.data(), &count, &granularity) == 0 && count)
+            {
+                g_diagSyncMissed.fetch_add(1, std::memory_order_relaxed);
+                static int logged = 0;      // p108 (TEST ONLY): which range, which pages
+                if (logged++ < 40)
+                    std::fprintf(stderr, "[verify] skipped range %08X+%X written inside its batch %u: %u page(s), first %08X\n", start, size,
+                                 epoch, unsigned(count), uint32_t(static_cast<uint8_t*>(a[0]) - g_base));
+            }
+        }
+        return seq_;
+    }
     uint32_t Sync(uint32_t start, uint32_t size, const char* tag = "?")
     {
         LARGE_INTEGER q0, q1;
         QueryPerformanceCounter(&q0);
-        const uint32_t r = SyncImpl(start, size);
+        const uint32_t r = SyncImpl(start, size, tag);
         QueryPerformanceCounter(&q1);
         g_diagSyncTicks.fetch_add(q1.QuadPart - q0.QuadPart, std::memory_order_relaxed);
         g_diagSyncCalls.fetch_add(1, std::memory_order_relaxed);
         return r;
     }
-    uint32_t SyncImpl(uint32_t start, uint32_t size)
+    uint32_t SyncImpl(uint32_t start, uint32_t size, const char* tag)
     {
         if (!size) return seq_;
         const uint64_t first = start >> 12, last = (uint64_t(start) + size + 4095) >> 12;
@@ -323,7 +372,7 @@ public:
             for (ULONG_PTR i = 0; i < count; ++i)
             {
                 const uint64_t page = (static_cast<uint8_t*>(addresses_[i]) - g_base) >> 12;
-                if (page < pageSeq_.size()) pageSeq_[page] = seq_;
+                if (page < pageSeq_.size()) { pageSeq_[page] = seq_; blockSeq_[page >> 6] = seq_; }
                 if (!pageTag_.empty() && page < pageTag_.size()) pageTag_[page] = tag;
             }
             for (uint32_t page : shared_)
@@ -387,6 +436,7 @@ private:
     }
     std::vector<uint32_t> pageSeq_;
     std::vector<const char*> pageTag_;     // TTT2_RESOLVE_TRACE only
+    std::vector<uint32_t> blockSeq_;              // p109: the highest sequence of each 64 pages
     std::vector<PVOID> addresses_;
     std::vector<uint32_t> shared_;
     uint32_t seq_ = 1;
@@ -1736,11 +1786,14 @@ public:
         // TEKKEN TUNES page: 25-45 ms frames, present calls of 6-27 ms. TTT2_SMALL_WRITEBACK_SYNC=1
         // waits as before.
         static const bool smallSync = [] { const char* e = std::getenv("TTT2_SMALL_WRITEBACK_SYNC"); return e && *e == '1'; }();
-        if (writeback || (pitch * height <= smallWriteback && smallSync)) WriteBack(dest, r);
-        else if (pitch * height <= smallWriteback) { if (!(toggle_ & 8)) { StageReadback(r); smallPending_.insert(dest); } }
+        // Customize's thumbnail shot: the game resolves the 128x304 picture and its CPU reads it at once, also past the
+        // cached view, for the JPEG of the save file and the preview (black without this, MEASURED 2026-11-04).
+        const bool thumbnailShot = !depth && pitch == 128 && height == 304;
+        if (writeback || (pitch * height <= smallWriteback && smallSync) || thumbnailShot) WriteBack(dest, r);
+        else if (pitch * height <= smallWriteback) { if (!(toggle_ & 8)) { StageReadback(r); smallPending_.insert(dest); if (FlashMax()) flashSmallDests_.insert(dest); } }
         else
         {
-            if (r.readbackHot) StageReadback(r);
+            if (r.readbackHot) { StageReadback(r); slowStaged = true; }
             // GPU-only from here: a CPU read through the A view writes it back (phys_mirror.cpp).
             if (ActiveMode() == Mode::On) PhysGuardResolve(dest, r.size);
         }
@@ -1748,6 +1801,26 @@ public:
             std::fprintf(stderr, "[rtrace] resolve dest=%08X %ux%u src=%u colour=%05X depth=%03X destFmt=%u swap=%d hot=%d %s\n",
                          dest, pitch, height, srcSelect, colorBase, depthBase, destFormat, int(swapRB), int(r.readbackHot),
                          writeback ? "written" : pitch * height <= smallWriteback ? "small" : "gpu-only");
+        slowMark();
+        {
+            LARGE_INTEGER f;
+            QueryPerformanceFrequency(&f);
+            const double perMs = double(f.QuadPart) / 1000.0;
+            const double total = double(slowT[slowN - 1].QuadPart - slowT[0].QuadPart) / perMs;
+            static int slowLogged = 0;
+            if (total > 4.0 && slowLogged++ < 300)
+            {
+                FILETIME ft;
+                GetSystemTimePreciseAsFileTime(&ft);
+                const double unixMs = double(((uint64_t(ft.dwHighDateTime) << 32) | ft.dwLowDateTime) - 116444736000000000ull) / 10000.0;
+                double part[7] = {};
+                for (int i = 1; i < slowN && i < 8; ++i) part[i - 1] = double(slowT[i].QuadPart - slowT[i - 1].QuadPart) / perMs;
+                std::fprintf(stderr, "[slow-resolve] %.1f %s %05X -> %08X %ux%u: %.2f ms = small writebacks %.2f, texture %.2f%s, "
+                             "native %.2f, copy %.2f, sync/drop %.2f, stage %.2f%s\n", unixMs, depth ? "depth" : "colour",
+                             depth ? depthBase : colorBase, dest, pitch, height, total, part[0], part[1], slowMade ? " (new)" : "",
+                             part[2], part[3], part[4], part[5], slowStaged ? " (for the cpu)" : "");
+            }
+        }
         MaybeReportStats();
     }
 
@@ -1767,6 +1840,7 @@ public:
         // read of the custom-character card's 128x304 resolve marked it "written", the writeback was
         // skipped, the card came out black). TTT2_GUARD_TRUST=0 restores the write-watch check.
         static const bool trustGuard = [] { const char* e = std::getenv("TTT2_GUARD_TRUST"); return !(e && *e == '0'); }();
+        ++texGen_;   // p_diag25: texture lookups' inputs changed (p110: resolves only - no cached texture dropped)
         bool pending = false;
         pendingFence_ = 0;
         for (auto& [rs, r] : resolved_)
@@ -1819,6 +1893,7 @@ public:
             r.staged = false;
             traceCause_ = "cpu read";
             lastStagedAgeMs_ = std::chrono::duration<double, std::milli>(t0 - r.stagedAt).count();
+            if (r.pitch == 1024 && r.height == 1024) DiagGpuTimeline(rs, lastStagedAgeMs_);
             ++writebackCauses_["cpu read (cached view, or a guarded A-view page)"];
             static int logged = 0;
             if (logged < 40)
@@ -3259,8 +3334,8 @@ private:
             Check(device_->CreateBuffer(&bd, &init, &loadCb_), "CreateLoadCb");
             std::fprintf(stderr, "[gpu-hw] TEST ONLY: GPU load of %u rounds a pixel before every present\n", rounds);
         }
+        if (!presentVs_) return;                         // PresentScaled makes it
         pipe_.valid = false;
-        PresentShaders();
         const D3D11_VIEWPORT vp{ 0, 0, 256, 256, 0, 1 };
         const D3D11_RECT all{ 0, 0, 256, 256 };            // raster_ scissors: PresentScaled left the window's 16:9 area set
         context_->OMSetRenderTargets(1, loadRtv_.GetAddressOf(), nullptr);
@@ -3277,90 +3352,9 @@ private:
         context_->PSSetConstantBuffers(0, 1, &b);
         context_->Draw(3, 0);
     }
-    // ---- Options -> Display Settings -> FPS COUNTER: the frames shown a second, over half a second, in a panel of the
-    // window's scale (gpu_fps_overlay.h) over the finished picture, so it counts what reaches the screen, in any menu or
-    // fight, and never enters the game's own captures (pause, resolves).
-    fps_overlay::Panel fpsPanel_;
-    ComPtr<ID3D11Texture2D> fpsTex_;
-    ComPtr<ID3D11ShaderResourceView> fpsSrv_;
-    ComPtr<ID3D11PixelShader> fpsPs_;
-    ComPtr<ID3D11BlendState> fpsBlend_;
-    std::chrono::steady_clock::time_point fpsSince_{};
-    uint32_t fpsFrames_ = 0, fpsTexW_ = 0, fpsTexH_ = 0;
-    int fpsValue_ = 0;
-    const void* fpsUploaded_ = nullptr;
-    int fpsUploadedValue_ = -1;
-    D3D11_VIEWPORT pictureArea_{};
-    void DrawFpsCounter()
-    {
-        const auto now = std::chrono::steady_clock::now();
-        ++fpsFrames_;
-        if (fpsSince_ == std::chrono::steady_clock::time_point{}) fpsSince_ = now, fpsFrames_ = 0;
-        const double held = std::chrono::duration<double>(now - fpsSince_).count();
-        if (held >= 0.5)
-        {
-            fpsValue_ = int(std::lround(double(fpsFrames_) / held));
-            fpsFrames_ = 0;
-            fpsSince_ = now;
-        }
-        const int corner = display_settings::GetFpsCounter();
-        if (corner == display_settings::FpsOff) return;
-        if (!fpsPs_)
-        {
-            fpsPs_ = PresentShader("float4 main(float4 pos : SV_Position) : SV_Target { return src.Load(int3(int2(pos.xy - origin), 0)); }\n",
-                                   "ttt2 present fps ps");
-            D3D11_BLEND_DESC bd{};                         // premultiplied alpha over the picture
-            bd.RenderTarget[0].BlendEnable = TRUE;
-            bd.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-            bd.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-            bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-            bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
-            bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
-            bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-            bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-            Check(device_->CreateBlendState(&bd, &fpsBlend_), "CreateFpsBlend");
-        }
-        const fps_overlay::Bitmap& image = fpsPanel_.Draw(fpsValue_, UINT(pictureArea_.Height));
-        if (!fpsTex_ || fpsTexW_ != image.w || fpsTexH_ != image.h)
-        {
-            D3D11_TEXTURE2D_DESC td{};
-            td.Width = image.w;
-            td.Height = image.h;
-            td.MipLevels = td.ArraySize = 1;
-            td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-            td.SampleDesc.Count = 1;
-            td.Usage = D3D11_USAGE_DEFAULT;
-            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            fpsTex_.Reset();
-            fpsSrv_.Reset();
-            Check(device_->CreateTexture2D(&td, nullptr, &fpsTex_), "CreateFpsTexture");
-            Check(device_->CreateShaderResourceView(fpsTex_.Get(), nullptr, &fpsSrv_), "CreateFpsSrv");
-            fpsTexW_ = image.w;
-            fpsTexH_ = image.h;
-            fpsUploadedValue_ = -1;
-        }
-        if (fpsUploadedValue_ != fpsValue_)
-        {
-            context_->UpdateSubresource(fpsTex_.Get(), 0, nullptr, image.px.data(), image.w * 4, 0);
-            fpsUploadedValue_ = fpsValue_;
-        }
-        const float margin = std::round(12.0f * fps_overlay::Panel::Scale(pictureArea_.Height));
-        const bool left = corner == display_settings::FpsTopLeft || corner == display_settings::FpsBottomLeft;
-        const bool top = corner == display_settings::FpsTopLeft || corner == display_settings::FpsTopRight;
-        const float x = left ? pictureArea_.TopLeftX + margin : pictureArea_.TopLeftX + pictureArea_.Width - margin - float(image.w);
-        const float y = top ? pictureArea_.TopLeftY + margin : pictureArea_.TopLeftY + pictureArea_.Height - margin - float(image.h);
-        const D3D11_VIEWPORT vp{ x, y, float(image.w), float(image.h), 0, 1 };
-        PresentCB cb{};
-        cb.srcW = cb.dstW = float(image.w);
-        cb.srcH = cb.dstH = float(image.h);
-        cb.originX = x;
-        cb.originY = y;
-        context_->OMSetBlendState(fpsBlend_.Get(), nullptr, 0xFFFFFFFF);
-        PostPass(backRtv_.Get(), vp, fpsPs_.Get(), fpsSrv_.Get(), cb);
-        context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
-    }
     void PresentScaled(ID3D11Texture2D* source, ID3D11Texture2D* back, bool swap)
     {
+        pipe_.valid = false;     // the passes below set the pipeline themselves: the next draw sets all of it again (ApplyPipe)
         if (!presentVs_)
         {
             auto vs = Compile("struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };"
@@ -6230,7 +6224,7 @@ private:
                 t.width <= it->second.pitch && t.height <= it->second.height)
             {
                 Resolved& r = it->second;
-                dirty_.Sync(t.base, r.size, "depth fetch");
+                dirty_.SyncOnce(t.base, r.size, "depth fetch");
                 if (dirty_.Newest(t.base, r.size) <= r.seq)
                 {
                     ++stats_.depthHits;
@@ -6266,13 +6260,15 @@ private:
             const uint32_t rs = it->first;
             if (!(uint64_t(t.base) < uint64_t(rs) + r.size && uint64_t(rs) < uint64_t(t.base) + bytes) &&
                 !(mipSize && uint64_t(mipStart) < uint64_t(rs) + r.size && uint64_t(rs) < uint64_t(mipStart) + mipSize)) continue;
-            dirty_.Sync(rs, r.size, "texture fetch");
+            dirty_.SyncOnce(rs, r.size, "texture fetch");
             if (dirty_.Newest(rs, r.size) > r.seq)   // the CPU overwrote it
             {
                 if (ResolveTraceOn())
                     std::fprintf(stderr, "[rtrace] writeback skipped dest=%08X %ux%u (texture fetch): the CPU wrote it after the resolve (seq %u, now %u):%s\n",
                                  rs, r.pitch, r.height, r.seq, dirty_.Current(), dirty_.DirtyAfter(rs, r.size, r.seq).c_str());
                 r.valid = false;
+                ++texGen_;                                       // p_diag25: texture lookups' inputs changed
+                FlashNote({ 'I', rs, r.size, r.seq, 0, 0, 0, r.srv.Get(), nullptr });
                 continue;
             }
             if (!array && t.base == rs && (r.rg16f ? t.format == FMT_16_16_FLOAT : t.format == FMT_8_8_8_8) && t.tiled &&
@@ -6301,8 +6297,8 @@ private:
                           t.format == FMT_DXT1 || t.format == FMT_DXT2_3 || t.format == FMT_DXT4_5;
         TexKey key{ t.base, t.format, t.width, t.height, t.pitch, t.tiled ? 1u : 0u, t.endian, fast ? 0xFFFFFFFFu : t.swizzle,
                     slices | (array ? 0x100u : 0u), levels > 1 ? t.mipBase : 0u, levels | (levels > 1 && t.packedMips ? 0x100u : 0u) };
-        dirty_.Sync(t.base, bytes, "texture");
-        if (mipSize) dirty_.Sync(mipStart, mipSize, "texture mips");
+        dirty_.SyncOnce(t.base, bytes, "texture");
+        if (mipSize) dirty_.SyncOnce(mipStart, mipSize, "texture mips");
         GpuNoteMemory(5, t.base, bytes);
         if (mipSize) GpuNoteMemory(5, mipStart, mipSize);
         if (CensusOn()) CensusTexture(t, resolveBytes ? CensusResolveBytes : CensusUpload);
@@ -6495,23 +6491,28 @@ private:
             rowPitch = blocksX * blockBytes;
             data.resize(size_t(rowPitch) * blocksY);
             const bool fastTiled = t.tiled && FastUntileOn();
+            bool untiled = false;
             if (fastTiled)
             {
                 if (blockBytes == 8) UntileEndian<2>(t.endian, t.base, bw, t.originX / 4, t.originY / 4, blocksX, blocksY, data.data(), rowPitch);
                 else UntileEndian<4>(t.endian, t.base, bw, t.originX / 4, t.originY / 4, blocksX, blocksY, data.data(), rowPitch);
-                if (!UntileVerifyOn()) return;
+                untiled = !UntileVerifyOn();          // the button prompts below still paint over it
             }
-            std::vector<uint8_t> fastData;
-            if (fastTiled) { fastData.swap(data); data.assign(fastData.size(), 0); }
-            for (uint32_t by = 0; by < blocksY; ++by)
-                for (uint32_t bx = 0; bx < blocksX; ++bx)
-                {
-                    const uint32_t sx = bx + t.originX / 4, sy = by + t.originY / 4;
-                    const uint32_t bi = t.tiled ? GpuTiledOffset2D(sx, sy, bw, logBpb) : (sy * bw + sx);
-                    const uint32_t addr = t.base + bi * blockBytes;
-                    auto* dst = reinterpret_cast<uint32_t*>(&data[size_t(by) * rowPitch + size_t(bx) * blockBytes]);
-                    for (uint32_t k = 0; k < blockBytes / 4; ++k) dst[k] = TextureWord(addr + k * 4, t.endian);
-                }
+            if (!untiled)
+            {
+                std::vector<uint8_t> fastData;
+                if (fastTiled) { fastData.swap(data); data.assign(fastData.size(), 0); }
+                for (uint32_t by = 0; by < blocksY; ++by)
+                    for (uint32_t bx = 0; bx < blocksX; ++bx)
+                    {
+                        const uint32_t sx = bx + t.originX / 4, sy = by + t.originY / 4;
+                        const uint32_t bi = t.tiled ? GpuTiledOffset2D(sx, sy, bw, logBpb) : (sy * bw + sx);
+                        const uint32_t addr = t.base + bi * blockBytes;
+                        auto* dst = reinterpret_cast<uint32_t*>(&data[size_t(by) * rowPitch + size_t(bx) * blockBytes]);
+                        for (uint32_t k = 0; k < blockBytes / 4; ++k) dst[k] = TextureWord(addr + k * 4, t.endian);
+                    }
+                if (fastTiled) { UntileVerified(t, fastData, data); data.swap(fastData); }
+            }
             // The menu font: paint the current controller's button icons over it (button_prompts.h).
             c.promptFont = button_prompts::IsPromptFont(t.format, t.width, t.height, t.tiled, g_base + t.base,
                                                         size_t(bw) * blocksY * blockBytes);
@@ -7742,6 +7743,25 @@ private:
                          n ? sum / double(n) : 0.0, n ? gpuFrameMs_[n / 2] : 0.0f, n ? gpuFrameMs_[n * 95 / 100] : 0.0f, n ? gpuFrameMs_[n - 1] : 0.0f, n,
                          mainMs, cpMs, cores);
             threadTscPerMs = tscPerMs; processCores = cores;
+            {
+                std::vector<float> done;
+                {
+                    std::lock_guard l(doneMutex_);
+                    done.swap(doneMs_);
+                }
+                if (!done.empty())
+                {
+                    std::sort(done.begin(), done.end());
+                    double total = 0;
+                    for (float v : done) total += v;
+                    const size_t k = done.size();
+                    std::fprintf(stderr, "[gpu-hw]   GPU done with a frame after its present call: mean %.2f ms (median %.2f, p95 %.2f, max %.2f; %zu frames)\n",
+                                 total / double(k), done[k / 2], done[k * 95 / 100], done[k - 1], k);
+                }
+            }
+            DiagFramesReport();
+            DiagThreadsReportAsync(tscPerMs, presents, seconds * 1000.0 / double(presents));
+            lastCpMs_ = cpMs;
         }
         ReportThreadCpu(seconds, threadTscPerMs, processCores);
         gpuFrameMs_.clear();
@@ -7883,6 +7903,37 @@ private:
         return label;
     }
 
+    // p_diag45: DIAGNOSTIC BUILD A/B (TTT2_DIAG_AB=1 on; diag9's, off since diag10): the new ways (constant ring, indices
+    // in the vertex-data ring, write-watch clusters) and the old alternate every report window, so a player's log
+    // compares them on his PC. diag10's A/B is kernel_video.cpp's (late frames flipped at once / waiting for the next
+    // vblank), or frame_overlap.cpp's (overlapped frames / frames in turn) with TTT2_FRAME_OVERLAP=2.
+    bool abNew_ = true;
+    void AbSwitch()
+    {
+        if (frame_overlap::AbOn()) frame_overlap::AbToggle();
+        else GpuLateFlipAbToggle();
+        KernelFramePriorityAbToggle();                      // diag15: thread priorities new, old, ... (diag16: TTT2_FRAME_PRIORITY=2)
+        AudioFlushAbToggle();                               // diag17: sound filters flushed, not, ...
+        ++abWindows_;
+        if (VdAbOn()) vdAbOff_ = (abWindows_ >> 1) & 1;     // p78: on, on, off, off, ...
+        if (post_dof::AbOn()) post_dof::AbToggle();         // p86: depth of field on, off, on, off, ...
+        if (IxAbOn())                                       // p104: index cache on, off, on, off, ... (p106: and the
+        {                                                   // constant blocks whole in the off windows)
+            ixAbOff_ = cbSparseOff_ = (abWindows_ & 1) != 0;
+            g_newestBlocksOff = ixAbOff_;                   // p109
+            ++cbChunkGen_;
+        }
+        static const bool on = [] { const char* e = std::getenv("TTT2_DIAG_AB"); return e && *e == '1'; }();
+        if (!on) return;
+        abNew_ = !abNew_;
+        cbRingOn_ = cbRingOk_ && abNew_;
+        dataRingIndices_ = dataRingOk_ && abNew_;
+        g_wwClustersOn = abNew_;
+        ++cbChunkGen_;
+        vsConstantsValid_ = constantsValid_ = stateValid_ = false;
+        pipe_.valid = false;
+    }
+    uint32_t statsClockSkip_ = 0;
     void MaybeReportStats()
     {
         if (++statsClockSkip_ & 63) return;     // p_diag41: the clock once in 64 calls (every draw calls)

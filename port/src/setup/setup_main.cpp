@@ -826,7 +826,7 @@ static LRESULT CALLBACK ArtButtonProc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UI
 
 static void DrawArtButton(HWND dlg, const DRAWITEMSTRUCT* di) {
     RECT r = di->rcItem;
-    if (g_artDC) {
+    if (g_artDC && di->CtlID != IDC_DLC_BROWSE) {
         RECT at;
         GetWindowRect(di->hwndItem, &at);
         MapWindowPoints(nullptr, dlg, (POINT*)&at, 2);
@@ -838,7 +838,7 @@ static void DrawArtButton(HWND dlg, const DRAWITEMSTRUCT* di) {
         SetBkMode(di->hDC, TRANSPARENT);
         SetTextColor(di->hDC, kTextColor);
         HGDIOBJ of = SelectObject(di->hDC, g_uiFont);
-        DrawTextW(di->hDC, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(di->hDC, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         SelectObject(di->hDC, of);
     }
     const bool hover = GetWindowLongPtrW(di->hwndItem, GWLP_USERDATA) != 0;
@@ -923,6 +923,15 @@ static void SetUpArtWindow(HWND dlg) {
     }
     SelectObject(dc, of);
     ReleaseDC(dlg, dc);
+    // Upstream 0.2.0's DLC step: the art has three fields, so the optional DLC folder is a button on the strip (its
+    // caption shows the folder picked; the path is kept in the hidden IDC_DLC_PATH).
+    {
+        HWND b = GetDlgItem(dlg, IDC_DLC_BROWSE);
+        const int bw = S(220);
+        MoveWindow(b, x, artH + S(50), bw, rowH + S(4), FALSE);
+        SetWindowSubclass(b, ArtButtonProc, 0, 0);
+        x += bw + S(24);
+    }
     MoveWindow(GetDlgItem(dlg, IDC_CREDIT), x, artH + S(52), right - x, rowH, FALSE);
     for (int id : { IDC_SC_DESKTOP, IDC_SC_STARTMENU, IDC_STATUS, IDC_CREDIT })
         SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
@@ -1017,7 +1026,13 @@ static INT_PTR CALLBACK MainProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case IDC_DLC_BROWSE: {
             std::wstring p = PickFolder(dlg, L"Choose the folder holding your Tekken Tag Tournament 2 downloadable content");
-            if (!p.empty()) SetDlgItemTextW(dlg, IDC_DLC_PATH, p.c_str());
+            if (!p.empty()) {
+                SetDlgItemTextW(dlg, IDC_DLC_PATH, p.c_str());
+                const size_t slash = p.find_last_of(L"\\/");
+                const std::wstring caption = L"DLC: " + (slash == std::wstring::npos ? p : p.substr(slash + 1));
+                SetDlgItemTextW(dlg, IDC_DLC_BROWSE, caption.c_str());
+                InvalidateRect(GetDlgItem(dlg, IDC_DLC_BROWSE), nullptr, FALSE);
+            }
             return TRUE;
         }
         case IDC_DEST_BROWSE: {

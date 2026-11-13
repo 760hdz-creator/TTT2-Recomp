@@ -15,6 +15,7 @@
 #include "button_prompts.h"
 #include "steam_net.h"
 #include "display_settings.h"
+#include "online_2v2.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -602,8 +603,9 @@ PPC_FUNC(__imp__XMsgInProcessCall)
 {
     KTrace("XMsgInProcessCall");
     uint32_t app = ctx.r3.u32, message = ctx.r4.u32, param1 = ctx.r5.u32;
-    static int logged = 0;
-    if (logged < 40 || (message != 0x7001B && logged < 200))   // 0x5800E comes every frame online
+    // The first 40 calls of each app/message pair, then every 100000th with its count. 0.1.8 TEST 19 logged every
+    // call of all but 0x7001B: the user's log of 2026-11-08 held 820,437 lines of app FC msg 5800E (about 325 a second,
+    // 56 MB in 42 minutes).
     {
         static std::mutex logLock;
         static std::unordered_map<uint64_t, uint64_t> seen;
@@ -1066,6 +1068,26 @@ static void ApplyVibration(PadPollState& polling, const int source[4], uint64_t 
     }
 }
 
+// Presses the port makes for a user (online2v2::SynthPress): {buttons, from, until} on the poll thread's clock.
+struct SynthState { uint16_t buttons = 0; int64_t from = 0, until = 0; };
+std::mutex g_synthLock;
+std::vector<SynthState> g_synth[4];
+int64_t SynthClockMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+uint16_t SynthButtons(uint32_t user, uint64_t)
+{
+    std::lock_guard l(g_synthLock);
+    const int64_t now = SynthClockMs();
+    uint16_t buttons = 0;
+    auto& list = g_synth[user & 3];
+    for (const SynthState& s : list)
+        if (now >= s.from && now < s.until) buttons |= s.buttons;
+    list.erase(std::remove_if(list.begin(), list.end(), [now](const SynthState& s) { return now >= s.until; }), list.end());
+    return buttons;
+}
+
 void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, PadScript* script = nullptr)
 {
     // AUTOSTART is an explicit unattended test mode. Apply its START pulse to
@@ -1187,6 +1209,11 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     // Users 1-3 sign in as guests on their controller's first use (player 2's scripted presses count, and the
     // 2v2 partner's).
     uint32_t used = (script && script->player2 && player2Buttons) ? 2u : 0u;
+    for (uint32_t u = 2; u < 4; ++u)
+        if (script && (script->extraPlayers >> u & 1) && playerNButtons[u]) used |= 1u << u;
+    // An online 2v2 host's guest is there from the moment the team is (no press needed: the room counts this machine's
+    // players when it is entered).
+    if (online2v2::CurrentRole() != online2v2::Role::None && online2v2::Teammate()) used |= 2u;   // and a partner's: its PAIR select
     for (DWORD i = 0; i < kHostPads; ++i)   // PlayStation pads and the keyboard sign in guests too
         if (polling.guestOf[i] > 0) used |= 1u << polling.guestOf[i];
     if (const uint32_t added = used & ~g_usedUsers.fetch_or(used))

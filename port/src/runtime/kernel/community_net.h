@@ -47,6 +47,7 @@ struct Welcome
     bool matches = false;                     // the server records the matches played on it (ReportMatch)
     bool files = false;                       // the server keeps the players' license files (PutFile / GetFile)
     bool conduct = false;                     // the server keeps ranked conduct (ReportLeft / GetConduct)
+    bool serverRanks = false;                 // the ranks are the server's own (server/PROTOCOL.md "Ranks")
     std::string name, region, motd;
     std::string fingerprint;                  // the server key, 8 groups of 4 hex digits
     std::string tls;                          // negotiated protocol
@@ -134,7 +135,7 @@ public:
     void PutFile(uint64_t ownXuid, const std::string& item, const std::vector<uint8_t>& data);
     int GetFile(uint64_t ownerXuid, const std::string& item, std::vector<uint8_t>& data, int timeoutMs);
     bool KeepsFiles() const;
-    // A server whose ranks are its own (server/PROTOCOL.md "Ranks", WELCOME bit 5) keeps the license and penalties
+    // A server whose ranks are its own (server/PROTOCOL.md "Ranks", WELCOME bit 6) keeps the license and penalties
     // this game plays with there: GetFile with owner 0 reads this player's own (licence.dat, penalty.dat), PutFile
     // writes them, DeleteOwnFile removes one.
     bool ServerRanks() const;

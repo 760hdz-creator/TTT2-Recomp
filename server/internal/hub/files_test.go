@@ -144,7 +144,7 @@ func TestServerRanks(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, flags := s.loginOld(t, peerA, "Alice")
-	if flags&48 != 48 {
+	if flags&80 != 80 {
 		t.Fatalf("WELCOME flags %#x: player files and the server's own ranks expected", flags)
 	}
 	if flags := infoFlags(t, s); flags&4 == 0 {
@@ -211,7 +211,7 @@ func TestPlayerRanks(t *testing.T) {
 	cfg.Ranks = config.RanksPlayer
 	s, _ := startFilesWith(t, cfg)
 	a, flags := s.loginOld(t, peerA, "Alice")
-	if flags&16 == 0 || flags&32 != 0 {
+	if flags&16 == 0 || flags&64 != 0 {
 		t.Fatalf("WELCOME flags %#x: player files, the players' own ranks", flags)
 	}
 	if flags := infoFlags(t, s); flags&4 != 0 {

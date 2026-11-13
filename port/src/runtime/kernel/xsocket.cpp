@@ -20,6 +20,7 @@
 #include "xsocket_service.h"
 #include "title_server.h"
 #include "lounge.h"
+#include "online_2v2.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -79,9 +80,10 @@ bool Trace() { static const bool on = std::getenv("TTT2_NET_TRACE") != nullptr; 
 // TimeSync: rollback sessions' frame-advantage reports (rollback_session.cpp), never a socket's.
 // FileAsk / FileData: a player's license asked of the games connected to this one (title_server.cpp), never a socket's.
 // Rematch: the rematch question after a match (ranked_match.cpp), never a socket's. Lounge: the FIGHTING LOUNGE's
-// messages (lounge.cpp).
+// messages (lounge.cpp). Team2v2: online 2v2 between teammates (online_2v2.cpp), never a socket's - upstream's 10,
+// numbered after this fork's own ops here.
 enum class Op : uint8_t { Datagram = 1, Syn = 2, SynAck = 3, Reset = 4, Data = 5, Fin = 6, TimeSync = 7, FileAsk = 8, FileData = 9,
-                          Rematch = 10, Lounge = 11 };
+                          Rematch = 10, Lounge = 11, Team2v2 = 12 };
 #pragma pack(push, 1)
 struct Header { Op op; uint8_t proto; uint8_t toConnector; uint8_t pad; uint16_t srcPort, dstPort; uint32_t connId; };
 #pragma pack(pop)
@@ -280,9 +282,9 @@ void Receive(uint64_t from, net::Channel, const uint8_t* data, size_t size)
     const size_t payloadSize = size - sizeof(h);
     if (h.op == Op::TimeSync)
     {
-        g_timeSyncPeer.store(from);
         HeardMatch(from);
-        RollbackTimeSyncReceive(payload, payloadSize);
+        // Only the match peer's: a spectator in the room runs a session too, and its reports are not the opponent's.
+        if (from == g_timeSyncPeer.load()) RollbackTimeSyncReceive(payload, payloadSize);
         return;
     }
     if (h.op == Op::FileAsk || h.op == Op::FileData)
@@ -300,8 +302,14 @@ void Receive(uint64_t from, net::Channel, const uint8_t* data, size_t size)
         lounge::PeerMessage(from, payload, payloadSize);
         return;
     }
+    if (h.op == Op::Team2v2)
+    {
+        online2v2::Receive(from, payload, payloadSize);
+        return;
+    }
     HeardMatch(from);                                       // the game's own sockets: match traffic
-    if (h.op == Op::Datagram) g_timeSyncPeer.store(from);   // the match's peer (NACE's datagrams)
+    if (h.op == Op::Datagram) NoteMatchDatagram(from);       // the match's peer (NACE's datagrams)
+    CountTraffic(from, -int(h.op));
     std::lock_guard l(g_m);
     const uint32_t fromAddr = xlive::AddrOfPeer(from);
     if (Trace())

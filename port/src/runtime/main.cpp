@@ -12,6 +12,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <psapi.h>        // K32GetMappedFileNameW (a kernel32 export): DumpAllStacks names RIP modules
+#include <intrin.h>
 #include <timeapi.h>
 #include <fcntl.h>
 #include <io.h>
@@ -105,9 +106,19 @@ void DumpAllStacks(const char* why)
     DWORD self = GetCurrentThreadId(), pid = GetCurrentProcessId();
     // Capture with threads suspended, but PRINT only after resuming them: a suspended
     // thread may hold the CRT stderr lock and printing would deadlock the dump.
-    struct Cap { DWORD tid; uint64_t rip, ripAbs; uint64_t rets[24]; int nret; };
-    Cap caps[64]; int ncap = 0;
-    for (BOOL ok = Thread32First(snap, &te); ok && ncap < 64; ok = Thread32Next(snap, &te))
+    constexpr int kMaxThreads = 192, kMaxRets = 32;
+    struct Cap { DWORD tid; uint32_t audio; uint64_t rip, ripAbs; uint64_t rets[kMaxRets]; int nret; };
+    static Cap caps[kMaxThreads];
+    static std::mutex dumpMutex;
+    std::lock_guard dumpLock(dumpMutex);
+    const DWORD pump = AudioPumpThreadId();
+    auto audioOf = [&](DWORD tid) -> uint32_t {
+        if (tid == pump) return 1;
+        const uint32_t e = KernelGuestThreadEntry(tid);
+        return e == 0x82C3A4E0u || e == 0x82C3A540u || e == 0x82D032D0u || e == 0x82CFF418u ? e : 0;
+    };
+    int ncap = 0, skipped = 0;
+    for (int pass = 0; pass < 2; ++pass)                  // the audio threads, then the rest
     {
         HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
         if (snap == INVALID_HANDLE_VALUE) break;
@@ -122,17 +133,14 @@ void DumpAllStacks(const char* why)
             if (!h) continue;
             if (SuspendThread(h) != (DWORD)-1)
             {
-                Cap& cap = caps[ncap++];
-                cap.tid = te.th32ThreadID;
-                cap.rip = c.Rip - modBase;
-                cap.ripAbs = c.Rip;
-                cap.nret = 0;
-                for (int i = 0; i < 2048 && cap.nret < 24; ++i)
+                CONTEXT c{}; c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+                if (GetThreadContext(h, &c))
                 {
                     Cap& cap = caps[ncap++];
                     cap.tid = te.th32ThreadID;
                     cap.audio = audio;
                     cap.rip = c.Rip - modBase;
+                    cap.ripAbs = c.Rip;
                     cap.nret = 0;
                     for (int i = 0; i < 2048 && cap.nret < kMaxRets; ++i)
                     {
@@ -175,10 +183,13 @@ void DumpAllStacks(const char* why)
                               (unsigned long long)(caps[i].ripAbs - reinterpret_cast<uint64_t>(mbi.AllocationBase)));
             }
         }
+        char audio[24] = "";
+        if (caps[i].audio == 1) std::snprintf(audio, sizeof(audio), " audio=pump");
+        else if (caps[i].audio) std::snprintf(audio, sizeof(audio), " audio=%08X", caps[i].audio);
         if (*where)
-            std::fprintf(stderr, "[stacks] tid=%lu rip=0x%llX%s", caps[i].tid, (unsigned long long)caps[i].ripAbs, where);
+            std::fprintf(stderr, "[stacks] tid=%lu%s rip=0x%llX%s", caps[i].tid, audio, (unsigned long long)caps[i].ripAbs, where);
         else
-            std::fprintf(stderr, "[stacks] tid=%lu rip=0x%llX", caps[i].tid,
+            std::fprintf(stderr, "[stacks] tid=%lu%s rip=0x%llX", caps[i].tid, audio,
                          (unsigned long long)caps[i].rip);
         for (int j = 0; j < caps[i].nret; ++j)
             std::fprintf(stderr, " 0x%llX", (unsigned long long)caps[i].rets[j]);
@@ -652,6 +663,9 @@ int main(int argc, char** argv)
     const std::string installedImage = InstalledLayout(argc);
     std::setvbuf(stderr, nullptr, _IONBF, 0);   // unbuffered: trace survives a hard crash (StartLogWriter: buffered, its writer flushes)
     StartLogWriter();
+    // An exit through main (return 1: "cannot open image", ...) or exit() waits for the writer: it lost every line
+    // queued since StartLogWriter (MEASURED 2026-11-02: a game in a folder named "Jeux vid\u00E9o" left a one-line log).
+    std::atexit([] { LogDrain(); });
     // Early, so a Discord Join that started the game reaches it (Discord holds it ~3 minutes).
     discord_presence::Start();
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_mainThreadHandle,

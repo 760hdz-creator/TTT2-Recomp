@@ -63,7 +63,7 @@ const char* const kOnlineMenuItems = "MenuOnlineMenu";
 // RANKED MATCH stays open on Steam (this fork, 0.2.0: ranked over Steam lobbies, as before the community servers;
 // its results are recorded on a server only).
 const char* const kServerOnlyRows[] = { "MenuItemOnline04-team", "MenuItemOnline07-leaderboard" };
-const int kServerOnlyPlaces[] = { 3, 5 };
+const int kServerOnlyPlaces[] = { 4, 6 };                       // with the PAIR PLAY row; Place() below maps them
 // TEKKEN CHANNEL's page: 0 SEARCH REPLAYS (the server's replays), 1 REPLAY THEATER.
 const char* const kReplayFrame = "FrameOnline0501-arcade_replay";
 const char* const kReplayMenu = "MenuOnline0501-arcade_replay";

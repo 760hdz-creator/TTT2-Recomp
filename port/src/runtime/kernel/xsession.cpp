@@ -15,6 +15,7 @@
 #include "net_transport.h"
 #include "ranked_match.h"
 #include "lounge.h"
+#include "online_2v2.h"
 #include <chrono>
 #include <memory>
 #include <random>
@@ -204,7 +205,9 @@ uint32_t SetState(uint8_t* base, uint32_t b, State state, const char* name)
         id = s->id;
         flags = s->flags;
         gameType = GameTypeLocked();
-        Log(name, "XSession%s(%016llX)", name, (unsigned long long)s->id);
+        // every start and end (a room's matches, and the ones started from the end menu: online_straight.cpp)
+        static uint64_t calls = 0;
+        Log(std::string(name) + std::to_string(++calls), "XSession%s(%016llX)", name, (unsigned long long)s->id);
     }
     // a ranked match starts / ends (ranked_match.h: the rematch question, an opponent who left)
     if (state == State::InGame) ranked::SessionStarted(id, flags);
@@ -344,6 +347,7 @@ uint32_t Search(uint8_t* base, uint32_t b)
             if (r.maxPublic <= r.filledPublic || ranked::ReservedForOther(r) || lounge::IsLoungeRecord(r) ||
                 (onlyHost && r.hostPeer != onlyHost))
                 continue;
+            if (((r.netcode & mm::kPairRoom) != 0) != online2v2::PairMode()) continue;   // PAIR PLAY's and Player Match's apart
             bool match = true;
             for (const auto& [id, value] : wanted)
                 for (const mm::Context& c : r.contexts)

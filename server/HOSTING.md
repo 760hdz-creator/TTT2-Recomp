@@ -144,9 +144,9 @@ someone outside your network to add it: if they can, the port is open.
   README.md "Admin panel" sets up the same in a browser.
 - **Updating the server**: stop it, replace `ttt2-server` (or `ttt2-server.exe`) with the new one, start it again.
   `server.toml` and `data/` stay as they are. When a game update changes its online version, its release notes say
-  what to change in `accepted_protocols`. For game 0.2.0 that is `accepted_protocols = ["ttt2-port-13-rollback"]`:
+  what to change in `accepted_protocols`. For game 0.2.12 that is `accepted_protocols = ["ttt2-port-10-rollback"]`:
   the new server only uses it by itself in a new `server.toml`, an old file keeps the line it has, and until you
-  change it 0.2.0 players see your server as OTHER VERSION.
+  change it 0.2.12 players see your server as OTHER VERSION.
 
 ## When something goes wrong
 
@@ -158,4 +158,4 @@ someone outside your network to add it: if they can, the port is open.
 | A player's game refuses the server and says its key changed | `data/tls.key` was lost or replaced: put the backup back. Otherwise every player removes the server and adds it again |
 | A player cannot log in ("game version") | Their game is older or newer than `accepted_protocols` allows: they update the game, or you update the server |
 | Ranked Match never finds anyone | Both players have to be on this server. Their games also turn away big rank gaps unless both set `RANK LIMITS` to No Restrictions |
-| Ranked results do not count | With `ranks = "server"`, players need game 0.2.0 or newer |
+| Ranked results do not count | With `ranks = "server"`, players need game 0.2.12 or newer |
