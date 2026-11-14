@@ -153,6 +153,82 @@ void NoteSkinJob(PPCContext& ctx, uint8_t* base, const char* kernel, uint32_t st
 }
 }
 
+extern std::atomic<uint64_t> g_cpPresents;
+
+// Research capture of skinning jobs. TTT2_SKIN_CAPTURE=<file> enables it and names the output file;
+// TTT2_SKIN_CAPTURE_FRAMES=<n> (default 300) is how many presented frames to record. Capture starts
+// the first time a file named skin_capture.go exists in the working directory, records every job
+// until n presents have passed, then closes the file and stops for good. The kernel runs first so the
+// output vertices are valid. Each record is 14 little-endian u32: magic 0x314E4B53 ('SKN1'), present
+// (low 32 bits), kernel address, output stride, job address, vertex count, boneBase, boneCount, palA,
+// palB, input pointer, output pointer, flags (bit0 = palettes follow), reserved 0. Raw big-endian
+// guest bytes follow: 768 bytes from the input pointer, 8*stride bytes from the output pointer
+// (zero padded when the job has fewer than 8 vertices), and when flags bit0 is set boneCount*64 bytes
+// from palA then boneCount*64 bytes from palB. Palettes are written once per (present, palB) pair.
+namespace {
+const char* SkinCapturePath()
+{
+    static const char* path = [] { const char* e = std::getenv("TTT2_SKIN_CAPTURE"); return (e && *e) ? e : nullptr; }();
+    return path;
+}
+
+std::mutex g_capMutex;
+FILE* g_capFile = nullptr;
+int g_capState = 0; // 0 waiting for the trigger file, 1 capturing, 2 finished
+uint64_t g_capStart = 0, g_capFrames = 300, g_capLastPoll = ~0ull, g_capSetPresent = ~0ull;
+uint32_t g_capRecords = 0, g_capPalettes = 0;
+std::set<uint32_t> g_capSeenPal;
+
+void SkinCapture(PPCContext& ctx, uint8_t* base, uint32_t job, uint32_t kernelAddr, uint32_t stride)
+{
+    const uint64_t present = g_cpPresents.load();
+    const uint32_t count = GRead32(base, job + 24), palA = GRead32(base, job + 4), palB = GRead32(base, job + 8);
+    const uint32_t boneBase = GRead16(base, job + 12), boneCount = GRead16(base, job + 14);
+    const uint32_t out = GRead32(base, job + 16), in = GRead32(base, job + 20);
+    if (!boneCount || boneCount > 512 || !palA || !palB || !out || !in) return;
+    std::lock_guard lock(g_capMutex);
+    if (g_capState == 2) return;
+    if (g_capState == 0)
+    {
+        if (present == g_capLastPoll) return;
+        g_capLastPoll = present;
+        if (GetFileAttributesA("skin_capture.go") == INVALID_FILE_ATTRIBUTES) return;
+        const char* e = std::getenv("TTT2_SKIN_CAPTURE_FRAMES");
+        if (e && std::atoi(e) > 0) g_capFrames = uint64_t(std::atoi(e));
+        g_capFile = std::fopen(SkinCapturePath(), "wb");
+        if (!g_capFile) { g_capState = 2; return; }
+        g_capStart = present;
+        g_capState = 1;
+        std::fprintf(stderr, "[skin-cap] start at present %llu\n", (unsigned long long)present);
+    }
+    if (present >= g_capStart + g_capFrames)
+    {
+        std::fclose(g_capFile);
+        g_capFile = nullptr;
+        g_capState = 2;
+        std::fprintf(stderr, "[skin-cap] done: %u records, %u palettes\n", g_capRecords, g_capPalettes);
+        return;
+    }
+    if (present != g_capSetPresent) { g_capSeenPal.clear(); g_capSetPresent = present; }
+    const bool pal = g_capSeenPal.insert(palB).second;
+    const uint32_t hdr[14] = { 0x314E4B53u, uint32_t(present), kernelAddr, stride, job, count, boneBase, boneCount,
+                               palA, palB, in, out, pal ? 1u : 0u, 0u };
+    std::fwrite(hdr, 4, 14, g_capFile);
+    std::fwrite(base + in, 1, 768, g_capFile);
+    const uint32_t have = std::min<uint32_t>(count, 8) * stride, full = 8 * stride;
+    std::fwrite(base + out, 1, have, g_capFile);
+    static const uint8_t zeros[8 * 64] = {};
+    if (full > have) std::fwrite(zeros, 1, full - have, g_capFile);
+    if (pal)
+    {
+        std::fwrite(base + palA, 1, boneCount * 64, g_capFile);
+        std::fwrite(base + palB, 1, boneCount * 64, g_capFile);
+        ++g_capPalettes;
+    }
+    ++g_capRecords;
+}
+}
+
 #define TTT2_SKIN_HOOK(addr, stride)                                                 \
     extern "C" PPC_FUNC(__imp__sub_##addr);                                    \
     PPC_FUNC(sub_##addr)                                                       \
@@ -160,7 +236,9 @@ void NoteSkinJob(PPCContext& ctx, uint8_t* base, const char* kernel, uint32_t st
         const timeline::Scope skinMark{ timeline::SkinJob, 0x##addr & 0xFFFFu };          \
         if (timeline::On()) timeline::Mark(timeline::SkinOut, '.', GRead32(base, ctx.r3.u32 + 16));   /* TEST ONLY */ \
         if (DiagSkin()) NoteSkinJob(ctx, base, #addr, stride, 0x##addr);                 \
+        const uint32_t capJob = ctx.r3.u32;                                    \
         __imp__sub_##addr(ctx, base);                                          \
+        if (SkinCapturePath()) SkinCapture(ctx, base, capJob, 0x##addr, stride);        \
     }
 TTT2_SKIN_HOOK(82B10800, 64)
 TTT2_SKIN_HOOK(82B10908, 16)

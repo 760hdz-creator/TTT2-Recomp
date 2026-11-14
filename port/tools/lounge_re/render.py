@@ -33,7 +33,8 @@ def load(name):
     raise KeyError(name)
 
 
-def render(models, out, yaw=20, W=600, H=900):
+def render(models, out, yaw=20, W=600, H=900, view=None):
+    """`view` = (centre x, centre y, scale) fixes the framing (for animation frames); default fits the bounds."""
     tris, cols, uvs, texs = [], [], [], []
     palette = [(200, 170, 150), (90, 120, 200), (200, 90, 90), (90, 180, 110), (190, 180, 80), (150, 100, 190)]
     k = 0
@@ -55,6 +56,8 @@ def render(models, out, yaw=20, W=600, H=900):
     lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0)
     s = 0.9 * min(W / (hi[0] - lo[0] + 1e-6), H / (hi[1] - lo[1] + 1e-6))
     cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+    if view is not None:
+        cx, cy, s = view
     img = np.full((H, W, 3), 30, np.uint8)
     z = np.full((H, W), -1e30)
     light = np.array([0.3, 0.5, 0.8]); light /= np.linalg.norm(light)
