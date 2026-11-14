@@ -7,13 +7,8 @@
 //   TextureFilter=0..4    (the game's own, anisotropic 2x / 4x / 8x / 16x)
 //   VSync=1|0             (frames at the display's refresh / at once)
 //   Shadows=1|0           (cast shadows drawn / not)
-//   (those five: copies of [Graphics] below, which the game reads)
-//   LowLatencyMode=0|1|2  (AUTO, ON, OFF: in fights each frame drawn before its own swap / the game's order; OFF default)
-// (LowLatency=0|1|2, upstream TEST 16: its AUTO default went into every file it saved, so only its ON carries over, and
-//  only while there is no LowLatencyMode; a save removes the key.)
 //   [Game]
 //   InputDelay=0|1        (the game's 2-frame offline input delay: removed / original)
-//   QuickStart=0|1        (the logos and the intro movie: shown / skipped)
 //   KeyboardPlayer=0|1    (the keyboard: part of player 1's controller / a player of its own)
 //   Vibration=1|0         (the game's rumble sent to the host pads / never)
 //   UnlockAllItems=0|1    (every Customize item owned while on; the save's own items are kept)
@@ -21,12 +16,10 @@
 //   VSync=0|1  RenderScale=100|125|150|200  Upscaler=0|1  FsrMode=100|77|67|59|50
 //   AntiAliasing=0|1|2 (FXAA=0|1 before it)  Anisotropy=1|2|4|8|16  Sharpen=0..3
 //   Shadows=0|1  Brightness=0..10  FpsCounter=0|1
-//   DepthOfField=0|1  Bloom=0|1  LightShafts=0|1  Weather=0|1   (the game's own effects drawn / not)
 //   [Online]
 //   Netcode=0..3          (STANDARD, PRIORITIZE RESPONSE, PRIORITIZE GRAPHICS, CUSTOM)
 //   CustomDelay=1..6      (CUSTOM's input delay, frames)
 //   CustomRollback=1..8   (CUSTOM's prediction limit, frames)
-//   RematchMenu=1|0       (the rooms' rematch menu after a match: on / off)
 // in %LOCALAPPDATA%\TTT2Recomp\settings.ini, read once at first use.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -61,11 +54,6 @@ std::atomic<int> g_keyboardPlayer{ 0 };
 std::atomic<int> g_vibration{ 1 };
 // UNLOCK ALL ITEMS, read by the Customize item checks: lock-free too.
 std::atomic<int> g_unlockAllItems{ 0 };
-// The game's own effects (post_dof.cpp, stage_fx.cpp: every frame) - copies of g_graphics too - and LOW LATENCY
-// (low_latency.cpp, gpu_hw_d3d11.h) and QUICK START (online_2v2_select.cpp).
-std::atomic<int> g_depthOfField{ 1 }, g_bloom{ 1 }, g_lightShafts{ 1 }, g_weather{ 1 }, g_fpsCounter{ FpsOff };
-std::atomic<int> g_lowLatency{ LowLatencyOff }, g_quickStart{ 0 };
-bool g_rematchMenu = true;
 std::atomic<bool> g_loadedFlag{ false };
 
 void MirrorLocked()
@@ -74,34 +62,9 @@ void MirrorLocked()
     const Graphics& g = g_graphics;
     g_sharpness = kSharpness[g.sharpen];
     g_antiAliasing = g.antiAliasing == 1 ? 1 : 0;       // FXAA; SMAA is the presenter's own
-    // upstream's scale (0 standard, 1 trilinear, 2..5 anisotropic 2x..16x, the texture samplers): anisotropic, trilinear too
-    g_textureFilter = g.anisotropy ? g.anisotropy + 1 : 0;
+    g_textureFilter = g.anisotropy;                     // the same steps: off, 2x .. 16x
     g_vsync = g.vsync ? 1 : 0;
     g_shadows = g.shadows ? 1 : 0;
-    g_depthOfField = g.depthOfField ? 1 : 0;
-    g_bloom = g.bloom ? 1 : 0;
-    g_lightShafts = g.lightShafts ? 1 : 0;
-    g_weather = g.weather ? 1 : 0;
-    g_fpsCounter = g.fpsCounter ? FpsTopLeft : FpsOff;    // the presenter's own counter (top left)
-}
-
-// TEST 17 (upstream): whether the file was there when the game started, and since when. Tester logs began several times
-// with every setting at its default and a new save: a missing file and one holding the defaults looked the same in the log.
-std::string FileNote(const std::string& path)
-{
-    WIN32_FILE_ATTRIBUTE_DATA info{};
-    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &info)) return "no such file - the defaults";
-    auto when = [](const FILETIME& ft) {
-        SYSTEMTIME utc{}, local{};
-        char text[32] = "?";
-        if (FileTimeToSystemTime(&ft, &utc) && SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local))
-            std::snprintf(text, sizeof(text), "%04u-%02u-%02u %02u:%02u", local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute);
-        return std::string(text);
-    };
-    char note[96];
-    std::snprintf(note, sizeof(note), "%lu bytes, created %s, written %s", info.nFileSizeLow, when(info.ftCreationTime).c_str(),
-                  when(info.ftLastWriteTime).c_str());
-    return note;
 }
 std::atomic<uint32_t> g_generation{ 0 };
 
@@ -141,7 +104,6 @@ void LoadLocked()
     if (g_loaded) return;
     g_loaded = true;
     const std::string ini = IniPath();
-    const std::string fileNote = FileNote(ini);
     g_mode = std::clamp<int>(GetPrivateProfileIntA("Display", "Mode", Windowed, ini.c_str()), Windowed, Fullscreen);
     char res[32] = {};
     GetPrivateProfileStringA("Display", "Resolution", "1280x720", res, sizeof(res), ini.c_str());
@@ -170,15 +132,7 @@ void LoadLocked()
     g.shadows = GetPrivateProfileIntA("Graphics", "Shadows", d.shadows, ini.c_str()) != 0;
     g.brightness = GetPrivateProfileIntA("Graphics", "Brightness", d.brightness, ini.c_str());
     g.fpsCounter = GetPrivateProfileIntA("Graphics", "FpsCounter", d.fpsCounter, ini.c_str()) != 0;
-    g.depthOfField = GetPrivateProfileIntA("Graphics", "DepthOfField", d.depthOfField, ini.c_str()) != 0;
-    g.bloom = GetPrivateProfileIntA("Graphics", "Bloom", d.bloom, ini.c_str()) != 0;
-    g.lightShafts = GetPrivateProfileIntA("Graphics", "LightShafts", d.lightShafts, ini.c_str()) != 0;
-    g.weather = GetPrivateProfileIntA("Graphics", "Weather", d.weather, ini.c_str()) != 0;
     g = Clamped(g);
-    const int lowLatencyTest16 = GetPrivateProfileIntA("Display", "LowLatency", LowLatencyOff, ini.c_str()) == LowLatencyOn ? LowLatencyOn : LowLatencyOff;
-    g_lowLatency = std::clamp<int>(GetPrivateProfileIntA("Display", "LowLatencyMode", lowLatencyTest16, ini.c_str()), LowLatencyAuto, LowLatencyOff);
-    g_quickStart = GetPrivateProfileIntA("Game", "QuickStart", 0, ini.c_str()) != 0 ? 1 : 0;
-    g_rematchMenu = GetPrivateProfileIntA("Online", "RematchMenu", 1, ini.c_str()) != 0;
     g_voice.mode = std::clamp<int>(GetPrivateProfileIntA("Voice", "Mode", VoiceOpenMic, ini.c_str()), VoiceOff, VoicePushToTalk);
     g_voice.pushToTalkKey = std::clamp<int>(GetPrivateProfileIntA("Voice", "PushToTalkKey", 'V', ini.c_str()), 1, 255);
     g_voice.volume = std::clamp<int>(GetPrivateProfileIntA("Voice", "Volume", 8, ini.c_str()), 0, 10);
@@ -199,15 +153,14 @@ void LoadLocked()
     g_customRollback = std::clamp<int>(GetPrivateProfileIntA("Online", "CustomRollback", kMaxRollback, ini.c_str()), 1, kMaxRollback);
     MirrorLocked();
     g_loadedFlag.store(true, std::memory_order_release);
-    std::fprintf(stderr, "[display] settings: mode=%d resolution=%ux%u input delay %s, online netcode %d (custom: delay %d, rollback %d) (%s: %s)\n",
+    std::fprintf(stderr, "[display] settings: mode=%d resolution=%ux%u input delay %s, online netcode %d (custom: delay %d, rollback %d) (%s)\n",
                  g_mode, Resolutions()[g_resolution].width, Resolutions()[g_resolution].height, g_inputDelay ? "on" : "off",
-                 g_netcode, g_customDelay, g_customRollback, ini.c_str(), fileNote.c_str());
+                 g_netcode, g_customDelay, g_customRollback, ini.c_str());
 }
 
 void SaveLocked()
 {
     const std::string ini = IniPath();
-    const Graphics& g = g_graphics;
     char value[32];
     std::snprintf(value, sizeof(value), "%d", g_mode);
     WritePrivateProfileStringA("Display", "Mode", value, ini.c_str());
@@ -218,18 +171,15 @@ void SaveLocked()
     WritePrivateProfileStringA("Display", "Sharpness", value, ini.c_str());
     std::snprintf(value, sizeof(value), "%d", g_antiAliasing.load());
     WritePrivateProfileStringA("Display", "AntiAliasing", value, ini.c_str());
-    std::snprintf(value, sizeof(value), "%d", g.anisotropy);
+    std::snprintf(value, sizeof(value), "%d", g_textureFilter.load());
     WritePrivateProfileStringA("Display", "TextureFilter", value, ini.c_str());
     WritePrivateProfileStringA("Display", "VSync", g_vsync.load() ? "1" : "0", ini.c_str());
-    std::snprintf(value, sizeof(value), "%d", g_lowLatency.load());
-    WritePrivateProfileStringA("Display", "LowLatencyMode", value, ini.c_str());
-    WritePrivateProfileStringA("Display", "LowLatency", nullptr, ini.c_str());            // TEST 16's key (above): deleted
     WritePrivateProfileStringA("Display", "Shadows", g_shadows.load() ? "1" : "0", ini.c_str());
-    WritePrivateProfileStringA("Game", "QuickStart", g_quickStart.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "InputDelay", g_inputDelay ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "KeyboardPlayer", g_keyboardPlayer.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "Vibration", g_vibration.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "UnlockAllItems", g_unlockAllItems.load() ? "1" : "0", ini.c_str());
+    const Graphics& g = g_graphics;
     auto put = [&](const char* key, int v) {
         std::snprintf(value, sizeof(value), "%d", v);
         WritePrivateProfileStringA("Graphics", key, value, ini.c_str());
@@ -247,10 +197,6 @@ void SaveLocked()
     WritePrivateProfileStringA("Graphics", "OnlineCrowds", nullptr, ini.c_str()); // 0.2.4 only: crashed online stage loads
     put("Brightness", g.brightness);
     put("FpsCounter", g.fpsCounter);
-    put("DepthOfField", g.depthOfField);
-    put("Bloom", g.bloom);
-    put("LightShafts", g.lightShafts);
-    put("Weather", g.weather);
     auto putVoice = [&](const char* key, int v) {
         std::snprintf(value, sizeof(value), "%d", v);
         WritePrivateProfileStringA("Voice", key, value, ini.c_str());
@@ -272,7 +218,6 @@ void SaveLocked()
     WritePrivateProfileStringA("Online", "CustomDelay", value, ini.c_str());
     std::snprintf(value, sizeof(value), "%d", g_customRollback);
     WritePrivateProfileStringA("Online", "CustomRollback", value, ini.c_str());
-    WritePrivateProfileStringA("Online", "RematchMenu", g_rematchMenu ? "1" : "0", ini.c_str());
 }
 
 // One clamped int setting: stored and logged when it changes.
@@ -413,18 +358,16 @@ void SetGraphics(const Graphics& wanted)
     const Graphics& o = g_graphics;
     if (g.vsync == o.vsync && g.renderScale == o.renderScale && g.upscaler == o.upscaler && g.fsrMode == o.fsrMode &&
         g.antiAliasing == o.antiAliasing && g.anisotropy == o.anisotropy && g.sharpen == o.sharpen &&
-        g.shadows == o.shadows && g.brightness == o.brightness && g.fpsCounter == o.fpsCounter && g.depthOfField == o.depthOfField &&
-        g.bloom == o.bloom && g.lightShafts == o.lightShafts && g.weather == o.weather)
+        g.shadows == o.shadows && g.brightness == o.brightness && g.fpsCounter == o.fpsCounter)
         return;
     g_graphics = g;
     MirrorLocked();
     SaveLocked();
     g_generation.fetch_add(1);
-    std::fprintf(stderr, "[display] graphics: vsync %d, render scale %d%%, upscaler %d (fsr %d%%), aa %d, anisotropy %dx, sharpen %d, shadows %d, brightness %d, fps %d, "
-                         "depth of field %d, bloom %d, light shafts %d, weather %d\n",
+    std::fprintf(stderr, "[display] graphics: vsync %d, render scale %d%%, upscaler %d (fsr %d%%), aa %d, anisotropy %dx, sharpen %d, shadows %d, brightness %d, fps %d\n",
                  g.vsync, RenderScales()[size_t(g.renderScale)], g.upscaler, FsrModes()[size_t(g.fsrMode)], g.antiAliasing,
                  Anisotropies()[size_t(g.anisotropy)], g.sharpen, g.shadows,
-                 g.brightness, g.fpsCounter, g.depthOfField, g.bloom, g.lightShafts, g.weather);
+                 g.brightness, g.fpsCounter);
 }
 
 Voice GetVoice() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); return g_voice; }
@@ -468,16 +411,6 @@ int GetCustomRollback() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); 
 void SetNetcode(int netcode) { SetInt(g_netcode, netcode, NetStandard, NetCustom, "online netcode"); }
 void SetCustomDelay(int frames) { SetInt(g_customDelay, frames, kMinDelay, kMaxCustomDelay, "custom input delay"); }
 void SetCustomRollback(int frames) { SetInt(g_customRollback, frames, 1, kMaxRollback, "custom rollback"); }
-bool GetRematchMenu() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); return g_rematchMenu; }
-void SetRematchMenu(bool on)
-{
-    std::lock_guard<std::mutex> l(g_mutex);
-    LoadLocked();
-    if (on == g_rematchMenu) return;
-    g_rematchMenu = on;
-    SaveLocked();
-    std::fprintf(stderr, "[display] rematch menu -> %s\n", on ? "on" : "off");
-}
 
 // Upstream's Display Settings setters, onto GRAPHICS SETTINGS (its rows are not added; kept for the natives).
 int GetSharpness() { return GetAtomic(g_sharpness); }
@@ -487,8 +420,7 @@ bool GetVSync() { return GetAtomic(g_vsync) != 0; }
 bool GetShadows() { return GetAtomic(g_shadows) != 0; }
 void SetSharpness(int level) { Graphics g = GetGraphics(); g.sharpen = std::clamp(level, 0, kMaxSharpness) * 3 / kMaxSharpness; SetGraphics(g); }
 void SetAntiAliasing(int mode) { Graphics g = GetGraphics(); g.antiAliasing = mode ? 1 : 0; SetGraphics(g); }
-// upstream's scale: 0 standard, 1 trilinear (here: standard - the game's own filters), 2..5 anisotropic 2x..16x
-void SetTextureFilter(int mode) { Graphics g = GetGraphics(); g.anisotropy = std::clamp(mode, 0, kMaxTextureFilter) >= 2 ? std::clamp(mode, 0, kMaxTextureFilter) - 1 : 0; SetGraphics(g); }
+void SetTextureFilter(int mode) { Graphics g = GetGraphics(); g.anisotropy = std::clamp(mode, 0, kMaxTextureFilter); SetGraphics(g); }
 bool GetKeyboardPlayer() { return GetAtomic(g_keyboardPlayer) != 0; }
 void SetKeyboardPlayer(bool separate) { SetAtomic(g_keyboardPlayer, separate ? 1 : 0, 0, 1, "keyboard player (1 = separate)"); }
 bool GetVibration() { return GetAtomic(g_vibration) != 0; }
@@ -497,23 +429,5 @@ bool GetUnlockAllItems() { return GetAtomic(g_unlockAllItems) != 0; }
 void SetUnlockAllItems(bool on) { SetAtomic(g_unlockAllItems, on ? 1 : 0, 0, 1, "unlock all items"); }
 void SetVSync(bool on) { Graphics g = GetGraphics(); g.vsync = on; SetGraphics(g); }
 void SetShadows(bool on) { Graphics g = GetGraphics(); g.shadows = on; SetGraphics(g); }
-// BRIGHTNESS is GRAPHICS SETTINGS' (0..10, 5 unchanged), applied by the presenter's own pass: upstream's gamma-table
-// brightness (gpu_hw_d3d11.h UpdateGamma) stays at 0, or the picture would be brightened twice.
-int GetBrightness() { return 0; }
-void SetBrightness(int level) { Graphics g = GetGraphics(); g.brightness = std::clamp(level, kMinBrightness, kMaxBrightness) + 5; SetGraphics(g); }
-int GetLowLatency() { return GetAtomic(g_lowLatency); }
-void SetLowLatency(int mode) { SetAtomic(g_lowLatency, mode, LowLatencyAuto, LowLatencyOff, "low latency (0 auto, 1 on, 2 off)"); }
-bool GetDepthOfField() { return GetAtomic(g_depthOfField) != 0; }
-void SetDepthOfField(bool on) { Graphics g = GetGraphics(); g.depthOfField = on; SetGraphics(g); }
-bool GetBloom() { return GetAtomic(g_bloom) != 0; }
-void SetBloom(bool on) { Graphics g = GetGraphics(); g.bloom = on; SetGraphics(g); }
-bool GetLightShafts() { return GetAtomic(g_lightShafts) != 0; }
-void SetLightShafts(bool on) { Graphics g = GetGraphics(); g.lightShafts = on; SetGraphics(g); }
-bool GetWeather() { return GetAtomic(g_weather) != 0; }
-void SetWeather(bool on) { Graphics g = GetGraphics(); g.weather = on; SetGraphics(g); }
-int GetFpsCounter() { return GetAtomic(g_fpsCounter); }
-void SetFpsCounter(int corner) { Graphics g = GetGraphics(); g.fpsCounter = corner != FpsOff; SetGraphics(g); }
-bool GetQuickStart() { return GetAtomic(g_quickStart) != 0; }
-void SetQuickStart(bool on) { SetAtomic(g_quickStart, on ? 1 : 0, 0, 1, "quick start"); }
 
 } // namespace display_settings

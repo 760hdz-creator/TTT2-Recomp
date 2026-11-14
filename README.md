@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="#install"><b>Install</b></a> &nbsp;•&nbsp;
-  <a href="#whats-new-in-0212"><b>What's new</b></a> &nbsp;•&nbsp;
+  <a href="#whats-new-in-0211"><b>What's new</b></a> &nbsp;•&nbsp;
   <a href="#all-patch-notes"><b>Patch notes</b></a> &nbsp;•&nbsp;
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Bug:%20"><b>Report a bug</b></a> &nbsp;•&nbsp;
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Idea:%20"><b>Suggest an idea</b></a> &nbsp;•&nbsp;
@@ -89,25 +89,13 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
 
-## What's new in 0.2.12
-
-- **Online PAIR PLAY (2v2, beta).** A new ONLINE MODE row for four players on four PCs, using the game's own PAIR PLAY screens. From the original port's 0.2.0.
-- **Rematch menu after Player Match.** In a room you create, the end of a match offers REMATCH, STAGE SELECT, CHARACTER SELECT or RETURN TO ROOM. Turn it off with REMATCH MENU in the room. Fighting Lounge cabinet matches keep their own end menu.
-- **More picture options on GRAPHICS SETTINGS:** DEPTH OF FIELD, BLOOM, LIGHT SHAFTS, WEATHER EFFECTS and LOW LATENCY. **QUICK START** on EXTRA SETTINGS skips the logos and the intro movie.
-- **Installer: Add DLC.** Adds DLC music and movies from your Xbox 360 DLC files. The installer also checks its files with SHA-256.
-- **Steadier rollback, fewer sound dropouts, faster on low-end PCs,** and logs that handle non-English folder names.
-- **0.2.12 only plays online with 0.2.12.** Older versions show OTHER VERSION; update with the in-game updater. Community server hosts: add `ttt2-fork-12-rollback` to `accepted_protocols`.
-
-## All patch notes
-
-<details>
-<summary><b>0.2.11</b></summary>
+## What's new in 0.2.11
 
 - **TEKKEN TUNES plays your own music.** Put `.mp3`, `.ogg`, `.flac` or `.wav` files in `%LOCALAPPDATA%\TTT2Recomp\music`, then pick them per stage in TEKKEN TUNES (L1/R1 to **ORIGINAL MUSIC LIBRARY**), like on the Xbox 360. See [Custom music](#custom-music-tekken-tunes).
 - **Fighting Lounge: the lounge survives its host leaving.** Another player takes over as host and everyone stays in the room.
 - **Fighting Lounge: a cabinet match never falls back to a stranger.** If the cabinet opponent can't be reached, the search finds nobody and you're walked back to the lounge instead of being matched with someone else.
 
-</details>
+## All patch notes
 
 <details>
 <summary><b>0.2.10</b></summary>

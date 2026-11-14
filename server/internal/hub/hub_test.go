@@ -19,7 +19,7 @@ import (
 	"ttt2-server/internal/wire"
 )
 
-const proto = "ttt2-fork-12-rollback"
+const proto = "ttt2-port-10-rollback"
 
 type server struct {
 	h   *Hub
@@ -121,19 +121,7 @@ func (s *server) udpConn(t *testing.T) *net.UDPConn {
 	return u
 }
 
-// login logs in as the current game does: on a server whose ranks are its own (WELCOME flag bit 6) it says it takes
-// its rank from there (OWN_RANKS).
 func (s *server) login(t *testing.T, peer uint64, name string) *client {
-	t.Helper()
-	cl, flags := s.loginOld(t, peer, name)
-	if flags&64 != 0 {
-		cl.send(wire.OwnRanks, nil)
-	}
-	return cl
-}
-
-// loginOld logs in as a game from before "Ranks" (it never sends OWN_RANKS); the WELCOME flags.
-func (s *server) loginOld(t *testing.T, peer uint64, name string) (*client, uint8) {
 	t.Helper()
 	c, typ, r := s.handshake(t, hello, auth(peer, name, nil, ""))
 	if typ != wire.Welcome {
@@ -142,11 +130,11 @@ func (s *server) loginOld(t *testing.T, peer uint64, name string) (*client, uint
 	if r.U64() != peer {
 		t.Fatal("WELCOME peer")
 	}
-	flags := r.U8()
+	r.U8()
 	if r.Str() == "" || r.Err() != nil {
 		t.Fatal("WELCOME: flags, server name, region, message")
 	}
-	return &client{t: t, s: s, c: c, peer: peer}, flags
+	return &client{t: t, s: s, c: c, peer: peer}
 }
 
 func (cl *client) send(typ uint8, build func(*wire.Writer)) {

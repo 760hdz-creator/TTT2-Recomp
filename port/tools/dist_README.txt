@@ -31,22 +31,14 @@ The keyboard also works as player 1:
 
     Alt+Enter       windowed <-> borderless full screen
 
-Window mode (windowed / borderless / full screen) and the render resolution are in the game's own
-menus: OPTIONS > DISPLAY SETTINGS. EXIT on the main menu, or closing the window, quits.
-The picture options, V-SYNC and LOW LATENCY are on OPTIONS > GRAPHICS SETTINGS (below).
-QUICK START (OPTIONS > EXTRA SETTINGS, OFF by default): ON skips the logos and the intro movie when
-the game starts, straight to Press Start.
-LOW LATENCY (OFF by default): ON shows each picture one frame (16.7 ms) sooner in fights. The work
-that normally overlaps with the next frame then has to fit in the same one, so on a slower PC (a
-dual-core processor, for example) fights can drop below 60 fps - leave it OFF there. AUTO turns it
-on in fights only while the PC holds 60 fps with time to spare. Menus are always drawn the normal
-way. ON and AUTO also let at most one finished picture wait for the graphics card (OFF: three).
-FULLSCREEN takes over the screen while the game is the window in front. If it stays a borderless
-window, click the game or Alt+Tab to it (the log names the program that was in front).
-In BORDERLESS and FULLSCREEN the mouse pointer is hidden over the game. For the smoothest edges on
-a strong graphics card, pick a RESOLUTION above your screen's: the picture is then scaled down to
-the window.
-V-SYNC (ON by default) decides when a finished frame reaches the screen; the game runs at 60 frames
+Window mode (windowed / borderless / full screen) and the render resolution are in the game's
+own menus: OPTIONS > DISPLAY SETTINGS. EXIT on the main menu, or closing the window, quits.
+In BORDERLESS and FULLSCREEN the mouse pointer is hidden over the game.
+The same page has three picture options, all OFF by default (the game as it looks on the console):
+SHARPNESS (OFF, 1-10), ANTI-ALIASING (FXAA) and TEXTURE FILTERING (anisotropic 2x-16x). For the
+smoothest edges on a strong graphics card, pick a RESOLUTION above your screen's: the picture is
+then scaled down to the window.
+VSYNC (ON by default) decides when a finished frame reaches the screen; the game runs at 60 frames
 a second either way. OFF shows every frame at once: less input lag, but the picture may tear (not
 on a G-SYNC / FreeSync display). It works in FULLSCREEN, and in BORDERLESS when Windows lets the
 game flip the screen directly. In WINDOWED mode Windows always shows frames at the display's
@@ -54,30 +46,8 @@ refresh. Screen streaming or capture programs running in the background (game st
 remote desktop tools, emulators with virtual displays, recorders) can stop Windows from handing
 the game the screen: FULLSCREEN then stays a borderless window instead of switching back and
 forth.
-(The console's 3D MODE / 3D DEPTH rows are gone: stereoscopic 3D is not supported.)
-
-OPTIONS > GRAPHICS SETTINGS has the picture options. Every row applies at once; DEFAULT puts them
-all back.
-  PRESET (LOW to ULTRA) sets render scale, upscaler, anti-aliasing, filtering and sharpening at once.
-  V-SYNC and LOW LATENCY (above). RENDER SCALE draws above the RESOLUTION and scales down; UPSCALER
-  FSR 1 with FSR MODE draws below it and enlarges. ANTI-ALIASING (OFF, FXAA, SMAA), TEXTURE
-  FILTERING (STANDARD, ANISOTROPIC 2X-16X) and SHARPENING: off by default, the game as it looks on
-  the console.
-  SHADOWS, DEPTH OF FIELD (the blur of the stage behind the fighters), BLOOM (the glow around
-  bright light) and LIGHT SHAFTS (rays of light on the stages that have them): ON by default.
-  OFF is lighter on older graphics cards.
-  WEATHER EFFECTS (ON by default): the falling rain and other particle effects some stages have.
-  OFF saves processor time on slower PCs. It changes only the picture: online, each player can
-  choose it for themselves.
-  BRIGHTNESS (5 = as the game draws it) and FPS COUNTER (OFF by default, top left corner).
-
-Downloadable content: the bonus music packs (TEKKEN TUNES > TEKKEN MUSIC LIBRARY, switch
-libraries with LB / RB) and bonus movie packs (GALLERY > TEKKEN THEATER) work when you have the
-packages from your console. Choose their folder with the installer's ADD DLC... button. To add
-them to a game you already installed with the same installer, leave the disc image and title
-update fields empty, choose the DLC folder and the install folder, and press Install. Online, the
-other player does not need the same DLC. The ORIGINAL MUSIC LIBRARY (your own music files, see
-README) stays where it is: switch libraries with LB / RB.
+SHADOWS (ON by default) OFF: fighters and stage objects cast no shadows - lighter on older
+graphics cards. (The console's 3D MODE / 3D DEPTH rows are gone: stereoscopic 3D is not supported.)
 
 Profiles: OPTIONS > SWITCH PROFILE opens the profile list; Y renames the highlighted profile (its
 saves stay with it).
@@ -89,16 +59,6 @@ join (when you play on Steam; on a community server, ask them to join the server
 Pair play (two players on one PC, one tag team) works offline and online. Online, choose PAIR at
 character select, then press START on the second controller at "Press START button of controller
 in use." The second controller plays as a guest of the first player's profile.
-
-PAIR PLAY online (beta): 2v2 on four PCs, with the same screens as offline PAIR PLAY. Choose
-ONLINE MODE > PAIR PLAY, then create or find a session (only PAIR PLAY sessions are listed; Player
-Match stays 1v1). When everyone is in, the room host opens the room menu (Y) and picks TEAMS: on
-the PAIR PLAY screen everyone presses START, moves to a stone (LEFT / RIGHT) and confirms with A
-(each stone shows its player's name). Red and blue are the teams; the lower stone fights, the upper stone plays the second character
-and tags in (three players make a 2v1). At character select the fighter picks first, then the
-teammate picks the second character with their own controller. In the fight the teammate's
-controller plays their character, tags included, and they watch it live on their own screen.
-Both teammates play with the same input delay. Everyone in the session needs this version.
 
 
 SAVES, SETTINGS AND THE LOG
@@ -118,7 +78,7 @@ in the background by itself.
 
 ONLINE (Steam)
 --------------
-Online Player Match and Ranked Match run over Steam: no ports to open, no Xbox LIVE.
+Online Player Match runs over Steam: no ports to open, no Xbox LIVE.
 
   - The Steam client must be running and signed in on both PCs.
   - Both players need this port installed from their own copy of the game. Install from the
@@ -143,8 +103,7 @@ between input delay and rollback:
 
   - STANDARD (default): the game's own input delay for your ping (3 frames on most connections);
     rollback only covers the ups and downs of the connection
-  - PRIORITIZE RESPONSE: one frame less input delay, more rollback corrections; when the
-    other player's inputs keep arriving late, the match takes STANDARD's delay by itself
+  - PRIORITIZE RESPONSE: one frame less input delay, more rollback corrections
   - PRIORITIZE GRAPHICS: one frame more input delay, fewer corrections
   - CUSTOM: set CUSTOM INPUT DELAY and CUSTOM ROLLBACK yourself
 
@@ -155,8 +114,7 @@ guess before it waits instead.
 
 Both players always share one input delay: the host's ONLINE NETCODE decides it. CUSTOM
 ROLLBACK (how many frames your game may correct before it waits) applies to your own game.
-Rollback versions only play online with each other - not with 0.1.6 or older. 0.2.12 and newer play
-online only with each other (0.2.11 and older, and other builds of the port, are OTHER VERSION).
+Rollback versions only play online with each other - not with 0.1.6 or older.
 
 
 COMMUNITY SERVERS
@@ -170,7 +128,7 @@ and ping, and servers on your local network:
   - A: play on the server (or on STEAM). The game remembers it and connects to it the next time
     you open ONLINE MODE; if it cannot, you play on Steam and the game tells you why.
   - ADD SERVER: type its address (name or IP, :port if not 28200; CTRL+V pastes).
-  - Y: SERVER INFO - region, players, whose ranks count there, the host's message. X: REMOVE.
+  - Y: SERVER INFO - region, players, the host's message. X: REMOVE.
 
 On a server you play only that server's players: its rooms are the only ones you see, and a
 player who is not on it (on another server, or on plain Steam) cannot reach your game.
@@ -178,17 +136,11 @@ On a server, LEADERBOARDS show that server's players: Ranked results count when 
 games report the same result; Survival and the other offline records are sent when you set
 them (the game connects to your chosen server for that by itself). The server's news scroll in
 the information bar at the bottom, between the game's tips.
-Ranks: your ranks (each fighter's rank and points, Battle Points, your online record) are saved
-on your PC. Each server decides whose ranks count there (SERVER INFO shows it):
-  - kept by the server (the usual): everyone starts there as a Beginner and ranks up by playing
-    ranked matches there. What you earn there stays on that server: the ranks saved on your PC
-    do not change, and outside ONLINE MODE (PROFILE > RANK LIST) the game shows your own.
-  - your own: you play there with the ranks saved on your PC, and its ranked matches change them.
 As on Xbox LIVE, after a ranked match a dan-ranked winner's game sends the match's replay
 (TEKKEN CHANNEL: search and download other players' replays, watch them in REPLAY THEATER) or
 that player's ghosts (GHOST BATTLE then also fights other players' ghosts of your belt). TEAM
 shows your team; the server's admin makes the teams.
-On Steam, TEAM and LEADERBOARDS are grayed: they need a server. TEKKEN CHANNEL's
+On Steam, RANKED MATCH, TEAM and LEADERBOARDS are grayed: they need a server. TEKKEN CHANNEL's
 REPLAY THEATER (the replays saved on your PC) works on Steam too; its SEARCH REPLAYS needs a server.
 WORLD ARENA is always grayed (no network has its lobbies).
 How busy a server is: the list shows each server's players online and playing (in rooms and

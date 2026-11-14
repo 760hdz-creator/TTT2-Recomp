@@ -413,20 +413,7 @@ const char* GameProtocol()
     // "-9": test build 6d - the file loaders at rest across snapshots and restores; the time sync slows the
     //       leader's vblank clock instead of yielding frames.
     // "-10": test build 7 - 6d plus the community servers (servers accept it: server/internal/config).
-    // "-11": 0.1.8 (TEST 18, 2026-11-04) - 0.1.8 only meets 0.1.8, in Steam lobbies and on community servers (a server
-    //        accepts it once its accepted_protocols says so, 0.1.8's server by default; older servers show OTHER VERSION).
-    // "-12": TEST 19 (2026-11-07) - the end menu's REMATCH / STAGE SELECT / CHARACTER SELECT start the next match straight
-    //        from the end menu (online_straight.cpp; the rematch packets changed: no START / stage pick) - a "-11" PC would
-    //        wait in the room for a START that never comes.
-    // "-13": TEST 20 (2026-11-09) - the end menu's LEAVE and its decision's stage chooser (the loser chooses: the game host
-    //        moves - online_stage_mirror.cpp), the PAIR PLAY places' coin: a "-12" PC would start the engine with another
-    //        host (two hosts or none).
-    // This fork (TTT2-Recomp) was on "ttt2-port-10-rollback" up to 0.2.11; upstream's "-11".."-13" above are upstream's.
-    // "ttt2-fork-12-rollback": the fork's 0.2.12 (upstream 0.2.0 merged: the rematch menu, PAIR PLAY, the end menu's
-    //        straight paths, the stage mirror, the sync pace) - its own string, so it never meets upstream's builds ("-12",
-    //        "-13") nor the fork's 0.2.11 ("-10"), whose room and rematch packets differ. Community servers accept it once
-    //        their accepted_protocols says so (this fork's server by default).
-    return ::SessionEnabled() ? "ttt2-fork-12-rollback" : "ttt2-port-1";
+    return ::SessionEnabled() ? "ttt2-port-10-rollback" : "ttt2-port-1";
 }
 
 std::shared_ptr<community::Client> Community() { return std::atomic_load(&g_server); }

@@ -30,8 +30,6 @@ const (
 	FileGet       = 18
 	RankedLeft    = 19 // RankedLeft, ConductGet: only to a server whose WELCOME has flag bit 5 (ranked conduct is kept)
 	ConductGet    = 20
-	OwnRanks      = 21 // OwnRanks, FileDel: only to a server whose WELCOME has flag bit 6 (the ranks are its own)
-	FileDel       = 22
 	Welcome       = 101
 	Error         = 102
 	Pong          = 103
