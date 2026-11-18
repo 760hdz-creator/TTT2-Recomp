@@ -13,6 +13,7 @@
 #define IDR_INSTALLER_BG       108
 #define IDR_SDL3               109
 #define IDR_DISCORD            110
+#define IDR_PAYLOAD_SHA256     111   // "<id> <sha256>" per line for every file installed (tools/hash_payload.cmake)
 
 #define IDD_MAIN               200
 #define IDC_ISO_PATH           201
@@ -31,6 +32,9 @@
 #define IDC_TU_PATH            214
 #define IDC_TU_BROWSE          215
 #define IDC_CREDIT             216
+#define IDC_DLC_PATH           217   // hidden: the DLC folder IDC_DLC_BROWSE picked (setup_main.cpp)
+#define IDC_DLC_BROWSE         218
+#define IDC_DLC_LABEL          219
 
 #define IDD_UNINSTALL          220
 #define IDC_UN_TEXT            221

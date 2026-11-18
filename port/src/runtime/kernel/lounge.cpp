@@ -165,6 +165,7 @@ struct State
 } g;
 std::mutex g_m;
 std::atomic<bool> g_searchRunning{ false };
+std::atomic<bool> g_walkActive{ false };                     // CabinetWalkActive (set by Frame, cleared by LeaveLounge)
 
 uint64_t Self() { return xlive::LocalPeerId(); }
 
@@ -582,6 +583,7 @@ void LeaveLounge()
         g.members.clear();
         g.startPending = g.overPending = false;
     }
+    g_walkActive.store(false);
     std::fprintf(stderr, "[lounge] left\n");
     ranked::EndLoungePlan("left the lounge");
     SendAll(out);
@@ -1165,6 +1167,50 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
         break;
     case Walk::InMatch:
     {
+        {
+            bool started;
+            {
+                std::lock_guard l(g_m);
+                started = g.matchCab >= 0 && g.matchStarted;
+            }
+            // a started match whose end never came (no MatchOver: its session ended unseen): back on the ONLINE MODE menu
+            // for 3 s, or on the main menu, the walk ends there - into the lounge, or (main menu) out of it
+            if (started && !menu_host::WindowShowing(ctx, base) &&
+                ((frame == kOnlineMenu && t - ui.frameSinceMs >= 3000) || frame == "FrameMainMenu"))
+            {
+                std::fprintf(stderr, "[lounge] the cabinet match's end was not seen (now on %s): the walk ends\n", frame.c_str());
+                // the host still has the cabinet PLAYING: report the end as the normal path does (Frame's `over`), with
+                // no winner known (0) - two reports, or one and 30 s, free it; kept for a new host as well
+                int cab = -1;
+                uint32_t match = 0;
+                {
+                    std::lock_guard l(g_m);
+                    cab = g.matchCab;
+                    match = g.match;
+                    g.matchCab = -1;
+                    g.matchStarted = false;
+                    g.resultCab = cab;
+                    g.resultMatch = match;
+                    g.resultWinner = 0;
+                }
+                if (cab >= 0)
+                {
+                    Writer w(Result);
+                    w.U8(uint8_t(cab));
+                    w.U32(match);
+                    w.U64(0);
+                    Request(w);
+                }
+                if (frame == kOnlineMenu)
+                {
+                    ui.walk = Walk::ToLounge;
+                    ui.walkUntilMs = t + 30000;
+                    ui.nextPulseMs = t + 400;
+                }
+                else ui.walk = Walk::None;
+                break;
+            }
+        }
         // back on QUICK MATCH's pages before the match started (the RAW report: ui.frame still names BEGIN SEARCH's
         // page): the player cancelled the search by hand, or left character select - the pin ends, the cabinet reopens.
         // MEASURED 2026-11-07: while a pinned join search is out the game shows BEGIN SEARCH's page - not a cancel; so
@@ -1786,6 +1832,16 @@ void Frame(PPCContext& ctx, uint8_t* base)
         ranked::EndLoungePlan("the walk ended");
     }
     ui.lastWalk = ui.walk;
+    {
+        bool cabinet, in;
+        {
+            std::lock_guard l(g_m);
+            cabinet = g.matchCab >= 0;
+            in = g.phase != Phase::Off;
+        }
+        const bool back = ui.walk == Walk::Back || ui.walk == Walk::ToLounge;   // both give up in time (walkUntilMs)
+        g_walkActive.store(in && ui.walk != Walk::None && (cabinet || back));
+    }
 
     // the page
     if (frame == kFrame)
@@ -1835,5 +1891,7 @@ void KeyHints(PPCContext& ctx, uint8_t* base)
     const int c = menu_host::Cursor(ctx, base, kMenu);
     if (c >= 0 && ui.top + c >= 1) menu_host::KeyHint(ctx, base, kHintX, "LEAVE CABINET");
 }
+
+bool CabinetWalkActive() { return g_walkActive.load(); }
 
 } // namespace lounge

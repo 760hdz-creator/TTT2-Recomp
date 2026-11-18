@@ -10,10 +10,13 @@
 // 0x07 int) that the bytecode indexes - renaming an entry retargets the script.
 #include "menu_doc.h"
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <initializer_list>
+#include <functional>
 #include <map>
 #include <stdexcept>
+#include <utility>
 
 namespace menu_doc {
 namespace {
@@ -243,6 +246,74 @@ void XtalExtendArrays(std::string& blob, std::initializer_list<uint8_t> consts, 
     blob = head + code + tail;
 }
 
+// One more element at `index` (>= 1) in every array literal of a script - a copy of the element before it - with the
+// script's jumps moved past the insertions: 1b = jump (+2-byte offset), 1d = conditional jump (+3 operand bytes, 2-byte
+// offset), both relative to the opcode (MEASURED 2026-10-25 on the ONLINE MODE menu's OnLoad: its three build variants
+// each make the two icon arrays, the jumps land on the next variant / the end). Throws when a jump does not land inside
+// the code; the debug tail's last pc follows the new code size.
+void XtalInsertArrayElements(std::string& blob, size_t index)
+{
+    const auto* b = reinterpret_cast<const uint8_t*>(blob.data());
+    const uint32_t codeSize = Be32(b, blob.size(), 8);
+    if (12 + size_t(codeSize) > blob.size() || index < 1) throw Fail("bad script");
+    const std::string code = blob.substr(12, codeSize), tail = blob.substr(12 + codeSize);
+    const std::string make{ '\x42', '\x01', '\x02' };
+    std::vector<std::pair<size_t, std::string>> inserts;           // (offset in the old code, bytes)
+    for (size_t at = code.find(make); at != std::string::npos; at = code.find(make, at + 1))
+    {
+        size_t p = at + make.size();
+        // the first element: 02 00 k 43 01 02; each later one: 02 02 00 k 43 01 02
+        if (p + 6 > code.size() || code[p] != '\x02' || code[p + 1] != '\x00' || code.compare(p + 3, 3, "\x43\x01\x02", 3) != 0)
+            continue;
+        uint8_t k = uint8_t(code[p + 2]);
+        p += 6;
+        size_t n = 1;
+        while (n < index && p + 7 <= code.size() && code.compare(p, 3, "\x02\x02\x00", 3) == 0 && code.compare(p + 4, 3, "\x43\x01\x02", 3) == 0)
+        {
+            k = uint8_t(code[p + 3]);
+            p += 7;
+            ++n;
+        }
+        if (n < index) throw Fail("an array shorter than the new element's place");
+        inserts.push_back({ p, std::string{ '\x02', '\x02', '\x00', char(k), '\x43', '\x01', '\x02' } });
+    }
+    if (inserts.empty()) throw Fail("no array");
+    auto moved = [&](size_t from, size_t to) {                     // bytes inserted in (from, to]
+        size_t add = 0;
+        for (const auto& [at, bytes] : inserts)
+            if (at > from && at <= to) add += bytes.size();
+        return add;
+    };
+    std::string out = code;
+    // jumps first (old offsets), then the insertions from the end
+    for (size_t i = 0; i < code.size(); ++i)
+    {
+        const uint8_t op = uint8_t(code[i]);
+        size_t field = 0;
+        if (op == 0x1b && i + 3 <= code.size()) field = i + 1;
+        else if (op == 0x1d && i + 6 <= code.size()) field = i + 4;
+        else continue;
+        const size_t off = (uint8_t(code[field]) << 8) | uint8_t(code[field + 1]);
+        const size_t target = i + off;
+        if (target >= code.size()) throw Fail("a jump outside the script");
+        const size_t add = moved(i, target);
+        if (!add) continue;
+        const size_t now = off + add;
+        out[field] = char(now >> 8);
+        out[field + 1] = char(now & 0xFF);
+    }
+    for (auto it = inserts.rbegin(); it != inserts.rend(); ++it) out.insert(it->first, it->second);
+    std::string oldLast, newLast, t = tail;
+    PutBe32(oldLast, codeSize - 1);
+    PutBe32(newLast, uint32_t(out.size()) - 1);
+    const size_t at = t.find(oldLast);
+    if (at == std::string::npos || t.find(oldLast, at + 1) != std::string::npos) throw Fail("script tail pc not unique");
+    t.replace(at, 4, newLast);
+    std::string head = blob.substr(0, 8);
+    PutBe32(head, uint32_t(out.size()));
+    blob = head + out + t;
+}
+
 // The same, to any size >= 1: elements beyond `size` are removed from the end (each later element
 // is one 7-byte unit 02 02 00 k 43 01 02).
 void XtalResizeArrays(std::string& blob, std::initializer_list<uint8_t> consts, size_t size)
@@ -326,7 +397,6 @@ void AddKeyboardMode(Doc& d);
 void AddInputDelay(Doc& d);
 void AddOnlineNetcode(Doc& d);
 void AddKeyboardPlayer(Doc& d);
-void AddDisplayImage(Doc& d);
 void HideDisplay3D(Doc& d);
 
 void Edit(Doc& d, const PcLists& lists, std::string* note)
@@ -382,7 +452,9 @@ void Edit(Doc& d, const PcLists& lists, std::string* note)
             Node item;
             item.index = itemIndex;
             item.text = (*values[i])[k] + '\0';
-            if (k == 0) d.Set(item, "default", "true");
+            // the list's default (the game draws it green, any other value yellow): WINDOWED; 1280x720, display_settings.cpp's
+            // default (third since 640x360 and 960x540 came first)
+            if (i == 0 ? k == 0 : (*values[i])[k] == "1280x720") d.Set(item, "default", "true");
             sv.children.push_back(std::move(item));
         }
         size_t at = 0;
@@ -673,89 +745,8 @@ void HideDisplay3D(Doc& d)
     }
 }
 
-// ---- Options -> Display Settings: VSYNC, SHARPNESS, ANTI-ALIASING, TEXTURE FILTERING, SHADOWS after RESOLUTION
-// (display_settings.h; the presenter, the texture samplers and the renderer apply them as the cursor moves).
-// Clones of 3D DEPTH like DISPLAY MODE / RESOLUTION, natives renamed to PC ones of the same lengths
-// (menu_ext.cpp registers them); the page's icon arrays grow to 12 rows; help texts go by position
-// (rows 7..11, DEFAULT's becomes "StaticMode007-04-012").
-void AddDisplayImage(Doc& d)
-{
-    const struct { const char* n; const char* label; const char* preview; const char* store; const char* help;
-                   std::vector<std::string> values; } rows[] = {
-        { "11", "VSYNC", "MenuOptionDisplayVSyncOnOff", "DisplaySettingSetVSyncOn",
-          "OFF: less input lag, the picture may tear. Still 60 fps.",
-          { "ON", "OFF" } },
-        { "08", "SHARPNESS", "MenuOptionDisplaySharpening", "DisplaySettingSetSharpen",
-          "Sharpen the picture (contrast adaptive sharpening).",
-          { "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" } },
-        { "09", "ANTI-ALIASING", "MenuOptionDisplayEdgeSmooth", "DisplaySettingSetEdgesAA",
-          "Smooth jagged edges (FXAA).",
-          { "OFF", "FXAA" } },
-        { "10", "TEXTURE FILTERING", "MenuOptionDisplayTexFilters", "DisplaySettingSetTexFilt",
-          "Anisotropic filtering keeps textures sharp at an angle.",
-          { "STANDARD", "ANISOTROPIC 2X", "ANISOTROPIC 4X", "ANISOTROPIC 8X", "ANISOTROPIC 16X" } },
-        { "12", "SHADOWS", "MenuOptionDisplayShadowsOff", "DisplaySettingSetShadows",
-          "OFF: fighters and stage objects cast no shadows. Lighter on the GPU.",
-          { "ON", "OFF" } },
-    };
-    const Node depth = d.Find("MenuItemMode007-04-04");
-    const Node svTemplate = d.Find("SelectValueMenuItemMode007-04-02");
-    const uint32_t itemIndex = d.E("selectvalueitem");
-    std::vector<Node> items, lists;
-    for (const auto& r : rows)
-    {
-        const std::string sv = std::string("SelectValueMenuItemMode007-04-") + r.n;
-        Node row = depth;
-        d.Set(row, "name", (std::string("MenuItemMode007-04-") + r.n).c_str());
-        d.Set(row, "text", r.label);
-        d.Set(row, "textid", nullptr);
-        d.Set(row, "value", sv.c_str());
-        std::string& trig = d.Event(row, "OnTrigger").text;
-        XtalRename(trig, "DisplaySettingIsMonitor3DCapable", "DisplaySettingIsPCDisplayCapable");
-        XtalRename(trig, "MenuOptionDisplay3DPallarax", r.preview);
-        XtalRename(trig, "DisplaySettingSet3DDepth", r.store);
-        XtalRename(trig, "SelectValueMenuItemMode007-04-04", sv);
-        items.push_back(std::move(row));
-        Node list = svTemplate;
-        d.Set(list, "name", sv.c_str());
-        list.children.clear();
-        for (size_t k = 0; k < r.values.size(); ++k)
-        {
-            Node item;
-            item.index = itemIndex;
-            item.text = r.values[k] + '\0';
-            if (k == 0) d.Set(item, "default", "true");
-            list.children.push_back(std::move(item));
-        }
-        lists.push_back(std::move(list));
-    }
-    // Rows before DEFAULT (after RESOLUTION), value lists after RESOLUTION's (document order).
-    {
-        size_t at = 0;
-        std::vector<Node>& list = d.ListOf("MenuItemMode007-04-05", at);
-        list.insert(list.begin() + std::ptrdiff_t(at), items.begin(), items.end());
-    }
-    {
-        size_t at = 0;
-        std::vector<Node>& list = d.ListOf("SelectValueMenuItemMode007-04-07", at);
-        list.insert(list.begin() + std::ptrdiff_t(at) + 1, lists.begin(), lists.end());
-    }
-    XtalExtendArrays(d.Event(d.Find("MenuMode007-04-01"), "OnLoad").text, { 1, 2 }, 12);
-    HideDisplay3D(d);
-    size_t at = 0;
-    std::vector<Node>& list = d.ListOf("StaticMode007-04-07", at);
-    std::vector<Node> helps;
-    for (size_t i = 0; i < std::size(rows); ++i)
-    {
-        Node help = list[at];
-        d.Set(help, "name", ("StaticMode007-04-0" + std::to_string(7 + i)).c_str());
-        d.Set(help, "text", rows[i].help);
-        d.Set(help, "textid", nullptr);
-        helps.push_back(std::move(help));
-    }
-    d.Set(list[at], "name", "StaticMode007-04-012");
-    list.insert(list.begin() + std::ptrdiff_t(at), helps.begin(), helps.end());
-}
+// (Upstream's AddDisplayImage - VSYNC / BRIGHTNESS / LOW LATENCY / QUICK START rows in Display Settings - is not part of
+// this fork: GRAPHICS SETTINGS and EXTRA SETTINGS, menu_ext.cpp, hold those options.)
 
 // ---- Options -> Controller Setup: KEYBOARD mode (KEYBOARD_PLAN.md). The screen's artwork has room
 // for three rows only (a fourth has no bar and hides EXIT), so player 1's BUTTON SETTINGS row shows
@@ -852,6 +843,20 @@ uint8_t AddHostPage(Doc& d, uint8_t lastSmall, int row, const char* label, const
     top.insert(top.begin() + std::ptrdiff_t(at) + 1, std::move(frame));
     return k;
 }
+
+bool XtalHas(const std::string& blob, const std::string& name)
+{
+    for (const char tag : { '\x0e', '\x0b' })
+    {
+        std::string pat(1, tag);
+        PutBe32(pat, uint32_t(name.size()));
+        if (blob.find(pat + name) != std::string::npos) return true;
+    }
+    return false;
+}
+
+// (Upstream's AddGraphicsPage, a GRAPHICS SETTINGS page built from Display Settings' parts, is not part of this fork:
+// its GRAPHICS SETTINGS page is drawn by the port, AddHostPage / menu_ext.cpp.)
 
 // ---- System UI frames (menu_ext.cpp, PROFILE_PLAN.md): the console-side screens - Select Profile
 // and profile name entry - drawn in Display Settings' style (IFMainMenuL: long bars, a value
@@ -985,6 +990,267 @@ void AddFriendInvite(Doc& d)
 {
     XtalRename(d.Event(d.Find("MenuItemPlayerMatch04-Friend"), "OnEnter").text, "OnlinePlayerMatchOperationMenuSetValue",
                "OnlinePlayerMatchSteamFriendInviteOpen");
+}
+
+// ---- the room's REMATCH MENU row (port/ONLINE_2V2_PLAN.md "Start and rematch"): after KICK, a copy of LICENSE (a row
+// whose OnEnter calls one native) with a native of its own that turns the rematch menu on or off (online_rematch.cpp; the
+// value column says ON / OFF). The room host's alone, as KICK - online_2v2_team.cpp shows it only there - so for everyone
+// else both are hidden at the end of the list and no help line moves (help texts go by place: "StaticPlayerMatchRoom0" +
+// row, value texts by document order). The page's icon array grows to the 6 rows.
+void AddRematchRow(Doc& d)
+{
+    // copies, not references: the inserts below move the document's nodes
+    Node row = d.Find("MenuItemPlayerMatch03-License");
+    Node value = d.Find("StaticPlayerMatchRoomValue05");
+    Node help = d.Find("StaticPlayerMatchRoom05");
+    d.Set(row, "name", "MenuItemPlayerMatch06-Rematch");
+    d.Set(row, "text", "REMATCH MENU");
+    d.Set(row, "textid", nullptr);
+    d.Set(row, "textid360", nullptr);
+    XtalRename(d.Event(row, "OnEnter").text, "OnlinePlayerMatchOperationMenuSetValue", "OnlineRoomRematchToggle");
+    {
+        size_t at = 0;
+        std::vector<Node>& items = d.ListOf("MenuItemPlayerMatch05-KickOut", at);
+        items.insert(items.begin() + std::ptrdiff_t(at) + 1, std::move(row));
+    }
+    d.Set(value, "name", "StaticPlayerMatchRoomValue06");
+    d.Set(value, "fontalign", "right");                 // in the value column, as the rows' value lists
+    {
+        size_t at = 0;
+        std::vector<Node>& list = d.ListOf("StaticPlayerMatchRoomValue05", at);
+        list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(value));
+    }
+    d.Set(help, "name", "StaticPlayerMatchRoom06");
+    d.Set(help, "text", "After each match the players choose: rematch, stage select, character select or the room.");
+    d.Set(help, "textid", nullptr);
+    d.Set(help, "textid360", nullptr);
+    {
+        size_t at = 0;
+        std::vector<Node>& list = d.ListOf("StaticPlayerMatchRoom05", at);
+        list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(help));
+    }
+    Node& frame = d.Find("FrameOnlinePlayerMatchRoom");
+    XtalResizeArrays(d.Event(frame, "OnLoad").text, { 1 }, 6);
+}
+
+// ---- the rematch menu (online_rematch.cpp, port/ONLINE_2V2_PLAN.md "Start and rematch"): after a Player Match or PAIR
+// PLAY match, the ranked match's end menu (FrameRankMatchResult, IFPauseMenuS) with the room's choices - one frame per row
+// count, as the interface draws a bar per icon-array entry: FrameRematch5 (REMATCH, STAGE SELECT, CHARACTER SELECT,
+// RETURN TO ROOM, LEAVE) and FrameRematch6 (PAIR PLAY: CHANGE TEAMS before RETURN TO ROOM). The menu's scripts are the ranked
+// menu's with names of their own (the icon arrays are globals: the ranked menu's would be overwritten), the arrays sized
+// to the rows; help texts go by place ("StaticRematch<N>_0" + row), the value texts StaticRematch<N>Value<row> show who
+// chose what. Its OnEnter (a decide sound and a delayed frame switch) is the room's LICENSE row's, the native renamed:
+// lib::OnlineRematchChoose (menu_ext.cpp) takes the focused row and the menu stays up.
+struct RematchRow { const char* text; const char* help; };
+const RematchRow kRematchRows[6] = {                   // by choice (online_rematch.cpp's order)
+    { "REMATCH", "Same characters, same stage." },
+    { "STAGE SELECT", "Same characters, a new stage." },
+    { "CHARACTER SELECT", "New characters and stage." },
+    { "CHANGE TEAMS", "New teams, then characters." },
+    { "RETURN TO ROOM", "Back to the room." },
+    { "LEAVE", "Return to Online Mode menu." } };     // the game's own words (online texts 347 / 315)
+// LEAVE's help for the room host: its leave closes the session (the game has no host migration - texts 348 / 350)
+const char* const kRematchHostLeaveHelp = "Close the session. Everyone returns to the Online Mode menu.";
+void AddRematchFrames(Doc& d)
+{
+    size_t at = 0;
+    std::vector<Node>& top = d.ListOf("FrameRankMatchResult", at);
+    const Node source = top[at];
+    Node enter = d.Event(d.Find("MenuItemPlayerMatch03-License"), "OnEnter");
+    XtalRename(enter.text, "OnlinePlayerMatchOperationMenuSetValue", "OnlineRematchChoose");
+    const RematchRow* const kRows = kRematchRows;
+    std::vector<Node> frames;
+    for (const int rows : { 5, 6 })
+    {
+        const std::string n = std::to_string(rows), menuName = "MenuRematch" + n;
+        std::vector<int> shown = { 0, 1, 2, 4, 5 };
+        if (rows == 6) shown.insert(shown.begin() + 3, 3);
+        auto rename = [&](std::string& blob) {
+            const std::pair<std::string, std::string> names[] = {
+                { "MenuRankMatchResult", menuName },
+                { "MenuRankMatchResult-03", menuName + "-03" },
+                { "StaticIconRankMatchResult", "StaticIconRematch" + n },
+                { "StaticRankMatchResult00", "StaticRematch" + n + "_0" },
+                { " ResultMenuRankMatch_icon_S_array", " Rematch" + n + "_icon_S_array" },
+                { " ResultMenuRankMatch_icon_L_array", " Rematch" + n + "_icon_L_array" } };
+            for (const auto& [from, to] : names)
+                if (XtalHas(blob, from)) XtalRename(blob, from, to);
+        };
+        Node frame;
+        frame.index = source.index;
+        frame.text = source.text;
+        frame.attrs = source.attrs;
+        d.Set(frame, "name", ("FrameRematch" + n).c_str());
+        bool helps = false, values = false;
+        for (const Node& c : source.children)
+        {
+            const std::string name = d.Get(c, "name");
+            if (name == "MenuRankMatchResult")
+            {
+                Node menu;
+                menu.index = c.index;
+                menu.text = c.text;
+                menu.attrs = c.attrs;
+                d.Set(menu, "name", menuName.c_str());
+                bool items = false;
+                for (const Node& e : c.children)
+                {
+                    const std::string item = d.Get(e, "name");
+                    if (item.rfind("MenuRankMatchResult-", 0) == 0)
+                    {
+                        if (std::exchange(items, true)) continue;
+                        for (int i = 1; i <= rows; ++i)
+                        {
+                            Node it = e;
+                            const RematchRow& r = kRows[shown[size_t(i - 1)]];
+                            d.Set(it, "name", (menuName + "-0" + std::to_string(i)).c_str());
+                            d.Set(it, "text", r.text);
+                            d.Set(it, "textid", nullptr);
+                            d.Set(it, "textid360", nullptr);
+                            menu.children.push_back(std::move(it));
+                        }
+                        continue;
+                    }
+                    Node ev = e.index == d.E("OnEnter") ? enter : e;
+                    rename(ev.text);
+                    if (e.index == d.E("OnLoad")) XtalResizeArrays(ev.text, { 1, 2 }, size_t(rows));
+                    menu.children.push_back(std::move(ev));
+                }
+                if (!items) throw Fail("no rows in the ranked end menu");
+                frame.children.push_back(std::move(menu));
+            }
+            else if (name.rfind("StaticRankMatchResult00", 0) == 0)
+            {
+                if (std::exchange(helps, true)) continue;
+                for (int i = 1; i <= rows; ++i)
+                {
+                    Node h = c;
+                    d.Set(h, "name", ("StaticRematch" + n + "_0" + std::to_string(i)).c_str());
+                    d.Set(h, "text", kRows[shown[size_t(i - 1)]].help);
+                    d.Set(h, "textid", nullptr);
+                    d.Set(h, "textid360", nullptr);
+                    frame.children.push_back(std::move(h));
+                }
+            }
+            else if (name.rfind("StaticRankMatchValue", 0) == 0)
+            {
+                if (std::exchange(values, true)) continue;
+                for (int i = 1; i <= rows; ++i)
+                {
+                    Node v = c;
+                    d.Set(v, "name", ("StaticRematch" + n + "Value" + std::to_string(i)).c_str());
+                    d.Set(v, "text", "");
+                    d.Set(v, "font", "1");
+                    d.Set(v, "fontalign", "right");
+                    frame.children.push_back(std::move(v));
+                }
+            }
+            else
+            {
+                Node other = c;
+                if (name == "StaticIconRankMatchResult") d.Set(other, "name", ("StaticIconRematch" + n).c_str());
+                else if (!name.empty()) throw Fail("unexpected " + name + " in the ranked end menu");
+                rename(other.text);
+                frame.children.push_back(std::move(other));
+            }
+        }
+        if (!helps || !values) throw Fail("no help or value texts in the ranked end menu");
+        frames.push_back(std::move(frame));
+    }
+    top.insert(top.begin() + std::ptrdiff_t(at) + 1, frames.begin(), frames.end());
+}
+
+// ---- PAIR PLAY's place screen: the players' names on its stones (the user, 2026-10-25: "instead of showing the controller
+// you can show the player name"; 2026-11-09: "we didn't know who's player 1 or 2 or 3 or 4"). The screen is a Lumen movie
+// with no texts of its own (online_2v2_places.cpp) and the room's frame is closed by then (the room's battle start puts it
+// away; CHANGE TEAMS closes the end menu's) - so a frame of their own, FrameOnlinePairNames (no interface, no scripts or
+// menu: as FrameSysEmpty), with four texts at the stones' faces (absolute places on the 1280x720 screen, the game's font),
+// empty until online_2v2_places.cpp writes a name; it is shown only while the screen takes presses. Place 1 / 2 = the red
+// side's lower / upper stone, 3 / 4 the blue side's.
+void AddPairNames(Doc& d)
+{
+    const Node model = d.Find("StaticIconPlayerMatchRoom");      // a statictext of the room's frame
+    static const struct { int x, y; } kAt[4] = { { 422, 440 }, { 225, 275 }, { 852, 440 }, { 1057, 275 } };
+    size_t at = 0;
+    std::vector<Node>& top = d.ListOf("FrameOnlinePlayerMatchRoom", at);
+    Node frame;
+    frame.index = top[at].index;
+    frame.text = top[at].text;
+    d.Set(frame, "name", "FrameOnlinePairNames");
+    for (int i = 0; i < 4; ++i)
+    {
+        Node n = model;
+        n.children.clear();
+        const std::string name = "TextPairPlace" + std::to_string(i + 1), x = std::to_string(kAt[i].x), y = std::to_string(kAt[i].y);
+        d.Set(n, "name", name.c_str());
+        d.Set(n, "text", "");
+        d.Set(n, "font", "1");
+        d.Set(n, "fontalign", "center");
+        d.Set(n, "postype", "abs");
+        d.Set(n, "posx", x.c_str());
+        d.Set(n, "posy", y.c_str());
+        d.Set(n, "poslabel", nullptr);
+        d.Set(n, "visible", nullptr);
+        frame.children.push_back(std::move(n));
+    }
+    top.insert(top.begin() + std::ptrdiff_t(at) + 1, std::move(frame));
+}
+
+// Every script of the document that names `from` names `to` instead.
+void RenameInScripts(Doc& d, const std::string& from, const std::string& to)
+{
+    std::function<void(std::vector<Node>&)> walk = [&](std::vector<Node>& list) {
+        for (Node& n : list)
+        {
+            if (n.text.size() > 12 && n.text.compare(0, 4, "xtal") == 0)
+                try { XtalRename(n.text, from, to); } catch (const Fail&) {}
+            walk(n.children);
+        }
+    };
+    walk(d.roots);
+}
+
+// ---- PAIR PLAY in the ONLINE MODE menu (the user, 2026-10-25: "Pair play should be a separate option and not part of
+// player match"): a copy of PLAYER MATCH right after it, opening the same pages - online_2v2.cpp tells which row opened them
+// (pair mode: PAIR PLAY rooms, apart from Player Match's). Help and value texts go by place ("StaticOnlineMode00" + place
+// + 1): those after it move down one (in the scripts that name them too), as do the menu's icon arrays (its OnLoad).
+// After AddServerRow (SERVER's texts are 007).
+void AddPairPlayRow(Doc& d)
+{
+    Node row = d.Find("MenuItemOnline02-player-match");
+    d.Set(row, "name", "MenuItemOnline02b-pair-play");
+    d.Set(row, "text", "PAIR PLAY");
+    d.Set(row, "textid", nullptr);
+    d.Set(row, "textid360", nullptr);
+    // the texts after PLAYER MATCH's move down one: SERVER's 007 and, with this fork's FIGHTING LOUNGE row, its 008 too
+    int last = 7;
+    try { d.Find("StaticOnlineMode008"); last = 8; } catch (const Fail&) {}
+    for (int k = last; k >= 3; --k)
+        for (const char* stem : { "StaticOnlineMode00", "StaticOnlineModeValue00" })
+        {
+            const std::string from = stem + std::to_string(k), to = stem + std::to_string(k + 1);
+            d.Set(d.Find(from.c_str()), "name", to.c_str());
+            RenameInScripts(d, from, to);
+        }
+    const struct { const char* after; const char* name; const char* text; } statics[] = {
+        { "StaticOnlineMode002", "StaticOnlineMode003", "2v2 tag battles: team up with friends, each on their own PC." },
+        { "StaticOnlineModeValue002", "StaticOnlineModeValue003", "" },
+    };
+    for (const auto& st : statics)
+    {
+        size_t at = 0;
+        std::vector<Node>& list = d.ListOf(st.after, at);
+        Node copy = list[at];
+        d.Set(copy, "name", st.name);
+        d.Set(copy, "text", st.text);
+        d.Set(copy, "textid", nullptr);
+        d.Set(copy, "textid360", nullptr);
+        list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(copy));
+    }
+    XtalInsertArrayElements(d.Event(d.Find("MenuOnlineMenu"), "OnLoad").text, 2);
+    size_t at = 0;
+    std::vector<Node>& items = d.ListOf("MenuItemOnline02-player-match", at);
+    items.insert(items.begin() + std::ptrdiff_t(at) + 1, std::move(row));
 }
 
 void AddServerRow(Doc& d)
@@ -1241,6 +1507,16 @@ void AddListFrame(Doc& d, const ListPage& page)
 
 } // namespace
 
+namespace { std::atomic<bool> g_pairPlayRow{ false }, g_rematchFrames{ false }, g_pairNamesFrame{ false }; }
+bool MenuPairNamesFrame() { return g_pairNamesFrame.load(); }
+bool MenuPairPlayRow() { return g_pairPlayRow.load(); }
+bool MenuRematchFrames() { return g_rematchFrames.load(); }
+const char* RematchHelp(int choice, bool host)
+{
+    if (choice == 5 && host) return kRematchHostLeaveHelp;
+    return choice >= 0 && choice < 6 ? kRematchRows[choice].help : "";
+}
+
 std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, std::string* why, std::string* note)
 {
     try
@@ -1268,6 +1544,18 @@ std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, st
             Doc withLounge = d;
             try { AddLoungeRow(withLounge); AddListFrame(withLounge, kLoungePage); d = std::move(withLounge); }
             catch (const Fail& e) { if (note) *note = std::string("ONLINE MODE FIGHTING LOUNGE left out: ") + e.what(); }
+            // Upstream 0.2.0's room REMATCH MENU row, the rematch menu, PAIR PLAY's names and its ONLINE MODE row: each
+            // an edit of a copy, so a part that does not fit leaves only itself out (the lounge's row stays as it is).
+            auto attempt = [&](const char* what, auto edit) {
+                Doc copy = d;
+                try { edit(copy); d = std::move(copy); return true; }
+                catch (const Fail& e) { if (note) *note += std::string(note->empty() ? "" : "; ") + what + " left out: " + e.what(); }
+                return false;
+            };
+            attempt("the room's REMATCH MENU row", [](Doc& c) { AddRematchRow(c); });
+            if (attempt("the rematch menu", [](Doc& c) { AddRematchFrames(c); })) g_rematchFrames = true;
+            if (attempt("PAIR PLAY names", [](Doc& c) { AddPairNames(c); })) g_pairNamesFrame = true;
+            if (attempt("PAIR PLAY row", [](Doc& c) { AddPairPlayRow(c); })) g_pairPlayRow = true;
         }
         else Edit(d, lists, note);
         std::string body;

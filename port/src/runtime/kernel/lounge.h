@@ -41,5 +41,10 @@ void MatchWinner(int side);
 // the host reopens the cabinet with both players still seated.
 void MatchStarted();
 void PinFailed();
+// The lounge is walking to, playing or walking back from a cabinet's match (any thread). That match is an unranked
+// PLAYER MATCH whose end menu the lounge walks itself: upstream's rematch menu (online_rematch.cpp) stays out of it.
+// Only while a cabinet match is pending or started (or the walk back from one, which gives up in time) and the player
+// is in the lounge: a walk left behind never keeps a later Player Match from its REMATCH MENU.
+bool CabinetWalkActive();
 
 } // namespace lounge
