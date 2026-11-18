@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="#install"><b>Install</b></a> &nbsp;•&nbsp;
-  <a href="#whats-new-in-0212"><b>What's new</b></a> &nbsp;•&nbsp;
+  <a href="#whats-new-in-0215"><b>What's new</b></a> &nbsp;•&nbsp;
   <a href="#all-patch-notes"><b>Patch notes</b></a> &nbsp;•&nbsp;
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Bug:%20"><b>Report a bug</b></a> &nbsp;•&nbsp;
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Idea:%20"><b>Suggest an idea</b></a> &nbsp;•&nbsp;
@@ -89,7 +89,16 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
 
-## What's new in 0.2.12
+## What's new in 0.2.15
+
+- **Online is back on the 0.2.12 code, with PAIR PLAY, the rematch menu and the new graphics options.** 0.2.14 had gone back to 0.2.11's online code; 0.2.15 returns to the newer one for good.
+- **Everyone needs 0.2.15 (or 0.2.12/0.2.13) to meet online.** 0.2.11 and 0.2.14 show OTHER VERSION and find nobody. Update with the in-game updater, or download 0.2.15 below.
+- Community server hosts: keep `ttt2-fork-12-rollback` in `accepted_protocols`.
+
+## All patch notes
+
+<details>
+<summary><b>0.2.12</b></summary>
 
 - **Online PAIR PLAY (2v2, beta).** A new ONLINE MODE row for four players on four PCs, using the game's own PAIR PLAY screens. From the original port's 0.2.0.
 - **Rematch menu after Player Match.** In a room you create, the end of a match offers REMATCH, STAGE SELECT, CHARACTER SELECT or RETURN TO ROOM. Turn it off with REMATCH MENU in the room. Fighting Lounge cabinet matches keep their own end menu.
@@ -98,7 +107,7 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 - **Steadier rollback, fewer sound dropouts, faster on low-end PCs,** and logs that handle non-English folder names.
 - **0.2.12 only plays online with 0.2.12.** Older versions show OTHER VERSION; update with the in-game updater. Community server hosts: add `ttt2-fork-12-rollback` to `accepted_protocols`.
 
-## All patch notes
+</details>
 
 <details>
 <summary><b>0.2.11</b></summary>
