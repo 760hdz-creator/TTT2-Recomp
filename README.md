@@ -73,9 +73,11 @@
 
 A native Linux build (x86_64) is on each release since 0.2.15: `ttt2-<version>-linux-x86_64.tar.gz`. It's the same game and the same online code as the Windows version, so Linux and Windows players should be able to meet online.
 
-1. Run the Windows installer once (on a Windows PC) and copy its `game` folder (by default `C:\Program Files\Tekken Tag Tournament 2\game`). There's no Linux installer yet; running `ttt2_setup.exe` under Wine or Proton hasn't been tested.
-2. Download **ttt2-<version>-linux-x86_64.tar.gz** from the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page and unpack it.
-3. Start it with `./ttt2.sh /path/to/game` the first time (it links that folder as `./game`), then just `./ttt2.sh`.
+1. Download **ttt2-<version>-linux-x86_64.tar.gz** from the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page and unpack it.
+2. Start `./ttt2.sh`. The first time it builds the game files from **your own** copy of the game, like the Windows installer: pick your disc image (`.iso`) and Title Update 3 (`TU_174Q22P_0000008000000.00000000000O2`), about 13 GB of free space is needed. File pickers appear when `zenity` or `kdialog` is installed; from a terminal it's `./ttt2.sh --install /path/to/disc.iso /path/to/TU3` (add `--dlc /path/to/folder` for your downloadable content).
+3. After that, just `./ttt2.sh`. `./ttt2.sh --desktop` adds a menu entry with the game's icon.
+
+Already have a `game` folder from the Windows installer (by default `C:\Program Files\Tekken Tag Tournament 2\game`)? Start once with `./ttt2.sh /path/to/game` instead: it links that folder.
 
 - **Needs:** glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13, Arch or newer), a Vulkan driver (Mesa or NVIDIA), and the Steam client for online play. SDL3, DXVK and the other libraries are in the archive.
 - Settings, saves, logs and music are in `~/.local/share/TTT2Recomp` instead of `%LOCALAPPDATA%\TTT2Recomp`.
