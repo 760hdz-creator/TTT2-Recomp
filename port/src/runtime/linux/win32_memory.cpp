@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <csetjmp>
 #include <csignal>
 #include <cstring>
 #include <execinfo.h>
@@ -68,6 +69,39 @@ bool ApplyLocked(size_t first, size_t last)
         p = q;
     }
     return true;
+}
+// Write watch could not re-protect a page (mprotect failed: ENOMEM past vm.max_map_count). Caller
+// holds the lock; may run in the fault handler, so only async-signal-safe calls. From here on the
+// writable pages stay writable and GetWriteWatch fails, which its callers take as "everything may
+// have been written" (the GPU backend then re-uploads on every use).
+void WatchFailedLocked()
+{
+    if (!g_watch) return;
+    g_watch = false;
+    static const char msg[] = "[runtime] write watch off: mprotect failed (vm.max_map_count?); guest pages count as always written\n";
+    (void)!write(2, msg, sizeof(msg) - 1);
+    if (!ApplyLocked(0, g_bytes / kPage))
+    {
+        static const char fatal[] = "[runtime] fatal: cannot restore guest memory protection\n";
+        (void)!write(2, fatal, sizeof(fatal) - 1);
+        _exit(134);
+    }
+}
+// Caller holds the lock. Re-arms the written pages of [first, last): hardware read-only FIRST,
+// then the bit cleared, so a write between the two faults (and waits for the lock) instead of
+// passing through a still-writable page unrecorded.
+void RearmLocked(size_t first, size_t last)
+{
+    for (size_t p = first; p < last;)
+    {
+        if (!(g_state[p] & kDirty)) { ++p; continue; }
+        const int prot = Native(uint8_t(g_state[p] & ~kDirty));
+        size_t q = p + 1;
+        while (q < last && (g_state[q] & kDirty) && Native(uint8_t(g_state[q] & ~kDirty)) == prot) ++q;
+        if (syscall(SYS_mprotect, g_base + p * kPage, (q - p) * kPage, prot) != 0) { WatchFailedLocked(); return; }
+        for (size_t i = p; i < q; ++i) g_state[i] &= uint8_t(~kDirty);
+        p = q;
+    }
 }
 bool InGuest(const void* a, size_t n = 1)
 {
@@ -192,6 +226,31 @@ void Unhandled(int number, DWORD code, siginfo_t* info, ucontext_t* u, bool writ
     (void)info;
 }
 
+// Win32Try's recovery points, innermost first.
+struct TryFrame { sigjmp_buf jump; int (*filter)(EXCEPTION_POINTERS*); TryFrame* outer; };
+thread_local TryFrame* t_try = nullptr;
+
+// A fault no vectored handler took, inside Win32Try: its filter decides (true: resumed here).
+bool TryRecover(DWORD code, ucontext_t* u, bool write, uintptr_t address)
+{
+    TryFrame* f = t_try;
+    if (!f) return false;
+    EXCEPTION_RECORD record{};
+    record.ExceptionCode = code;
+    record.ExceptionAddress = reinterpret_cast<void*>(u->uc_mcontext.gregs[REG_RIP]);
+    record.NumberParameters = 2;
+    record.ExceptionInformation[0] = write ? 1 : 0;
+    record.ExceptionInformation[1] = address;
+    CONTEXT context;
+    ToContext(u, &context);
+    EXCEPTION_POINTERS pointers{ &record, &context };
+    const int verdict = f->filter ? f->filter(&pointers) : EXCEPTION_EXECUTE_HANDLER;
+    if (verdict == EXCEPTION_CONTINUE_EXECUTION) { FromContext(&context, u); return true; }
+    if (verdict != EXCEPTION_EXECUTE_HANDLER) return false;
+    t_try = f->outer;
+    siglongjmp(f->jump, 1);    // restores the signal mask saved by sigsetjmp
+}
+
 void Handler(int number, siginfo_t* info, void* raw)
 {
     auto* u = static_cast<ucontext_t*>(raw);
@@ -209,13 +268,13 @@ void Handler(int number, siginfo_t* info, void* raw)
             if (s & kGuard)
             {
                 s &= uint8_t(~kGuard);
-                ApplyLocked(page, page + 1);
+                if (!ApplyLocked(page, page + 1)) WatchFailedLocked();
                 guardHit = true;
             }
             else if ((s & kPermMask) == kWrite)
             {
                 // A watched page's first write, or a race with another thread that opened it.
-                if (g_watch && !(s & kDirty)) { s |= kDirty; ApplyLocked(page, page + 1); }
+                if (g_watch && !(s & kDirty)) { s |= kDirty; if (!ApplyLocked(page, page + 1)) WatchFailedLocked(); }
                 errno = savedErrno;
                 return;
             }
@@ -251,6 +310,7 @@ void Handler(int number, siginfo_t* info, void* raw)
     default: break;
     }
     if (Dispatch(code, info, u, write, address)) { errno = savedErrno; return; }
+    if (TryRecover(code, u, write, address)) { errno = savedErrno; return; }
     Unhandled(number, code, info, u, write, address);
     errno = savedErrno;
 }
@@ -423,12 +483,9 @@ UINT GetWriteWatch(DWORD flags, void* base, SIZE_T bytes, void** addresses, ULON
     SpinLock lock;
     size_t p = first;
     for (; p < last && n < capacity; ++p)
-        if (g_state[p] & kDirty)
-        {
-            addresses[n++] = g_base + p * kPage;
-            if (flags & WRITE_WATCH_FLAG_RESET) g_state[p] &= uint8_t(~kDirty);
-        }
-    if (flags & WRITE_WATCH_FLAG_RESET) ApplyLocked(first, p);   // re-arm what was reported
+        if (g_state[p] & kDirty) addresses[n++] = g_base + p * kPage;
+    if (flags & WRITE_WATCH_FLAG_RESET) RearmLocked(first, p);   // re-arm what was reported
+    if (!g_watch) { SetLastError(ERROR_NOT_SUPPORTED); return 1; }
     *count = n;
     return 0;
 }
@@ -438,10 +495,21 @@ UINT ResetWriteWatch(void* base, SIZE_T bytes)
     const size_t first = (uintptr_t(base) - uintptr_t(g_base)) / kPage;
     const size_t last = (uintptr_t(base) - uintptr_t(g_base) + bytes + kPage - 1) / kPage;
     SpinLock lock;
-    for (size_t p = first; p < last; ++p) g_state[p] &= uint8_t(~kDirty);
-    ApplyLocked(first, last);
-    return 0;
+    RearmLocked(first, last);
+    return g_watch ? 0 : 1;
 }
+bool Win32TryCall(void (*fn)(void*), void* arg, int (*filter)(EXCEPTION_POINTERS*))
+{
+    TryFrame frame;
+    frame.filter = filter;
+    frame.outer = t_try;
+    if (sigsetjmp(frame.jump, 1)) return false;    // t_try was already popped by TryRecover
+    t_try = &frame;
+    fn(arg);
+    t_try = frame.outer;
+    return true;
+}
+bool Win32InWatchedGuest(const void* address, SIZE_T bytes) { return g_watch && bytes && InGuest(address, bytes); }
 void Win32PrepareHostWrite(void* address, SIZE_T bytes)
 {
     if (!g_watch || !bytes || !InGuest(address)) return;
@@ -451,7 +519,7 @@ void Win32PrepareHostWrite(void* address, SIZE_T bytes)
     bool change = false;
     for (size_t p = first; p < last; ++p)
         if ((g_state[p] & (kPermMask | kGuard)) == kWrite && !(g_state[p] & kDirty)) { g_state[p] |= kDirty; change = true; }
-    if (change) ApplyLocked(first, last);
+    if (change && !ApplyLocked(first, last)) WatchFailedLocked();
 }
 BOOL FlushInstructionCache(HANDLE, const void*, SIZE_T) { return TRUE; }
 BOOL ReadProcessMemory(HANDLE, const void* address, void* buffer, SIZE_T bytes, SIZE_T* read)

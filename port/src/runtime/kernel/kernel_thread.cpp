@@ -585,7 +585,12 @@ static void GuestInvoke(PPCFunc* fn, PPCContext& ctx)
         std::fprintf(stderr, "[runtime] guest callback faulted (thread continues)\n");
     }
 #else
-    fn(ctx, g_base);    // Linux: no SEH; a fault goes to the crash report (main.cpp's unhandled filter)
+    // Linux: Win32Try (sigsetjmp) in place of __try / __except.
+    if (!Win32Try([&] { fn(ctx, g_base); }, GuestFaultReport))
+    {
+        t_guestFaulted = true;                     // GuestThreadEnded keeps this thread's block out of the pool
+        std::fprintf(stderr, "[runtime] guest callback faulted (thread continues)\n");
+    }
 #endif
 }
 

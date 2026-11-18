@@ -672,9 +672,9 @@ static void RunGuest(PPCContext& ctx, uint8_t* base)
     __try { _xstart(ctx, base); std::fprintf(stderr, "[runtime] _xstart returned\n"); }
     __except (FaultFilter(GetExceptionInformation())) { std::fprintf(stderr, "[runtime] guest faulted\n"); }
 #else
-    // Linux: no SEH; a guest fault reaches the unhandled-exception filter set in main (the crash report).
-    _xstart(ctx, base);
-    std::fprintf(stderr, "[runtime] _xstart returned\n");
+    // Linux: Win32Try (sigsetjmp) in place of __try / __except.
+    if (Win32Try([&] { _xstart(ctx, base); std::fprintf(stderr, "[runtime] _xstart returned\n"); }, FaultFilter)) return;
+    std::fprintf(stderr, "[runtime] guest faulted\n");
 #endif
 }
 

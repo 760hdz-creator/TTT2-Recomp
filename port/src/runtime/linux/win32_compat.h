@@ -21,6 +21,7 @@
 #include <cwctype>
 #include <strings.h>
 #include <unistd.h>
+#include <type_traits>
 #include <x86intrin.h>
 #include "msvc_crt.h"
 
@@ -633,6 +634,8 @@ BOOL ReadProcessMemory(HANDLE process, const void* address, void* buffer, SIZE_T
 // Kernel writes (read(2), recv(2)) into a write-watched guest page do not fault; open the
 // range first (counts it as written). ReadFile does this itself.
 void Win32PrepareHostWrite(void* address, SIZE_T bytes);
+// Whether [address, +bytes) lies in the write-watched guest reservation.
+bool Win32InWatchedGuest(const void* address, SIZE_T bytes);
 // After loading a library that may install fault handlers (Steam): ours first again.
 void Win32ReclaimSignalHandlers(const char* after);
 
@@ -719,8 +722,15 @@ PRUNTIME_FUNCTION RtlLookupFunctionEntry(DWORD64 pc, DWORD64* imageBase, void* h
 void* RtlVirtualUnwind(DWORD type, DWORD64 imageBase, DWORD64 pc, PRUNTIME_FUNCTION entry, CONTEXT* context,
                        void** handlerData, DWORD64* establisher, void* pointers);
 USHORT RtlCaptureStackBackTrace(ULONG skip, ULONG count, void** frames, ULONG* hash);
-// No SEH (__try/__except): the call sites guard it with _WIN32; on Linux a fault there reaches
-// the vectored handlers and then the unhandled-exception filter (the crash report).
+// No SEH (__try/__except) here. The call sites that recover from a fault use Win32Try instead
+// (sigsetjmp): a fault no vectored handler took asks `filter`; EXCEPTION_EXECUTE_HANDLER jumps
+// back out (Win32Try returns false), as __except(filter) does. C++ objects in the frames left
+// are not destroyed (as with SEH in frames without unwinding).
+bool Win32TryCall(void (*fn)(void*), void* arg, int (*filter)(EXCEPTION_POINTERS*));
+template <typename F> bool Win32Try(F&& body, int (*filter)(EXCEPTION_POINTERS*))
+{
+    return Win32TryCall([](void* p) { (*static_cast<std::remove_reference_t<F>*>(p))(); }, &body, filter);
+}
 
 // ---- Window, input (win32_window.cpp; an HWND is an SDL_Window*) ----------------------------
 typedef struct tagMONITORINFO { DWORD cbSize; RECT rcMonitor; RECT rcWork; DWORD dwFlags; } MONITORINFO, *LPMONITORINFO;

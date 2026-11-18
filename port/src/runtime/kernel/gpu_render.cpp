@@ -184,7 +184,9 @@ private:
             std::fputs("[raster] worker faulted; dropping its remaining rows this job\n", stderr);
         }
 #else
-        Drain();        // Linux: no SEH; a fault goes to the crash report
+        // Linux: Win32Try (sigsetjmp) in place of __try / __except.
+        if (!Win32Try([this] { Drain(); }, GuestFaultReport))
+            std::fputs("[raster] worker faulted; dropping its remaining rows this job\n", stderr);
 #endif
     }
 

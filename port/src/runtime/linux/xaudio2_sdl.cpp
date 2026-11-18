@@ -53,8 +53,16 @@ struct SourceVoice final : IXAudio2SourceVoice
         while (needed > 0 && !queue.empty())
         {
             XAUDIO2_BUFFER b = queue.front();
-            if (offset == 0 && callback) { l.unlock(); callback->OnBufferStart(b.pContext); l.lock(); }
-            if (queue.empty()) break;           // flushed meanwhile
+            if (offset == 0 && callback)
+            {
+                l.unlock();
+                callback->OnBufferStart(b.pContext);
+                l.lock();
+                // Flushed or replaced meanwhile (FlushSourceBuffers): start over with what is queued now.
+                if (queue.empty() || queue.front().pContext != b.pContext || queue.front().pAudioData != b.pAudioData ||
+                    offset != 0)
+                    continue;
+            }
             const size_t left = b.AudioBytes - offset;
             const size_t take = std::min(left, size_t(needed));
             SDL_PutAudioStreamData(s, b.pAudioData + offset, int(take));

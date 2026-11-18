@@ -283,6 +283,7 @@ uintptr_t _beginthreadex(void*, unsigned stackSize, unsigned (*start)(void*), vo
     const int r = pthread_create(&t->thread, &attr, ThreadMain, t);
     pthread_attr_destroy(&attr);
     if (r) { delete t; errno = r; FailErrno(); return 0; }
+    pthread_detach(t->thread);   // nothing joins: waits use the object (as Windows thread handles)
     if (id) *id = t->id;
     return reinterpret_cast<uintptr_t>(static_cast<Object*>(t));
 }
@@ -1332,7 +1333,18 @@ BOOL ReadFile(HANDLE h, void* buffer, DWORD bytes, DWORD* got, OVERLAPPED* overl
     auto* f = As<FileObject>(h, Object::Kind::File);
     if (got) *got = 0;
     if (!f) { t_lastError = ERROR_INVALID_HANDLE; return FALSE; }
-    Win32PrepareHostWrite(buffer, bytes);       // guest buffers: read(2) does not fault on write-watched pages
+    // A guest (write-watched) buffer: read(2) does not fault on a re-armed page, it fails with EFAULT,
+    // and a write-watch reset on another thread can re-arm it at any moment. Read into host memory
+    // and copy: the copy's writes fault and are recorded like the game's own.
+    if (Win32InWatchedGuest(buffer, bytes))
+    {
+        std::vector<char> bounce(bytes);
+        DWORD n = 0;
+        const BOOL ok = ReadFile(h, bounce.data(), bytes, &n, overlapped);
+        std::memcpy(buffer, bounce.data(), n);
+        if (got) *got = n;
+        return ok;
+    }
     DWORD done = 0;
     off_t offset = overlapped ? off_t((uint64_t(overlapped->OffsetHigh) << 32) | overlapped->Offset) : 0;
     while (done < bytes)
