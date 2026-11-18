@@ -999,7 +999,7 @@ int _open_osfhandle(intptr_t h, int)
 }
 int _close(int fd) { return close(fd); }
 int _dup(int fd) { return dup(fd); }
-int _dup2(int fd, int fd2) { return dup2(fd, fd2); }
+int _dup2(int fd, int fd2) { return dup2(fd, fd2) < 0 ? -1 : 0; }   // MSVC: 0 on success
 int _mkdir(const char* path) { return mkdir(Win32Path(path).c_str(), 0755); }
 int _wmkdir(const wchar_t* path) { return mkdir(Win32Path(path).c_str(), 0755); }
 int _wremove(const wchar_t* path) { return std::remove(Win32Path(path).c_str()); }
@@ -1657,10 +1657,12 @@ DWORD GetFullPathNameW(const wchar_t* path, DWORD size, wchar_t* buffer, wchar_t
     if (filePart) { wchar_t* s = std::wcsrchr(buffer, L'/'); *filePart = s ? s + 1 : buffer; }
     return DWORD(w.size());
 }
-BOOL CreatePipe(HANDLE* readPipe, HANDLE* writePipe, SECURITY_ATTRIBUTES*, DWORD)
+BOOL CreatePipe(HANDLE* readPipe, HANDLE* writePipe, SECURITY_ATTRIBUTES*, DWORD size)
 {
     int fds[2];
     if (pipe2(fds, O_CLOEXEC)) return FailErrno();
+    // The buffer size asked for (Linux pipes hold 64 KB by default; the log pipe asks for 1 MB).
+    if (size > 65536) fcntl(fds[1], F_SETPIPE_SZ, int(size));
     *readPipe = new FileObject(fds[0]);
     *writePipe = new FileObject(fds[1]);
     return TRUE;

@@ -487,7 +487,9 @@ bool Start(Receiver receiver)
     {
         g_inproc = true;
         std::fprintf(stderr, "[steam] Steam in the game process (Linux)\n");
-        return direct::Start(receiver);
+        const bool started = direct::Start(receiver);
+        Win32ReclaimSignalHandlers("Steam");
+        return started;
     }
 #endif
     if (const char* e = std::getenv("TTT2_STEAM_INPROC"); e && *e == '1')

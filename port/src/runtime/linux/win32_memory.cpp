@@ -27,6 +27,7 @@
 #include <sys/syscall.h>
 #include <ucontext.h>
 #include <unistd.h>
+#include <cstdio>
 #include <vector>
 
 namespace {
@@ -268,6 +269,27 @@ void InstallHandlers()
     for (int s : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP }) sigaction(s, &a, &g_previous[s]);
 }
 } // namespace
+
+// A library loaded later (Steam's client) may install its own fault handlers over ours, which
+// would end write watch and the vectored handlers. Take them back; theirs become the ones the
+// default action falls through to.
+void Win32ReclaimSignalHandlers(const char* after)
+{
+    if (!g_installed) return;
+    for (int s : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP })
+    {
+        struct sigaction current{};
+        sigaction(s, nullptr, &current);
+        if ((current.sa_flags & SA_SIGINFO) && current.sa_sigaction == Handler) continue;
+        struct sigaction a{};
+        sigemptyset(&a.sa_mask);
+        a.sa_sigaction = Handler;
+        a.sa_flags = SA_SIGINFO | SA_NODEFER;
+        g_previous[s] = current;
+        sigaction(s, &a, nullptr);
+        std::fprintf(stderr, "[runtime] signal %d handler replaced by %s: taken back (theirs is chained)\n", s, after);
+    }
+}
 
 void* VirtualAlloc(void* address, SIZE_T bytes, DWORD type, DWORD protect)
 {

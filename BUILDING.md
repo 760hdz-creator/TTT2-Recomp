@@ -76,10 +76,11 @@ build is not affected by any of it. On Linux:
 - **Window, input, sound**: SDL3. The Win32 calls the runtime makes (threads, locks, files, INI
   files, virtual memory with write watch, vectored exception handlers) are provided by
   `port/src/runtime/linux/` (`win32_compat.h`); XAudio2 and XInput are small shims on SDL3.
-- **Online**: Steam lobbies, the Fighting Lounge, rollback and the community servers work as on
-  Windows, with the same protocol, so Linux and Windows players meet. Steam runs in the game process
-  (no helper process); it needs `libsteam_api.so` (Steamworks SDK `redistributable_bin/linux64`, copied
-  next to the game) and a running Steam client.
+- **Online**: the same code as on Windows (Steam lobbies, the Fighting Lounge, rollback, community
+  servers) with the same protocol (`ttt2-fork-12-rollback`), meant to let Linux and Windows players
+  meet; Linux-to-Windows play has not been tested yet. Steam runs in the game process (no helper
+  process); it needs `libsteam_api.so` (Steamworks SDK `redistributable_bin/linux64`, copied next to
+  the game) and a running Steam client.
 - **Not on Linux**: the installer and the in-game updater (Options -> UPDATES says so; new builds come
   from the releases page), Discord Join, the Fighting Lounge's 3D courtyard view (the lounge uses its
   menu list), PlayStation / keyboard button icons (the game's Xbox icons stay) and the Windows-only

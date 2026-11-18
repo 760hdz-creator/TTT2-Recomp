@@ -633,6 +633,8 @@ BOOL ReadProcessMemory(HANDLE process, const void* address, void* buffer, SIZE_T
 // Kernel writes (read(2), recv(2)) into a write-watched guest page do not fault; open the
 // range first (counts it as written). ReadFile does this itself.
 void Win32PrepareHostWrite(void* address, SIZE_T bytes);
+// After loading a library that may install fault handlers (Steam): ours first again.
+void Win32ReclaimSignalHandlers(const char* after);
 
 #define EXCEPTION_MAXIMUM_PARAMETERS 15
 #define EXCEPTION_ACCESS_VIOLATION ((DWORD)0xC0000005L)

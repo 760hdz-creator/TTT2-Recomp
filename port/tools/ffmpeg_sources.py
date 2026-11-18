@@ -16,7 +16,10 @@ for line in (build / "ffbuild" / "config.mak").read_text().splitlines():
 # configure command recorded in config.mak to reject an accidental Win64 or
 # other-host configuration before selecting platform-specific sources.
 configuration = cfg.get("FFMPEG_CONFIGURATION", "")
-for option in ("--target-os=linux", "--arch=x86_64"):
+# (--target-os=win64 is the Windows configuration that sources.cmake was made from.)
+if not re.search(r"(?:^|\s)--target-os=(?:linux|win64)(?:\s|$)", configuration):
+    raise SystemExit("FFmpeg configuration is missing --target-os=linux (or win64)")
+for option in ("--arch=x86_64",):
     if not re.search(r"(?:^|\s)" + re.escape(option) + r"(?:\s|$)", configuration):
         raise SystemExit(f"native FFmpeg configuration is missing {option}")
 
