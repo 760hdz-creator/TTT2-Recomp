@@ -64,3 +64,53 @@ port\build-o1\tekken_recomp.exe "<install folder>\game\tekken.img"
 The development exe is a console program and logs to stderr; redirect it to a file
 (`... > run.txt 2>&1`) for long runs. `TTT2_NET=loopback` keeps online play on this PC (two
 instances, no Steam).
+
+## Linux (x86_64)
+
+A native Linux build of the same game and runtime. The Linux support comes from upstream PR #47 by
+iotlineage (DXVK Native + vkd3d-shader, SDL3, the POSIX TLS and server-password code); the Windows
+build is not affected by any of it. On Linux:
+
+- **Graphics**: the same D3D11 renderer, on [DXVK Native](https://github.com/Joshua-Ashton/dxvk-native)
+  1.9.2b (Vulkan) with the patches in `tools/patches/dxvk-*.patch`; HLSL is compiled by vkd3d-shader.
+- **Window, input, sound**: SDL3. The Win32 calls the runtime makes (threads, locks, files, INI
+  files, virtual memory with write watch, vectored exception handlers) are provided by
+  `port/src/runtime/linux/` (`win32_compat.h`); XAudio2 and XInput are small shims on SDL3.
+- **Online**: Steam lobbies, the Fighting Lounge, rollback and the community servers work as on
+  Windows, with the same protocol, so Linux and Windows players meet. Steam runs in the game process
+  (no helper process); it needs `libsteam_api.so` (Steamworks SDK `redistributable_bin/linux64`, copied
+  next to the game) and a running Steam client.
+- **Not on Linux**: the installer and the in-game updater (Options -> UPDATES says so; new builds come
+  from the releases page), Discord Join, the Fighting Lounge's 3D courtyard view (the lounge uses its
+  menu list), PlayStation / keyboard button icons (the game's Xbox icons stay) and the Windows-only
+  diagnostics (stack dumps of other threads, hardware data watchpoints).
+
+### Steps
+
+1. The generated C++ (`re/ppc`), XenonRecomp (`tools/XenonRecomp`), FFmpeg n7.1 source
+   (`tools/ffmpeg_dl/FFmpeg-n7.1`, with LF line endings: a Linux `git clone --branch n7.1` or the
+   tarball, not a Windows checkout) and optionally the Steamworks SDK (`tools/steamworks_sdk_165/sdk`),
+   as in steps 1-5 above. The generated C++ can be made on Windows and copied over.
+2. Packages (Ubuntu 24.04 names): `clang cmake ninja-build meson glslang-tools pkg-config libssl-dev
+   libvulkan-dev bison flex libjson-perl mingw-w64-tools`, plus SDL3's build dependencies
+   (`libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev
+   libwayland-dev wayland-protocols libdecor-0-dev libpulse-dev libpipewire-0.3-dev libasound2-dev
+   libudev-dev libdbus-1-dev libdrm-dev libgbm-dev libegl-dev`).
+3. `tools/build_linux.sh [build folder]` builds SDL3 (when the system has none), vkd3d-shader 1.17 and
+   DXVK Native into `~/.cache/ttt2-linux`, configures FFmpeg, then the game:
+   `port/build-linux/tekken_recomp`. The inputs can live elsewhere: `TTT2_PPC_DIR`, `TTT2_XENON_DIR`,
+   `TTT2_FFMPEG_SRC`, `TTT2_STEAMWORKS`. Clang is required (the generated code uses Clang builtins);
+   the recompiled code is built like the Windows release (`-O1 -march=x86-64-v2 -ffp-contract=off`).
+
+### Running
+
+Point it at a Windows install's game files, as with a development build on Windows:
+
+```
+TTT2_VFS_ROOT=<install>/game TTT2_GPU_HW=1 port/build-linux/tekken_recomp <install>/game/tekken.img
+```
+
+Settings, saves and logs go to `$XDG_DATA_HOME/TTT2Recomp` (else `~/.local/share/TTT2Recomp`), the
+Linux counterpart of `%LOCALAPPDATA%\TTT2Recomp`. DXVK and vkd3d-shader are found through the build's
+run path; for a copy elsewhere put `libdxvk_d3d11.so`, `libdxvk_dxgi.so`, `libvkd3d-shader.so.1`
+and `libsteam_api.so` next to the executable or in a `lib/` folder beside it (its run path has both).
