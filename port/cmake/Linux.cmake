@@ -83,6 +83,7 @@ foreach(_excluded updater.cpp lounge_view.cpp)
     list(REMOVE_ITEM RUNTIME_KERNEL "${RT}/kernel/${_excluded}")
 endforeach()
 file(GLOB RUNTIME_LINUX CONFIGURE_DEPENDS "${RT}/linux/*.cpp")
+list(REMOVE_ITEM RUNTIME_LINUX "${RT}/linux/setup_stubs.cpp")   # ttt2_setup only
 
 # Kernel import stubs for every Xbox import without a real implementation (generated here, so
 # a new real import can never collide with a stale stub).
@@ -180,3 +181,18 @@ string(APPEND _ttt2_rc_text "struct Win32RcEntry { int id; const unsigned char* 
 file(WRITE "${_ttt2_rc}.in" "${_ttt2_rc_text}")
 configure_file("${_ttt2_rc}.in" "${_ttt2_rc}" COPYONLY)
 target_sources(tekken_recomp PRIVATE "${_ttt2_rc}")
+
+# --- ttt2_setup: the game folder from the player's disc image + Title Update 3 ----------------
+# The Windows installer's portable core (src/setup: XDVDFS, STFS, the TU3 image and archive steps, DLC) on
+# the same Win32 compatibility layer as the game; src/setup/setup_linux.cpp is its command line.
+set(XENON_THIRDPARTY "${XENON_UTILS}/../thirdparty")
+add_executable(ttt2_setup
+    src/setup/setup_linux.cpp src/setup/xdvdfs.cpp src/setup/stfs.cpp src/setup/game_data.cpp src/setup/dlc_install.cpp
+    "${XENON_UTILS}/xex_patcher.cpp" "${XENON_UTILS}/memory_mapped_file.cpp"
+    "${XENON_THIRDPARTY}/libmspack/libmspack/mspack/lzxd.c" "${XENON_THIRDPARTY}/tiny-AES-c/aes.c"
+    "${RT}/linux/win32_compat.cpp" "${RT}/linux/win32_memory.cpp" "${RT}/linux/setup_stubs.cpp")
+target_include_directories(ttt2_setup PRIVATE src "${RT}/linux/include" "${TTT2_DXVK_NATIVE_INCLUDE}/windows" "${RT}/linux"
+    "${XENON_UTILS}" "${XENON_THIRDPARTY}/libmspack/libmspack/mspack" "${XENON_THIRDPARTY}/tiny-AES-c"
+    "${XENON_THIRDPARTY}/TinySHA1")
+target_compile_options(ttt2_setup PRIVATE -O2 -Wno-everything "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RT}/linux/msvc_crt.h>")
+target_link_libraries(ttt2_setup PRIVATE OpenSSL::Crypto Threads::Threads dl)

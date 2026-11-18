@@ -4,8 +4,9 @@
 #   tools/package_linux.sh [build folder] [output folder]
 #
 # The archive holds the game (stripped), the shared libraries it needs that a distribution may lack (SDL3,
-# DXVK Native, vkd3d-shader, Steam API) in lib/ (the game's run path has $ORIGIN/lib), their licenses, a
-# launcher and the Linux read-me. The game files themselves are never included.
+# DXVK Native, vkd3d-shader, Steam API) in lib/ (the game's run path has $ORIGIN/lib), their licenses, the
+# installer (ttt2_setup: the game folder from the player's own disc image and title update), the launcher
+# (port/tools/ttt2.sh), the icon and the Linux read-me. The game files themselves are never included.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 build="${1:-$root/port/build-linux}"
@@ -49,25 +50,20 @@ lic vkd3d.txt $(ls "$HOME"/ttt2-deps/vkd3d/vkd3d-*/COPYING 2>/dev/null | head -1
 lic FFmpeg.txt "${TTT2_FFMPEG_SRC:-$root/tools/ffmpeg_dl/FFmpeg-n7.1}/COPYING.LGPLv2.1" \
     $(ls "$HOME"/ttt2-inputs/tools/ffmpeg_dl/FFmpeg-n7.1/COPYING.LGPLv2.1 2>/dev/null | head -1)
 
-cat > "$dir/ttt2.sh" <<'EOF'
-#!/bin/sh
-# TTT2 Recomp for Linux. Starts the game with the game files in ./game (next to this script).
-#   ./ttt2.sh                    start
-#   ./ttt2.sh /path/to/game      first start: link ./game to a folder holding tekken.img, then start
-HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -n "$1" ]; then
-    [ -f "$1/tekken.img" ] || { echo "no tekken.img in $1"; exit 1; }
-    [ -e "$HERE/game" ] && [ ! -L "$HERE/game" ] && { echo "$HERE/game exists and is not a link; remove it first"; exit 1; }
-    ln -sfn "$(cd "$1" && pwd)" "$HERE/game"
-fi
-if [ ! -f "$HERE/game/tekken.img" ]; then
-    echo "Game files not found: $HERE/game/tekken.img"
-    echo "Copy the 'game' folder of a Windows install next to this script, or run: ./ttt2.sh /path/to/game"
-    exit 1
-fi
-cd "$HERE" && exec ./tekken_recomp
-EOF
-chmod +x "$dir/ttt2.sh" "$dir/tekken_recomp"
+# The installer (the game folder from the player's disc image + Title Update 3), the launcher and the icon.
+setup="$build/ttt2_setup"
+[ -x "$setup" ] || { echo "no $setup: build it first (cmake --build $build --target ttt2_setup)"; exit 1; }
+strip -o "$dir/ttt2_setup" "$setup"
+cp "$root/port/tools/ttt2.sh" "$dir/ttt2.sh"
+# The 256-pixel image of the game's icon (a PNG inside port/src/setup/ttt2.ico).
+python3 - "$root/port/src/setup/ttt2.ico" "$dir/ttt2.png" <<'PY'
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+best = max((struct.unpack_from('<BBBBHHII', d, 6 + 16 * i) for i in range(struct.unpack_from('<H', d, 4)[0])),
+           key=lambda e: e[0] or 256)
+open(sys.argv[2], 'wb').write(d[best[7]:best[7] + best[6]])
+PY
+chmod +x "$dir/ttt2.sh" "$dir/tekken_recomp" "$dir/ttt2_setup"
 cp "$root/port/tools/dist_README_linux.txt" "$dir/README.txt"
 
 mkdir -p "$out"

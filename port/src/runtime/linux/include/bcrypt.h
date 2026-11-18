@@ -13,3 +13,12 @@ inline NTSTATUS BCryptGenRandom(void*, PUCHAR buffer, ULONG bytes, ULONG)
     }
     return 0;
 }
+// BCryptHash with the pseudo-handle of SHA-1 (the installer's checks), on OpenSSL.
+#include <openssl/sha.h>
+#define BCRYPT_SHA1_ALG_HANDLE (reinterpret_cast<void*>(uintptr_t(0x00000031)))
+inline NTSTATUS BCryptHash(void* algorithm, PUCHAR, ULONG, PUCHAR input, ULONG inputBytes, PUCHAR output, ULONG outputBytes)
+{
+    if (algorithm != BCRYPT_SHA1_ALG_HANDLE || outputBytes < SHA_DIGEST_LENGTH) return NTSTATUS(0xC000000D);   // INVALID_PARAMETER
+    SHA1(input, inputBytes, output);
+    return 0;
+}

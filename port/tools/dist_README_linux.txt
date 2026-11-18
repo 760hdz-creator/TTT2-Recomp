@@ -2,7 +2,8 @@ TEKKEN TAG TOURNAMENT 2 - native PC port, Linux build (beta)
 ============================================================
 
 A native Linux build of the TTT2 Recomp port (the same game and online code as the Windows
-release of the same version). It ships no game data and has no installer of its own.
+release of the same version). It ships no game data: ttt2_setup builds the game files from
+your own copy of the game.
 
 THIS IS A BETA. It has been seen booting to the attract mode on one PC; controllers, Steam
 lobbies, real-GPU performance, gameplay and Linux-vs-Windows online matches are not tested yet.
@@ -20,16 +21,30 @@ SDL3, DXVK Native, vkd3d-shader and the Steam API library are in lib/.
 
 GAME FILES
 ----------
-The game needs the "game" folder that the Windows installer (ttt2_setup.exe) builds from YOUR
-OWN copy of the game (the Xbox 360 disc image plus Title Update 3). Run the installer on a
-Windows PC and copy its "game" folder (by default
-C:\Program Files\Tekken Tag Tournament 2\game) next to ttt2.sh. Running the installer under
-Wine or Proton has not been tested. Do not share the game folder.
+The game needs a "game" folder built from YOUR OWN copy of the game: the Xbox 360 disc image
+(.iso) of Tekken Tag Tournament 2 (USA, Europe) and Title Update 3 (the file
+TU_174Q22P_0000008000000.00000000000O2). About 13 GB of free space is needed.
+
+- Start ./ttt2.sh: without game files it offers to install them, with file pickers when zenity
+  or kdialog is installed (and a progress bar with zenity).
+- Or from a terminal:
+      ./ttt2.sh --install /path/to/disc.iso /path/to/TU_174Q22P_0000008000000.00000000000O2
+  Add  --dlc /path/to/folder  to install your downloadable content packages too.
+  (./ttt2_setup --help: the installer itself; it can also build the folder elsewhere.)
+- Or use a game folder you already have, for example one the Windows installer built
+  (C:\Program Files\Tekken Tag Tournament 2\game): ./ttt2.sh /path/to/game links it.
+
+The installer checks the disc and the title update as the Windows one does, writes into
+game.installing and renames it to game only when everything is there; an existing game folder
+is never touched. At the end the game prepares its shaders once (a few minutes). Do not share
+the game folder.
+
+    ./ttt2.sh --desktop         adds a menu entry with the game's icon
 
 
 PLAYING
 -------
-    ./ttt2.sh                   start (the game files are in ./game)
+    ./ttt2.sh                   start (the game files are in ./game; offers to install them)
     ./ttt2.sh /path/to/game     first start: links ./game to that folder, then starts
 
 Settings, saves and logs are in ~/.local/share/TTT2Recomp ($XDG_DATA_HOME/TTT2Recomp), the

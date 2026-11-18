@@ -81,7 +81,12 @@ build is not affected by any of it. On Linux:
   meet; Linux-to-Windows play has not been tested yet. Steam runs in the game process (no helper
   process); it needs `libsteam_api.so` (Steamworks SDK `redistributable_bin/linux64`, copied next to
   the game) and a running Steam client.
-- **Not on Linux**: the installer and the in-game updater (Options -> UPDATES says so; new builds come
+- **Installer**: `ttt2_setup` (`port/src/setup/setup_linux.cpp`) builds the `game` folder from the
+  player's disc image and Title Update 3 with the Windows installer's own code and checks (XDVDFS,
+  STFS, the TU3 image and its SHA-1, the archive expansion, DLC), into `game.installing`, renamed at
+  the end; then the game prepares its shaders. `tools/package_linux.sh` packs it with the launcher
+  (`port/tools/ttt2.sh`: `--install`, file pickers through zenity / kdialog, `--desktop`).
+- **Not on Linux**: the Windows installer's program-files payload, shortcuts and uninstaller, the in-game updater (Options -> UPDATES says so; new builds come
   from the releases page), Discord Join, the Fighting Lounge's 3D courtyard view (the lounge uses its
   menu list), PlayStation / keyboard button icons (the game's Xbox icons stay) and the Windows-only
   diagnostics (stack dumps of other threads, hardware data watchpoints).
@@ -106,7 +111,8 @@ build is not affected by any of it. On Linux:
 
 ### Running
 
-Point it at a Windows install's game files, as with a development build on Windows:
+`port/build-linux/ttt2_setup <disc.iso> <TU3 file> <folder>/game` builds the game files (or use a Windows
+install's `game` folder). Then point the game at them, as with a development build on Windows:
 
 ```
 TTT2_VFS_ROOT=<install>/game TTT2_GPU_HW=1 port/build-linux/tekken_recomp <install>/game/tekken.img
