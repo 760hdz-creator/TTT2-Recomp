@@ -4796,8 +4796,12 @@ private:
     static HRESULT GuardedCompile(const char* text, size_t size, const char* target, const char* name, UINT flags,
                                   ID3DBlob** code, ID3DBlob** errors)
     {
+#ifdef _WIN32
         __try { return D3DCompile(text, size, name, nullptr, nullptr, "main", target, flags, 0, code, errors); }
         __except (EXCEPTION_EXECUTE_HANDLER) { return E_UNEXPECTED; }
+#else
+        return D3DCompile(text, size, name, nullptr, nullptr, "main", target, flags, 0, code, errors);  // vkd3d-shader
+#endif
     }
     static ComPtr<ID3DBlob> Compile(const std::string& text, const char* target, const char* name,
                                     UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL1)

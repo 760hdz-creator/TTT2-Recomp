@@ -27,6 +27,12 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#ifndef _WIN32
+#include <filesystem>
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
+#include <sys/stat.h>
+#endif
 
 #ifndef SIO_UDP_CONNRESET
 #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
@@ -64,11 +70,18 @@ std::string FilePath()
 {
     if (const char* e = std::getenv("TTT2_SERVERS_INI")) return e;
     // Tests with their own save folder keep their own server list there (never the player's).
+#ifdef _WIN32
     if (const char* saves = std::getenv("TTT2_SAVE_ROOT"); saves && *saves) return std::string(saves) + "\\servers.ini";
     const char* local = std::getenv("LOCALAPPDATA");
     return std::string(local && *local ? local : ".") + "\\TTT2Recomp\\servers.ini";
+#else
+    if (const char* saves = std::getenv("TTT2_SAVE_ROOT"); saves && *saves) return std::string(saves) + "/servers.ini";
+    const char* local = std::getenv("LOCALAPPDATA");      // main.cpp: $XDG_DATA_HOME or ~/.local/share
+    return std::string(local && *local ? local : ".") + "/TTT2Recomp/servers.ini";
+#endif
 }
 
+#ifdef _WIN32
 std::string Protect(const std::string& plain)
 {
     if (plain.empty()) return {};
@@ -101,6 +114,15 @@ std::string Unprotect(const std::string& stored)
     LocalFree(out.pbData);
     return plain;
 }
+#else
+// Linux: no DPAPI. The password is sealed with AES-256-GCM under a per-user key in servers.ini.key
+// (0600, next to the file) - community_password_posix.inc, from PR #47 (iotlineage).
+bool CommunityRandom(void* out, size_t size)
+{
+    return BCryptGenRandom(nullptr, static_cast<PUCHAR>(out), ULONG(size), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
+}
+#include "community_password_posix.inc"
+#endif
 
 // One line of text in the file: no line breaks, printable.
 std::string OneLine(const std::string& s, size_t maxLen)
@@ -448,7 +470,11 @@ void Loop()
         if (g_s4 != INVALID_SOCKET) FD_SET(g_s4, &read);
         if (g_s6 != INVALID_SOCKET) FD_SET(g_s6, &read);
         timeval wait{ 0, 30000 };
+#ifdef _WIN32
         if (select(0, &read, nullptr, nullptr, &wait) > 0)
+#else
+        if (select(int((std::max)(g_s4, g_s6)) + 1, &read, nullptr, nullptr, &wait) > 0)
+#endif
             for (const SOCKET s : { g_s4, g_s6 })
                 if (s != INVALID_SOCKET && FD_ISSET(s, &read))
                     for (int i = 0; i < 256 && ReceiveOne(s); ++i) {}

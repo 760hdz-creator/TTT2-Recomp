@@ -314,7 +314,7 @@ void Voice()
             lastNames = now;
             for (uint64_t peer : peers)
             {
-                const CSteamID id(peer);
+                const CSteamID id(static_cast<uint64>(peer));
                 const char* name = SteamFriends()->GetFriendPersonaName(id);
                 std::string text = name ? name : "";
                 if (text.empty() || text == "[unknown]")
@@ -363,7 +363,7 @@ void Service()
                             if (created->m_eResult == k_EResultOK)
                             {
                                 h.lobby = created->m_ulSteamIDLobby;
-                                if (h.removed) SteamMatchmaking()->LeaveLobby(CSteamID(h.lobby));
+                                if (h.removed) SteamMatchmaking()->LeaveLobby(CSteamID(uint64(h.lobby)));
                                 else WriteLobbyData(h.lobby, h.record);
                                 std::fprintf(stderr, "[steam] lobby %016llX hosts session %016llX\n",
                                              (unsigned long long)h.lobby, (unsigned long long)sid);
@@ -427,7 +427,7 @@ void Service()
                 g_lobbyData[u->m_ulSteamIDLobby] = u->m_bSuccess != 0;
                 if (u->m_ulSteamIDLobby == g_joinLobby && u->m_bSuccess)
                 {
-                    const CSteamID lobby(g_joinLobby);
+                    const CSteamID lobby(static_cast<uint64>(g_joinLobby));
                     const char* proto = SteamMatchmaking()->GetLobbyData(lobby, "proto");
                     if (OurProtocol(proto))
                     {
@@ -561,7 +561,7 @@ void RemoveLobby(uint64_t sessionId)
     std::lock_guard l(g_mutex);
     const auto it = g_hosted.find(sessionId);
     if (it == g_hosted.end()) return;
-    if (it->second.lobby) { SteamMatchmaking()->LeaveLobby(CSteamID(it->second.lobby)); g_hosted.erase(it); }
+    if (it->second.lobby) { SteamMatchmaking()->LeaveLobby(CSteamID(uint64(it->second.lobby))); g_hosted.erase(it); }
     else it->second.removed = true;                       // leave once the creation completes
 }
 
@@ -697,7 +697,7 @@ bool InviteToSession(uint64_t sessionId, uint64_t friendId)
         std::fprintf(stderr, "[steam] invite: no Steam lobby known for session %016llX\n", (unsigned long long)sessionId);
         return false;
     }
-    const bool ok = SteamMatchmaking()->InviteUserToLobby(CSteamID(lobby), CSteamID(friendId));
+    const bool ok = SteamMatchmaking()->InviteUserToLobby(CSteamID(uint64(lobby)), CSteamID(uint64(friendId)));
     std::fprintf(stderr, "[steam] invite of %016llX to lobby %016llX (session %016llX): %s\n", (unsigned long long)friendId,
                  (unsigned long long)lobby, (unsigned long long)sessionId, ok ? "sent" : "refused by Steam");
     return ok;

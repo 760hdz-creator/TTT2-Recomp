@@ -577,12 +577,16 @@ void GuestCall2(uint32_t guestAddr, uint32_t arg0, uint32_t arg1)
 // the process (unhandled exceptions in secondary threads terminate with no output).
 static void GuestInvoke(PPCFunc* fn, PPCContext& ctx)
 {
+#ifdef _WIN32
     __try { fn(ctx, g_base); }
     __except (GuestFaultReport(GetExceptionInformation()))
     {
         t_guestFaulted = true;                     // GuestThreadEnded keeps this thread's block out of the pool
         std::fprintf(stderr, "[runtime] guest callback faulted (thread continues)\n");
     }
+#else
+    fn(ctx, g_base);    // Linux: no SEH; a fault goes to the crash report (main.cpp's unhandled filter)
+#endif
 }
 
 void GuestCall4(uint32_t guestAddr, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)

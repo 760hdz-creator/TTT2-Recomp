@@ -309,12 +309,12 @@ PPC_FUNC(__imp__KeLeaveCriticalRegion)
 // Inlined game code uses lwarx/stwcx on the same word; both sides agree on 0/nonzero. ---
 static void SpinAcquire(uint8_t* base, uint32_t ga)
 {
-    volatile long* p = reinterpret_cast<volatile long*>(base + ga);
+    volatile LONG* p = reinterpret_cast<volatile LONG*>(base + ga);
     while (_InterlockedCompareExchange(p, 1, 0) != 0) _mm_pause();
 }
 static void SpinRelease(uint8_t* base, uint32_t ga)
 {
-    _InterlockedExchange(reinterpret_cast<volatile long*>(base + ga), 0);
+    _InterlockedExchange(reinterpret_cast<volatile LONG*>(base + ga), 0);
 }
 
 PPC_FUNC(__imp__KfAcquireSpinLock)

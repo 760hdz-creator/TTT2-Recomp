@@ -177,11 +177,15 @@ private:
     // vanishing; the CP thread's own guards handle everything else.
     void DrainGuarded()
     {
+#ifdef _WIN32
         __try { Drain(); }
         __except (GuestFaultReport(GetExceptionInformation()))
         {
             std::fputs("[raster] worker faulted; dropping its remaining rows this job\n", stderr);
         }
+#else
+        Drain();        // Linux: no SEH; a fault goes to the crash report
+#endif
     }
 
     void Worker()

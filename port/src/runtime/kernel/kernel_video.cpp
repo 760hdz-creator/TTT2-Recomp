@@ -42,6 +42,9 @@
 #include <vector>
 #include <process.h>
 #include "discord_presence.h"
+#ifndef _WIN32
+#include <SDL3/SDL.h>
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 void DiagNameThread(const wchar_t* name);   // kernel_thread.cpp (TEST ONLY)
@@ -171,6 +174,7 @@ static void WriteFrontBufferBmp(const uint32_t* px)
     WriteBmpTo(path.c_str(), px);
 }
 
+#ifdef _WIN32
 // The mouse pointer: the game has no use for it, so it is hidden over the game while it has not
 // moved for a moment (playing with a controller or the keyboard) and comes back as soon as it moves.
 static bool g_cursorHidden = false;
@@ -462,6 +466,174 @@ static unsigned __stdcall PresentThread(void*)
     }
     return 0;
 }
+#else
+// Linux: the game window is an SDL window (its SDL_Window* is the HWND the D3D11 swap chain on
+// DXVK Native presents to). This thread owns it as on Windows: it creates it, pumps its events
+// (keyboard / mouse state for GetAsyncKeyState, text and key capture for the system UI, Alt+Enter,
+// clicks on notifications, closing) and applies the display mode.
+void Win32NoteEvent(const SDL_Event& e);       // linux/win32_window.cpp
+int Win32VirtualKey(SDL_Scancode scancode);    // linux/win32_window.cpp
+
+static void ApplyWindowMode(SDL_Window* wnd)
+{
+    const int mode = display_settings::GetMode();
+    const display_settings::Resolution r = display_settings::GetResolution();
+    if (mode == display_settings::Windowed)
+    {
+        SDL_SetWindowFullscreen(wnd, false);
+        SDL_SetWindowBordered(wnd, true);
+        SDL_Rect usable{};
+        SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(wnd), &usable);
+        int cw = int(r.width), ch = int(r.height);
+        if (usable.w > 0 && (cw > usable.w || ch > usable.h))
+        {
+            const double s = (std::min)(double(usable.w) / cw, double(usable.h) / ch);
+            cw = int(cw * s);
+            ch = int(ch * s);
+        }
+        SDL_SetWindowSize(wnd, cw, ch);
+        SDL_SetWindowPosition(wnd, SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetDisplayForWindow(wnd)),
+                              SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetDisplayForWindow(wnd)));
+    }
+    else
+    {
+        // Borderless: the desktop-sized fullscreen window. Fullscreen: the same window; the presenter
+        // then asks DXGI (DXVK's SDL backend) for the exclusive mode at the chosen resolution.
+        SDL_SetWindowFullscreenMode(wnd, nullptr);
+        SDL_SetWindowFullscreen(wnd, true);
+    }
+    SDL_SyncWindow(wnd);
+    std::fprintf(stderr, "[window] mode %d, resolution %ux%u\n", mode, r.width, r.height);
+}
+
+static unsigned PresentThread(void*)
+{
+    DiagNameThread(L"present");
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::fprintf(stderr, "[window] SDL video unavailable: %s\n", SDL_GetError());
+        return 0;
+    }
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Tekken Tag Tournament 2 (recomp)");
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, FB_W);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, FB_H);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, GpuHwMode() != 0);
+    int atX = 0, atY = 0;           // TTT2_WINDOW_AT=x,y (tests): start on another monitor
+    if (const char* e = std::getenv("TTT2_WINDOW_AT"); e && std::sscanf(e, "%d,%d", &atX, &atY) == 2)
+    {
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, atX);
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, atY);
+    }
+    SDL_Window* wnd = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (!wnd)
+    {
+        std::fprintf(stderr, "[window] SDL_CreateWindow failed: %s\n", SDL_GetError());
+        return 0;
+    }
+    Win32SetGameWindow(wnd);
+    GpuHwSetWindow(static_cast<HWND>(wnd));
+    // The software path (TTT2_GPU_HW=0) draws the converted front buffer with an SDL renderer.
+    SDL_Renderer* renderer = GpuHwMode() ? nullptr : SDL_CreateRenderer(wnd, nullptr);
+    SDL_Texture* texture = renderer ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, FB_W, FB_H) : nullptr;
+    static uint32_t staging[FB_W * FB_H];
+    uint32_t applied = ~0u, frames = 0;
+    bool textInput = false, cursorHidden = false;
+    auto lastMove = std::chrono::steady_clock::now();
+    auto lastFrame = lastMove;
+    for (;;)
+    {
+        SDL_Event e;
+        while (SDL_PollEvent(&e))
+        {
+            Win32NoteEvent(e);
+            switch (e.type)
+            {
+            case SDL_EVENT_QUIT:
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                std::fprintf(stderr, "[window] closed - quitting\n");
+                discord_presence::Shutdown();
+                std::fflush(stderr);
+                LogDrain(); TerminateProcess(GetCurrentProcess(), 0);
+                break;
+            case SDL_EVENT_KEY_DOWN:
+                if (SysUiKeyCaptureActive())
+                {
+                    // Controller Setup -> KEYBOARD waits for a key: every key goes there (Alt+Enter too).
+                    if (!e.key.repeat) if (const int vk = Win32VirtualKey(e.key.scancode)) SysUiOnKey(vk);
+                    break;
+                }
+                if (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT) && !e.key.repeat)
+                {
+                    display_settings::SetMode(display_settings::GetMode() == display_settings::Windowed ? display_settings::Borderless
+                                                                                                      : display_settings::Windowed);
+                    break;
+                }
+                // The keys Windows delivers as WM_CHAR control characters to a text box.
+                if (SysUiTextEntryActive())
+                {
+                    if (e.key.key == SDLK_ESCAPE) SysUiOnChar(0x1B);
+                    else if (e.key.key == SDLK_BACKSPACE) SysUiOnChar(0x08);
+                    else if (e.key.key == SDLK_RETURN) SysUiOnChar(0x0D);
+                }
+                break;
+            case SDL_EVENT_TEXT_INPUT:
+                // Typed text for the system UI's profile name entry (sys_ui.h): one call per character.
+                if (SysUiTextEntryActive())
+                    for (const wchar_t c : Win32Wide(e.text.text)) SysUiOnChar(static_cast<uint32_t>(c));
+                break;
+            case SDL_EVENT_MOUSE_MOTION:
+                lastMove = std::chrono::steady_clock::now();
+                break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                // A click on a clickable notification (toast.h) is the notification's (window pixels).
+                if (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT)
+                {
+                    const float density = SDL_GetWindowPixelDensity(wnd);
+                    toast::OnClick(int(e.button.x * density), int(e.button.y * density), e.button.button == SDL_BUTTON_RIGHT);
+                }
+                break;
+            default: break;
+            }
+        }
+        // Text input only while the system UI has a text box open (SDL then sends TEXT_INPUT).
+        if (SysUiTextEntryActive() != textInput)
+        {
+            textInput = !textInput;
+            if (textInput) SDL_StartTextInput(wnd); else SDL_StopTextInput(wnd);
+        }
+        const uint32_t generation = display_settings::Generation();
+        const bool exclusive = GpuHwIsExclusiveFullscreen();
+        const bool fullscreen = display_settings::GetMode() == display_settings::Fullscreen;
+        if (generation != applied && !(exclusive && !fullscreen))
+        {
+            if (!exclusive) ApplyWindowMode(wnd);
+            applied = generation;
+        }
+        // The pointer: hidden over the game while it has not moved for a moment.
+        const bool hide = (SDL_GetWindowFlags(wnd) & SDL_WINDOW_INPUT_FOCUS) &&
+                          std::chrono::steady_clock::now() - lastMove > std::chrono::milliseconds(1500);
+        if (hide != cursorHidden) { cursorHidden = hide; if (hide) SDL_HideCursor(); else SDL_ShowCursor(); }
+        if (renderer && texture && std::chrono::steady_clock::now() - lastFrame > std::chrono::milliseconds(33))
+        {
+            lastFrame = std::chrono::steady_clock::now();
+            if (uint32_t fb = g_frontBufferPhys.load())
+            {
+                ConvertFrontBuffer(fb, staging);
+                SDL_UpdateTexture(texture, nullptr, staging, FB_W * 4);
+                SDL_RenderClear(renderer);
+                SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+                SDL_RenderPresent(renderer);
+                if (++frames % 60 == 1) WriteFrontBufferBmp(staging);   // headless verification
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return 0;
+}
+#endif
 
 // Hardware-backend presentation at the game's swap point (CP thread, in stream order).
 // TTT2_FBSEQ / fbdump.bmp keep working: those frames are read back from the GPU.
@@ -999,7 +1171,7 @@ static void RetireQueuedFlips()
 {
     const uint32_t dev = g_intrContext.load();
     if (!dev) return;
-    volatile long* lock = reinterpret_cast<volatile long*>(g_base + dev + kFlipLock);
+    volatile LONG* lock = reinterpret_cast<volatile LONG*>(g_base + dev + kFlipLock);
     while (_InterlockedCompareExchange(lock, 1, 0) != 0) _mm_pause();
     const uint32_t tail = GRead32(g_base, dev + kFlipTail), shadow = GRead32(g_base, dev + kScratchShadow);
     uint32_t head = GRead32(g_base, dev + kFlipHead);

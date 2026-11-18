@@ -1,3 +1,4 @@
+#ifdef _WIN32
 // SChannel TLS client (community_tls.h).
 #include "community_tls.h"
 #include "log_utf8.h"
@@ -366,3 +367,8 @@ void TlsStream::Close()
 }
 
 } // namespace community
+
+#else
+// Linux: OpenSSL (from PR #47, iotlineage).
+#include "community_tls_posix.inc"
+#endif

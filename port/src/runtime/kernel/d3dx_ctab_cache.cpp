@@ -19,6 +19,13 @@
 #include <intrin.h>
 #include <unordered_map>
 
+// The 32-bit guest word _InterlockedCompareExchange works on (long is 64-bit on Linux).
+#ifdef _WIN32
+using GuestWord = long;
+#else
+using GuestWord = int32_t;
+#endif
+
 extern "C" PPC_FUNC(__imp__sub_82C0DF78);   // D3DXGetShaderConstantTable(shader, &table) -> HRESULT
 extern "C" PPC_FUNC(__imp__sub_82C0E8E8);   // constant table AddRef (count at +4)
 extern "C" PPC_FUNC(__imp__sub_82C12C78);   // constant table Release
@@ -37,7 +44,7 @@ bool On()
 // Atomic add on the big-endian guest reference count; returns the new count.
 uint32_t AddCount(uint8_t* base, uint32_t object, int32_t delta)
 {
-    auto* word = reinterpret_cast<volatile long*>(base + object + 4);
+    auto* word = reinterpret_cast<volatile GuestWord*>(base + object + 4);
     long seen = *word;
     for (;;)
     {

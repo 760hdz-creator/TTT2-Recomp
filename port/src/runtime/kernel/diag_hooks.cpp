@@ -892,7 +892,9 @@ bool Take(Target& t, Sample& s)
 
 bool Walk(Target& t, Sample& s)
 {
+#ifdef _WIN32
     __try
+#endif
     {
     CONTEXT hc{};
     hc.ContextFlags = CONTEXT_FULL;
@@ -929,7 +931,9 @@ bool Walk(Target& t, Sample& s)
     }
     return true;
     }
+#ifdef _WIN32
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+#endif
 }
 
 // A sample whose innermost host frame is a kernel wait / delay / yield stub (ntdll Nt* syscall

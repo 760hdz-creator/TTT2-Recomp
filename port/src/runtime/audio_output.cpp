@@ -141,6 +141,7 @@ static std::FILE* OpenAudioDump(uint32_t driver)
 // The keys as mmdeviceapi.h / functiondiscoverykeys_devpkey.h define them: no SDK library defines the first and the
 // last (uuid.lib, in CMake's default libraries, has only the adapter name's), so like the float subtype below all
 // three are spelled out.
+#ifdef _WIN32
 static const PROPERTYKEY ENDPOINT_FORM_FACTOR_KEY = {{0x1da5d803, 0xd492, 0x4edd, {0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}}, 0};
 static const PROPERTYKEY ADAPTER_NAME_KEY = {{0x026e516e, 0xb814, 0x414b, {0x83, 0xcd, 0x85, 0x6d, 0x6f, 0xef, 0x48, 0x22}}, 2};
 static const PROPERTYKEY DEVICE_FORMAT_KEY = {{0xf19f064d, 0x082c, 0x4e27, {0xbc, 0x73, 0x68, 0x82, 0xa1, 0xbb, 0x8e, 0x4c}}, 0};
@@ -220,6 +221,18 @@ static void LogOutputDevice(IXAudio2MasteringVoice* master)
     std::fprintf(stderr, "[snd-output] output device: %s, adapter \"%s\", format %s; XAudio2 mixes %u channels (mask %08lX) at %uHz\n",
                  form, adapter, format, details.InputChannels, (unsigned long)mask, details.InputSampleRate);
 }
+#else
+// Linux: the SDL output (xaudio2_sdl.cpp logs its device and driver when it opens it).
+static void LogOutputDevice(IXAudio2MasteringVoice* master)
+{
+    XAUDIO2_VOICE_DETAILS details{};
+    master->GetVoiceDetails(&details);
+    DWORD mask = 0;
+    master->GetChannelMask(&mask);
+    std::fprintf(stderr, "[snd-output] output device: SDL default; the mix is %u channels (mask %08lX) at %uHz\n",
+                 details.InputChannels, (unsigned long)mask, details.InputSampleRate);
+}
+#endif
 
 namespace {
 // 0.1.8 TEST 17: when XAudio2's passes come. It mixes 10 ms a pass (XAUDIO2_QUANTUM_DENOMINATOR 100 in xaudio2.h,

@@ -309,6 +309,9 @@ void Reader(HANDLE in, uint32_t generation)
 
 bool Launch()
 {
+#ifndef _WIN32
+    return false;       // Linux: no helper process (Start runs Steam in the game process)
+#else
     wchar_t self[MAX_PATH] = {};
     if (!GetModuleFileNameW(nullptr, self, MAX_PATH)) return false;
     SECURITY_ATTRIBUTES sa = { sizeof sa, nullptr, TRUE };
@@ -378,6 +381,7 @@ bool Launch()
     }
     g_in = fromChild;
     return true;
+#endif
 }
 
 // The last helper's process and pipes go (it is ended if it still runs: two helpers would share the Steam id).
@@ -476,6 +480,16 @@ bool Start(Receiver receiver)
     static std::mutex m;
     std::lock_guard l(m);
     if (Running()) return true;
+#ifndef _WIN32
+    // Linux: Steam in the game process. The helper exists on Windows because Steam Input hides the
+    // controllers from the process that initialises Steam; a Linux game started outside Steam is not hooked.
+    if (true)
+    {
+        g_inproc = true;
+        std::fprintf(stderr, "[steam] Steam in the game process (Linux)\n");
+        return direct::Start(receiver);
+    }
+#endif
     if (const char* e = std::getenv("TTT2_STEAM_INPROC"); e && *e == '1')
     {
         g_inproc = true;

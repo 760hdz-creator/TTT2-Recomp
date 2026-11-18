@@ -95,6 +95,7 @@ uint32_t KeysFingerprint()
     return f;
 }
 
+#ifdef _WIN32   // Linux has no GDI+: the game keeps its own (Xbox) icons there
 // ---- drawing (GDI+) ------------------------------------------------------------------------
 using namespace Gdiplus;
 
@@ -376,8 +377,10 @@ template <typename F> void PaintGlyph(uint8_t* rgba, uint32_t pitch, const Glyph
 // The controller atlas (BC3 512x512, tiled, FNV-1a 86748E22A730B2D1 over its guest bytes; measured
 // 2026-10-25) holds a PS3 pad, the Xbox 360 pad Controller Setup shows at (0, 220) 316x196, player
 // numbers and menu icons. Only the Xbox pad's rectangle is redrawn.
+#endif
 constexpr uint64_t kControllerHash = 0x86748E22A730B2D1ull;
 constexpr uint32_t kFmtDxt4_5 = 20, kAtlas = 512, kPadX = 0, kPadY = 220, kPadW = 316, kPadH = 196;
+#ifdef _WIN32
 
 // Left half of a pad's outline (body top plus grip); the right half mirrors it.
 void PadOutline(GraphicsPath& path, float top)
@@ -566,6 +569,7 @@ const wchar_t* PsName(Control c, bool ps5)
     }
 }
 
+#endif
 } // namespace
 
 void NoteInput(Device device)
@@ -575,6 +579,9 @@ void NoteInput(Device device)
 
 Style Current()
 {
+#ifndef _WIN32
+    return Style::Xbox;     // Linux: the icons cannot be repainted (no GDI+), so they are the game's own
+#endif
     const int setting = Setting();
     const Style style = setting >= 0 ? Style(setting) : Style(g_device.load());
     if (style == Style::Keyboard)
@@ -631,6 +638,9 @@ void DecodeBc2(const uint8_t* blocks, uint32_t blocksX, uint32_t blocksY, uint8_
 
 void Paint(Style style, uint8_t* rgba, uint32_t width, uint32_t height, uint32_t pitch)
 {
+#ifndef _WIN32
+    (void)style; (void)rgba; (void)width; (void)height; (void)pitch;
+#else
     if (style == Style::Xbox || width < kWidth || height < kHeight) return;
     StartGdiPlus();
     const bool ps = style == Style::PlayStation4 || style == Style::PlayStation5, ps5 = style == Style::PlayStation5;
@@ -670,6 +680,7 @@ void Paint(Style style, uint8_t* rgba, uint32_t width, uint32_t height, uint32_t
     }
     std::fprintf(stderr, "[prompts] %s icons painted (%d)\n",
                  ps5 ? "PS5" : ps ? "PS4" : "keyboard", painted);
+#endif
 }
 
 bool IsControllerAtlas(uint32_t format, uint32_t width, uint32_t height, bool tiled, const uint8_t* guest, size_t bytes)
@@ -684,6 +695,9 @@ bool IsControllerAtlas(uint32_t format, uint32_t width, uint32_t height, bool ti
 void PaintController(Style style, uint8_t* rgba, uint32_t width, uint32_t height, uint32_t pitch)
 {
     if (style == Style::Xbox || !rgba || width != 512 || height != 512 || pitch < width * 4) return;
+#ifndef _WIN32
+    return;             // Linux: no GDI+ (the game's own controller picture stays)
+#else
     StartGdiPlus();
     PaintRect(rgba, pitch, kPadX, kPadY, kPadW, kPadH, [&](Graphics& g, RectF) {
         if (style == Style::Keyboard) DrawKeyboard(g);
@@ -691,6 +705,7 @@ void PaintController(Style style, uint8_t* rgba, uint32_t width, uint32_t height
     });
     std::fprintf(stderr, "[prompts] controller picture painted (%s)\n",
                  style == Style::PlayStation5 ? "PS5" : style == Style::PlayStation4 ? "PS4" : "keyboard");
+#endif
 }
 
 } // namespace button_prompts

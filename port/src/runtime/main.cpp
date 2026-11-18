@@ -28,6 +28,14 @@
 #include <mutex>
 #include <filesystem>
 #include <vector>
+#ifndef _WIN32
+#include <csignal>
+#include <set>
+#include <spawn.h>
+#include <sys/resource.h>
+#include <sys/utsname.h>
+extern char** environ;
+#endif
 
 // 4 GiB reserved so (base + any 32-bit guest address) is always valid.
 // 4 GiB of guest space plus a 16 MiB zero tail: a garbage guest pointer near the top of the
@@ -201,6 +209,50 @@ void DumpAllStacks(const char* why)
 
 // The PC the log comes from: processor model, cores / threads, memory, Windows version (the graphics card is the
 // "[gpu] adapter" lines). Asked for by a developer reading player logs.
+#ifndef _WIN32
+// Linux: the same line from /proc and uname.
+static void LogSystem()
+{
+    int regs[4] = {};
+    char brand[49] = {};
+    __cpuid(regs, 0x80000000);
+    if (unsigned(regs[0]) >= 0x80000004u)
+        for (int i = 0; i < 3; ++i)
+        {
+            __cpuid(regs, 0x80000002 + i);
+            std::memcpy(brand + i * 16, regs, 16);
+        }
+    const char* name = brand;
+    while (*name == ' ') ++name;
+    for (size_t n = std::strlen(brand); n && brand[n - 1] == ' '; --n) brand[n - 1] = 0;
+    // Physical cores: the distinct (package, core) pairs of /proc/cpuinfo.
+    std::set<std::pair<int, int>> cores;
+    if (std::ifstream info("/proc/cpuinfo"); info)
+    {
+        std::string line;
+        int package = 0;
+        while (std::getline(info, line))
+        {
+            if (line.rfind("physical id", 0) == 0) package = std::atoi(line.c_str() + line.find(':') + 1);
+            else if (line.rfind("core id", 0) == 0) cores.emplace(package, std::atoi(line.c_str() + line.find(':') + 1));
+        }
+    }
+    MEMORYSTATUSEX mem{ sizeof(mem) };
+    GlobalMemoryStatusEx(&mem);
+    utsname os{};
+    uname(&os);
+    tm utc{};
+    char built[32] = "unknown";
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(GetModuleHandleW(nullptr));
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(reinterpret_cast<const uint8_t*>(dos) + dos->e_lfanew);
+    const __time64_t linked = nt->FileHeader.TimeDateStamp;    // the executable's modification time here
+    if (!_gmtime64_s(&utc, &linked)) std::strftime(built, sizeof(built), "%Y-%m-%d %H:%M UTC", &utc);
+    std::fprintf(stderr, "[system] game exe %s x64 Linux, built %s; processor: %s, %zu cores / %u threads; memory %.1f GB (%.1f GB free); "
+                         "%s %s\n",
+                 TTT2_VERSION_STR, built, *name ? name : "unknown", cores.size(), std::thread::hardware_concurrency(),
+                 double(mem.ullTotalPhys) / 1073741824.0, double(mem.ullAvailPhys) / 1073741824.0, os.sysname, os.release);
+}
+#else
 static void LogSystem()
 {
     int regs[4] = {};
@@ -243,6 +295,7 @@ static void LogSystem()
                  double(mem.ullTotalPhys) / 1073741824.0, double(mem.ullAvailPhys) / 1073741824.0,
                  (unsigned long)os.dwMajorVersion, (unsigned long)os.dwMinorVersion, (unsigned long)os.dwBuildNumber);
 }
+#endif
 
 // TTT2_STACKDUMP=<seconds>: after that delay, the dump above, then the process ends.
 static void StackDumpAfter(int seconds)
@@ -474,8 +527,13 @@ static std::string InstalledLayout(int argc)
     wchar_t self[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::wstring dir(self);
+#ifdef _WIN32
     dir.resize(dir.find_last_of(L'\\') + 1);
     const std::wstring image = dir + L"game\\tekken.img";
+#else
+    dir.resize(dir.find_last_of(L'/') + 1);
+    const std::wstring image = dir + L"game/tekken.img";
+#endif
     if (GetFileAttributesW(image.c_str()) == INVALID_FILE_ATTRIBUTES) return {};
     auto narrow = [](const std::wstring& w) {
         const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
@@ -610,8 +668,14 @@ void LogDrain(unsigned timeoutMs)
 // Guest entry call isolated in its own frame (no C++ unwinding objects) for __try/__except.
 static void RunGuest(PPCContext& ctx, uint8_t* base)
 {
+#ifdef _WIN32
     __try { _xstart(ctx, base); std::fprintf(stderr, "[runtime] _xstart returned\n"); }
     __except (FaultFilter(GetExceptionInformation())) { std::fprintf(stderr, "[runtime] guest faulted\n"); }
+#else
+    // Linux: no SEH; a guest fault reaches the unhandled-exception filter set in main (the crash report).
+    _xstart(ctx, base);
+    std::fprintf(stderr, "[runtime] _xstart returned\n");
+#endif
 }
 
 // The game's main thread (the guest's _xstart), for per-frame CPU cost reports (gpu_hw_d3d11.h).
@@ -627,6 +691,20 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 int main(int argc, char** argv)
 {
+#ifndef _WIN32
+    std::signal(SIGPIPE, SIG_IGN);     // Windows has no SIGPIPE: a closed pipe or socket is an error return there
+    // Linux: %LOCALAPPDATA% (settings.ini, saves, logs, the shader cache) is $XDG_DATA_HOME, else
+    // ~/.local/share - the files then go to .../TTT2Recomp as on Windows.
+    if (!std::getenv("LOCALAPPDATA"))
+    {
+        const char* xdg = std::getenv("XDG_DATA_HOME");
+        const char* home = std::getenv("HOME");
+        const std::string data = xdg && *xdg ? std::string(xdg) : std::string(home && *home ? home : ".") + "/.local/share";
+        std::error_code ignored;
+        std::filesystem::create_directories(data, ignored);
+        setenv("LOCALAPPDATA", data.c_str(), 0);
+    }
+#endif
     // The Steam helper process (kernel/steam_bridge.cpp): Steam lives there so Steam Input does
     // not hide the controllers from the game. Nothing of the game starts in it.
     if (argc >= 2 && std::strcmp(argv[1], "--steam-bridge") == 0) return steamnet::RunBridge(argc, argv);
@@ -681,6 +759,7 @@ int main(int argc, char** argv)
         GetModuleFileNameW(nullptr, self, MAX_PATH);
         const unsigned cores = std::thread::hardware_concurrency();
         std::wstring line = L"\"" + std::wstring(self) + L"\" --build-shaders \"\" \"\" " + std::to_wstring(cores > 3 ? cores / 2 : 1);
+#ifdef _WIN32
         STARTUPINFOW si = { sizeof si };
         PROCESS_INFORMATION pi = {};
         if (CreateProcessW(self, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr, nullptr, &si, &pi))
@@ -689,6 +768,20 @@ int main(int argc, char** argv)
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
         }
+#else
+        // Linux: the same child, niced, never waited for (SIGCHLD ignored: no zombie).
+        const std::string exe = Win32Utf8(self), threads = std::to_string(cores > 3 ? cores / 2 : 1);
+        char* args[] = { const_cast<char*>(exe.c_str()), const_cast<char*>("--build-shaders"), const_cast<char*>(""),
+                         const_cast<char*>(""), const_cast<char*>(threads.c_str()), nullptr };
+        std::signal(SIGCHLD, SIG_IGN);
+        pid_t pid = 0;
+        if (posix_spawn(&pid, exe.c_str(), nullptr, nullptr, args, environ) == 0)
+        {
+            setpriority(PRIO_PROCESS, id_t(pid), 10);
+            std::fprintf(stderr, "[shaders] the shader prebuild is not current - building in the background (process %d)\n", int(pid));
+        }
+        (void)line;
+#endif
     }
 
     // Timer resolution. Since Windows 10 2004 a process that never calls timeBeginPeriod
@@ -699,6 +792,7 @@ int main(int argc, char** argv)
     // while the CP slept, and the game advanced ~16.7 ticks/s. Also opt out of Windows 11
     // power throttling, which may ignore the request for occluded windows.
     // TTT2_TIMER_RES=0 keeps the old default resolution for A/B measurement.
+#ifdef _WIN32
     if (const char* tr = std::getenv("TTT2_TIMER_RES"); !tr || std::strcmp(tr, "0") != 0)
     {
         PROCESS_POWER_THROTTLING_STATE throttling{};
@@ -723,6 +817,7 @@ int main(int argc, char** argv)
     }
     else
         std::fputs("[runtime] timer resolution: default (TTT2_TIMER_RES=0)\n", stderr);
+#endif
     LogSystem();
 
     // 1) Reserve AND commit the whole guest address space up front (as Unleashed does).
@@ -780,6 +875,9 @@ int main(int argc, char** argv)
                         : "C:/ttt2/re/decrypted/Default_patched_tu3.bin";
     std::ifstream img(imgPath, std::ios::binary);
     if (!img) { std::fprintf(stderr, "cannot open image: %s\n", imgPath); return 1; }
+#ifndef _WIN32
+    Win32PrepareHostWrite(base + PPC_IMAGE_BASE, PPC_IMAGE_SIZE);   // read(2) into write-watched pages fails (EFAULT) instead of faulting
+#endif
     img.read(reinterpret_cast<char*>(base + PPC_IMAGE_BASE), PPC_IMAGE_SIZE);
     std::fprintf(stderr, "[runtime] loaded %s (%llu bytes) at guest 0x%llX\n",
                  imgPath, (unsigned long long)img.gcount(), (unsigned long long)PPC_IMAGE_BASE);
