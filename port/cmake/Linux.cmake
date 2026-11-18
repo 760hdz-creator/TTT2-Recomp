@@ -34,6 +34,11 @@ set(TTT2_PPC_PREBUILT "" CACHE FILEPATH "Existing Linux PPC archive (skips compi
 # Keep local paths out of the binary (asserts and __FILE__).
 add_compile_options("-ffile-prefix-map=${CMAKE_SOURCE_DIR}=port" "-ffile-prefix-map=${CMAKE_BINARY_DIR}=build")
 
+# clang-cl defaults that change generated code: no strict aliasing (-relaxed-aliasing) and MSVC
+# volatile (acquire / release). The Windows build gets both implicitly; the generated PPC code's
+# loads and stores are volatile, so these keep both builds' code alike.
+set(TTT2_MSVC_SEMANTICS -fno-strict-aliasing -fms-volatile)
+
 # --- Recompiled game code -------------------------------------------------------------------
 if(TTT2_PPC_PREBUILT)
     add_library(tekken_ppc STATIC IMPORTED GLOBAL)
@@ -61,7 +66,7 @@ else()
     # Same code generation as the Windows release (O1, x86-64-v2, no FMA contraction), so both
     # simulate the same frames for rollback / lockstep online play.
     target_compile_options(tekken_ppc PRIVATE "-O${TTT2_PPC_OPT_LEVEL}" "-march=${TTT2_PPC_MARCH}"
-        -ffp-contract=off -Wno-everything)
+        -ffp-contract=off -Wno-everything ${TTT2_MSVC_SEMANTICS})
     target_compile_options(tekken_ppc PRIVATE -finline)
 endif()
 
@@ -115,7 +120,7 @@ target_compile_definitions(tekken_recomp PRIVATE
     TTT2_VERSION_STR="${TTT2_VERSION}" TTT2_UPDATE_REPO="octagram-labs-group/TTT2-Recomp"
     TTT2_UPDATE_FORGE_REPO="8gramlabs/TTT2-Recomp")
 # -fdeclspec: __declspec(noinline) etc.; msvc_crt.h: the MSVC CRT spellings in every file.
-target_compile_options(tekken_recomp PRIVATE -O2 -Wno-everything -fdeclspec
+target_compile_options(tekken_recomp PRIVATE -O2 -Wno-everything -fdeclspec ${TTT2_MSVC_SEMANTICS}
     "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${RT}/linux/msvc_crt.h>")
 set_source_files_properties("${TTT2_KERNEL_STUBS}" PROPERTIES GENERATED TRUE)
 

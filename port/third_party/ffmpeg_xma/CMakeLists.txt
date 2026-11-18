@@ -22,7 +22,7 @@ if(NOT DEFINED FFMPEG_BUILD)
     endif()
 endif()
 if(NOT EXISTS "${FFMPEG_BUILD}/config.h")
-    message(FATAL_ERROR "FFmpeg configuration missing at ${FFMPEG_BUILD}; run tools/configure_ffmpeg_native.sh on Linux")
+    message(FATAL_ERROR "FFmpeg configuration missing at ${FFMPEG_BUILD}; run tools/configure_ffmpeg_linux.sh on Linux")
 endif()
 if(WIN32)
     include(${CMAKE_CURRENT_LIST_DIR}/sources.cmake)
@@ -144,8 +144,9 @@ else()
     target_compile_options(ttt2_ffmpeg PRIVATE -O2)
 endif()
 set_target_properties(ttt2_ffmpeg PROPERTIES C_STANDARD 17)
-if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+# Linux: keep local paths out of the binary (FFmpeg asserts use __FILE__).
+if(NOT WIN32)
     target_compile_options(ttt2_ffmpeg PRIVATE
-        "/clang:-ffile-prefix-map=${FFMPEG_SRC}=ffmpeg"
-        "/clang:-ffile-prefix-map=${FFMPEG_BUILD}=ffmpeg-build")
+        "-ffile-prefix-map=${FFMPEG_SRC}=ffmpeg"
+        "-ffile-prefix-map=${FFMPEG_BUILD}=ffmpeg-build")
 endif()

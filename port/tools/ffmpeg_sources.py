@@ -41,6 +41,9 @@ for feature in required_features:
     if cfg.get(feature) != "yes":
         raise SystemExit(f"native FFmpeg configuration is missing {feature}")
 
+# Note: PR #47 changed this selection (subdirectory Makefiles, !CONFIG_ keys, COMPAT_OBJS) for
+# the Linux build. Regenerating the Windows sources.cmake with it may give a different list than
+# the checked-in one: diff the result before committing it.
 def objs_for(lib):
     files = []
     makefiles = [src / lib / "Makefile"] + [src / lib / name / "Makefile"

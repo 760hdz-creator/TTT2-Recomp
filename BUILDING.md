@@ -101,7 +101,8 @@ build is not affected by any of it. On Linux:
    DXVK Native into `~/.cache/ttt2-linux`, configures FFmpeg, then the game:
    `port/build-linux/tekken_recomp`. The inputs can live elsewhere: `TTT2_PPC_DIR`, `TTT2_XENON_DIR`,
    `TTT2_FFMPEG_SRC`, `TTT2_STEAMWORKS`. Clang is required (the generated code uses Clang builtins);
-   the recompiled code is built like the Windows release (`-O1 -march=x86-64-v2 -ffp-contract=off`).
+   the recompiled code is built like the Windows release (`-O1 -march=x86-64-v2 -ffp-contract=off`,
+   plus clang-cl's `-fno-strict-aliasing -fms-volatile`).
 
 ### Running
 
@@ -112,6 +113,9 @@ TTT2_VFS_ROOT=<install>/game TTT2_GPU_HW=1 port/build-linux/tekken_recomp <insta
 ```
 
 Settings, saves and logs go to `$XDG_DATA_HOME/TTT2Recomp` (else `~/.local/share/TTT2Recomp`), the
-Linux counterpart of `%LOCALAPPDATA%\TTT2Recomp`. DXVK and vkd3d-shader are found through the build's
+Linux counterpart of `%LOCALAPPDATA%\TTT2Recomp`. Write watch (which guest pages the CPU wrote) keeps guest pages
+read-only between writes, which can need many memory mappings: if the log says "write watch off"
+(`vm.max_map_count` reached), raise that sysctl; the game still runs, with textures re-uploaded on
+every use. DXVK and vkd3d-shader are found through the build's
 run path; for a copy elsewhere put `libdxvk_d3d11.so`, `libdxvk_dxgi.so`, `libvkd3d-shader.so.1`
 and `libsteam_api.so` next to the executable or in a `lib/` folder beside it (its run path has both).
