@@ -11,6 +11,7 @@
 #     none of it may be published, so new files must be let in explicitly. ---
 /*
 !/.gitignore
+!/.gitattributes
 !/README.md
 !/BUILDING.md
 !/FIGHTING_LOUNGE.md
@@ -27,11 +28,16 @@
 !/port/src/
 !/port/tools/
 !/port/third_party/
+!/port/cmake/
 
 /tools/*
 !/tools/*.cmd
 !/tools/patches/
 !/tools/x_decompress/
+# Linux build helpers
+!/tools/configure_ffmpeg_linux.sh
+!/tools/prepare_dxvk_native.py
+!/tools/build_linux.sh
 
 # The recompiler configuration only (addresses and jump tables, no game bytes).
 /re/*

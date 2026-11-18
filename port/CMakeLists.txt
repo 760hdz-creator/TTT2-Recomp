@@ -3,6 +3,12 @@ project(tekken_recomp CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Native Linux build: its own target list in cmake/Linux.cmake (the rest of this file is Windows).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include("${CMAKE_CURRENT_LIST_DIR}/cmake/Linux.cmake")
+    return()
+endif()
 option(TTT2_LOCAL_SAVES "Enable the experimental persistent local save container" OFF)
 
 # Recompiler output + XenonRecomp runtime headers (generated / third-party, not in repo).

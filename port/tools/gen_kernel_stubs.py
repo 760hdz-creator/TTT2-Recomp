@@ -8,6 +8,17 @@ OUT = r"D:\Projects\Tekken Tag Tournament 2 (USA, Europe)\port\src\runtime\kerne
 
 RUNTIME = r"D:\Projects\Tekken Tag Tournament 2 (USA, Europe)\port\src\runtime"
 
+# Optional overrides (the Linux build generates its stubs into its build folder).
+import argparse
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--ppc-dir")
+_ap.add_argument("--runtime")
+_ap.add_argument("--output")
+_args = _ap.parse_args()
+PPC = _args.ppc_dir or PPC
+RUNTIME = _args.runtime or RUNTIME
+OUT = _args.output or OUT
+
 # Functions with real hand-written implementations must NOT get a stub (would duplicate-define).
 impl_pat = re.compile(rb"PPC_FUNC\(__imp__([A-Za-z0-9_]+)\)")
 implemented = set()
