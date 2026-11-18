@@ -130,7 +130,10 @@ const HANDLE kCurrentThread = reinterpret_cast<HANDLE>(intptr_t(-2));
 
 Object* Obj(HANDLE h)
 {
-    if (!h || h == INVALID_HANDLE_VALUE || h == kCurrentThread) return nullptr;
+    // Pseudo-handles are never objects: the current process/thread (-1, -2) and the standard handles
+    // (GetStdHandle: -10..-12, also as zero-extended DWORDs).
+    const intptr_t v = reinterpret_cast<intptr_t>(h);
+    if (!h || (v < 0 && v >= -64) || (v >= intptr_t(0xFFFFFFC0) && v <= intptr_t(0xFFFFFFFF))) return nullptr;
     return static_cast<Object*>(h);
 }
 template <typename T> T* As(HANDLE h, Object::Kind kind)
@@ -1321,6 +1324,17 @@ int Win32HandleFd(HANDLE h)
 }
 std::string Win32HandlePath(HANDLE h)
 {
+    int fd = -1;
+    if (h == GetStdHandle(STD_OUTPUT_HANDLE)) fd = 1;
+    else if (h == GetStdHandle(STD_ERROR_HANDLE)) fd = 2;
+    else if (h == GetStdHandle(STD_INPUT_HANDLE)) fd = 0;
+    if (fd >= 0)
+    {
+        char link[64], target[4096];
+        std::snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+        const ssize_t n = readlink(link, target, sizeof target - 1);
+        return n > 0 ? std::string(target, size_t(n)) : std::string();
+    }
     auto* f = As<FileObject>(h, Object::Kind::File);
     return f ? f->path : std::string();
 }
@@ -1367,8 +1381,8 @@ BOOL ReadFile(HANDLE h, void* buffer, DWORD bytes, DWORD* got, OVERLAPPED* overl
 BOOL WriteFile(HANDLE h, const void* buffer, DWORD bytes, DWORD* written, OVERLAPPED* overlapped)
 {
     int fd = -1;
-    if (h == reinterpret_cast<HANDLE>(intptr_t(STD_OUTPUT_HANDLE))) fd = 1;
-    else if (h == reinterpret_cast<HANDLE>(intptr_t(STD_ERROR_HANDLE))) fd = 2;
+    if (h == GetStdHandle(STD_OUTPUT_HANDLE)) fd = 1;
+    else if (h == GetStdHandle(STD_ERROR_HANDLE)) fd = 2;
     FileObject* f = fd < 0 ? As<FileObject>(h, Object::Kind::File) : nullptr;
     if (written) *written = 0;
     if (fd < 0 && !f) { t_lastError = ERROR_INVALID_HANDLE; return FALSE; }
@@ -1434,9 +1448,9 @@ BOOL FlushFileBuffers(HANDLE h)
 DWORD GetFileType(HANDLE h)
 {
     int fd = -1;
-    if (h == reinterpret_cast<HANDLE>(intptr_t(STD_OUTPUT_HANDLE))) fd = 1;
-    else if (h == reinterpret_cast<HANDLE>(intptr_t(STD_ERROR_HANDLE))) fd = 2;
-    else if (h == reinterpret_cast<HANDLE>(intptr_t(STD_INPUT_HANDLE))) fd = 0;
+    if (h == GetStdHandle(STD_OUTPUT_HANDLE)) fd = 1;
+    else if (h == GetStdHandle(STD_ERROR_HANDLE)) fd = 2;
+    else if (h == GetStdHandle(STD_INPUT_HANDLE)) fd = 0;
     else if (auto* f = As<FileObject>(h, Object::Kind::File)) fd = f->fd;
     struct stat st;
     if (fd < 0 || fstat(fd, &st)) return FILE_TYPE_UNKNOWN;
