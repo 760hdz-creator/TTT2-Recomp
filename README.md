@@ -6,6 +6,7 @@
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest"><img src="https://img.shields.io/gitea/v/release/8gramlabs/TTT2-Recomp?gitea_url=https%3A%2F%2Fgit.8gramlabs.com&style=for-the-badge&color=e8601c&label=latest" alt="Latest release"></a>
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues"><img src="https://img.shields.io/gitea/issues/open/8gramlabs/TTT2-Recomp?gitea_url=https%3A%2F%2Fgit.8gramlabs.com&style=for-the-badge&color=3b82f6" alt="Open issues"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 and 11">
+  <a href="#linux-beta"><img src="https://img.shields.io/badge/Linux-beta-fcc624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux (beta)"></a>
 </p>
 
 <p align="center">
@@ -15,6 +16,7 @@
 
 <p align="center">
   <a href="#install"><b>Install</b></a> &nbsp;•&nbsp;
+  <a href="#linux-beta"><b>Linux</b></a> &nbsp;•&nbsp;
   <a href="#whats-new-in-0215"><b>What's new</b></a> &nbsp;•&nbsp;
   <a href="#all-patch-notes"><b>Patch notes</b></a> &nbsp;•&nbsp;
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Bug:%20"><b>Report a bug</b></a> &nbsp;•&nbsp;
@@ -67,6 +69,20 @@
 > [!IMPORTANT]
 > **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
 
+## Linux (beta)
+
+A native Linux build (x86_64) is on each release since 0.2.15: `ttt2-<version>-linux-x86_64.tar.gz`. It's the same game and the same online code as the Windows version, so Linux and Windows players should be able to meet online.
+
+1. Run the Windows installer once (on a Windows PC) and copy its `game` folder (by default `C:\Program Files\Tekken Tag Tournament 2\game`). There's no Linux installer yet; running `ttt2_setup.exe` under Wine or Proton hasn't been tested.
+2. Download **ttt2-<version>-linux-x86_64.tar.gz** from the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page and unpack it.
+3. Start it with `./ttt2.sh /path/to/game` the first time (it links that folder as `./game`), then just `./ttt2.sh`.
+
+- **Needs:** glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13, Arch or newer), a Vulkan driver (Mesa or NVIDIA), and the Steam client for online play. SDL3, DXVK and the other libraries are in the archive.
+- Settings, saves, logs and music are in `~/.local/share/TTT2Recomp` instead of `%LOCALAPPDATA%\TTT2Recomp`.
+- **Not on Linux yet:** the in-game updater (download new versions from Releases), Discord, the Fighting Lounge's courtyard view (the lounge uses its menu list) and PlayStation/keyboard button icons.
+- **It's a beta:** it has only been tested booting to the attract mode. Controllers, online matches and gameplay on real hardware are untested, so please [report](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Linux:%20) how it goes.
+- Building it yourself: see the Linux section of [BUILDING.md](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/src/branch/linux/BUILDING.md) (branch `linux`).
+
 ## Custom music (TEKKEN TUNES)
 
 TEKKEN TUNES (on the main menu) can play your own music files in place of the game's music, as on the Xbox 360.
@@ -93,6 +109,7 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 
 - **Online is back on the 0.2.12 code, with PAIR PLAY, the rematch menu and the new graphics options.** 0.2.14 had gone back to 0.2.11's online code; 0.2.15 returns to the newer one for good.
 - **Everyone needs 0.2.15 (or 0.2.12/0.2.13) to meet online.** 0.2.11 and 0.2.14 show OTHER VERSION and find nobody. Update with the in-game updater, or download 0.2.15 below.
+- **Linux (beta).** A native Linux build is on the release page. See [Linux (beta)](#linux-beta).
 - Community server hosts: keep `ttt2-fork-12-rollback` in `accepted_protocols`.
 
 ## All patch notes
