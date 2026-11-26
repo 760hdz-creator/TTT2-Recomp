@@ -12,7 +12,6 @@
 <p align="center">
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest"><img src=".github/assets/download.png" alt="Download for Windows" width="520"></a><br>
   <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest"><img src="https://git.8gramlabs.com/badge/8gramlabs/TTT2-Recomp/downloads.svg" alt="Downloads"></a>
-  <br><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 </p>
 
 <p align="center">
