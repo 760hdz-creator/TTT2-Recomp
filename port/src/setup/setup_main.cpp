@@ -1359,8 +1359,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
                 ok = true;
             } else {
                 DeleteFileW((data + L"\\version.txt").c_str());   // written again only when this run finishes
-                if (LooksLikeInstall(data)) ok = RunUpdate(&g_job);
-                if (!ok && !game.empty() && !tu.empty()) { g_job.error.clear(); ok = Install(&g_job); }
+                const bool installed = LooksLikeInstall(data);
+                if (installed) ok = RunUpdate(&g_job);
+                // A full install only where there is none yet, or over game files of another version: over a
+                // running game (a locked file) it would fail and take back every file it wrote, game files too.
+                const bool reinstall = !installed || g_job.error.find(L"do not match") != std::wstring::npos;
+                if (!ok && reinstall && !game.empty() && !tu.empty()) { g_job.error.clear(); ok = Install(&g_job); }
                 else if (!ok && g_job.error.empty())
                     g_job.error = L"Pick your Tekken Tag Tournament 2 disc image and Title Update 3 again on the game's page.";
             }
