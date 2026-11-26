@@ -8,7 +8,7 @@
       "role": "game",
       "label": "Your disc image (.iso) of Tekken Tag Tournament 2 for the Xbox 360.",
       "formats": [{ "type": "file", "extensions": ["iso"] }],
-      "check": { "xdvdfs": "Default.xex" }
+      "check": { "ids": ["4E4D0859"] }
     },
     {
       "id": "update",
