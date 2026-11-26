@@ -78,6 +78,7 @@ struct InstallJob {
     bool         ok = false;
     std::wstring error;
     HANDLE       log = INVALID_HANDLE_VALUE;   // /silent only
+    bool         progressLines = false;        // --prepare: log is stdout, as "progress 0.42 Text" lines
     std::vector<std::wstring> written;         // files this run created, removed again on failure
 
     void Set(int p, const std::wstring& s) {
@@ -87,12 +88,13 @@ struct InstallJob {
         if (dlg) {
             PostMessageW(dlg, WM_APP_PROGRESS, 0, 0);
         } else if (log != INVALID_HANDLE_VALUE) {
-            std::wstring w = s + L"\r\n";
+            std::wstring w = s + (progressLines ? L"\n" : L"\r\n");
             int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
             std::string utf8((size_t)(n > 0 ? n : 0), '\0');
             if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &utf8[0], n, nullptr, nullptr);
             char head[16];
-            int hn = _snprintf_s(head, sizeof head, _TRUNCATE, "[%3d%%] ", p);
+            int hn = progressLines ? _snprintf_s(head, sizeof head, _TRUNCATE, "progress %.2f ", p / 100.0)
+                                   : _snprintf_s(head, sizeof head, _TRUNCATE, "[%3d%%] ", p);
             DWORD put = 0;
             if (hn > 0) WriteFile(log, head, (DWORD)hn, &put, nullptr);
             if (!utf8.empty()) WriteFile(log, utf8.data(), (DWORD)utf8.size(), &put, nullptr);
@@ -246,8 +248,32 @@ static bool Fail(InstallJob* job, const std::wstring& why) {
     return false;
 }
 
+// RecompLauncher (--prepare / --play): the game lives in the launcher's data folder, which has no
+// Add or remove programs entry; its version.txt, written last, says which version is set up there.
+static bool g_portable = false;
+
+static std::wstring ReadVersionFile(const std::wstring& dir) {
+    std::wstring v;
+    FILE* f = nullptr;
+    if (!_wfopen_s(&f, (dir + L"\\version.txt").c_str(), L"r") && f) {
+        char b[64] = "";
+        if (fgets(b, sizeof b, f))
+            for (char* c = b; *c && *c != '\r' && *c != '\n'; c++) v += wchar_t(*c);
+        fclose(f);
+    }
+    return v;
+}
+
 // Add or remove programs (HKLM): written by an install, refreshed by an update.
 static void Register(const std::wstring& dest) {
+    if (g_portable) {
+        FILE* f = nullptr;
+        if (!_wfopen_s(&f, (dest + L"\\version.txt").c_str(), L"w") && f) {
+            fprintf(f, "%ls\n", TTT2_VERSION_W);
+            fclose(f);
+        }
+        return;
+    }
     const std::wstring game = dest + L"\\" + kGameExeName, uninst = dest + L"\\" + kUninstallExe;
     HKEY k = nullptr;
     if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, kRegKey, 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr) != ERROR_SUCCESS) return;
@@ -1272,6 +1298,83 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
     const wchar_t* selfName = wcsrchr(selfPath, L'\\');
     selfName = selfName ? selfName + 1 : selfPath;
     const bool amUninstaller = _wcsicmp(selfName, kUninstallExe) == 0 || HasArg(cmdline, L"/uninstall");
+
+    // RecompLauncher: --prepare --game=<disc.iso> --tu=<title update> --data=<folder> sets the game up
+    // in that folder with no window ("progress 0.42 Text" lines on stdout; a new version only replaces
+    // the port's files there, no disc needed); --play --data=<folder> starts it and waits for it.
+    if (!amUninstaller) {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        std::wstring game, tu, data;
+        bool prepare = false, play = false;
+        for (int i = 1; i < argc; ++i) {
+            if (!wcsncmp(argv[i], L"--game=", 7)) game = argv[i] + 7;
+            else if (!wcsncmp(argv[i], L"--tu=", 5)) tu = argv[i] + 5;
+            else if (!wcsncmp(argv[i], L"--data=", 7)) data = argv[i] + 7;
+            else if (!wcscmp(argv[i], L"--prepare")) prepare = true;
+            else if (!wcscmp(argv[i], L"--play")) play = true;
+        }
+        if (argv) LocalFree(argv);
+        if (play) {
+            CoUninitialize();
+            if (data.empty() || !LooksLikeInstall(data)) return 2;
+            const std::wstring exe = data + L"\\" + kGameExeName;
+            std::wstring cmd = L"\"" + exe + L"\"";
+            STARTUPINFOW si = { sizeof si };
+            PROCESS_INFORMATION pi = {};
+            HANDLE jobObj = CreateJobObjectW(nullptr, nullptr);
+            if (!CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, data.c_str(), &si, &pi))
+                return 1;
+            if (jobObj) AssignProcessToJobObject(jobObj, pi.hProcess);
+            ResumeThread(pi.hThread);
+            CloseHandle(pi.hThread);
+            DWORD code = 1;
+            for (HANDLE p = pi.hProcess; p;) {   // also when the game starts itself again
+                WaitForSingleObject(p, INFINITE);
+                GetExitCodeProcess(p, &code);
+                CloseHandle(p);
+                p = nullptr;
+                JOBOBJECT_BASIC_PROCESS_ID_LIST l = {};
+                if (jobObj && QueryInformationJobObject(jobObj, JobObjectBasicProcessIdList, &l, sizeof l, nullptr) && l.NumberOfProcessIdsInList)
+                    p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)l.ProcessIdList[0]);
+            }
+            if (jobObj) CloseHandle(jobObj);
+            return (int)code;
+        }
+        if (prepare) {
+            g_portable = true;
+            InitializeCriticalSection(&g_job.lock);
+            g_job.dlg = nullptr;
+            g_job.iso = game;
+            g_job.tu = tu;
+            g_job.dest = data;
+            g_job.scDesktop = g_job.scStartMenu = false;
+            g_job.log = GetStdHandle(STD_OUTPUT_HANDLE);
+            g_job.progressLines = true;
+            bool ok = false;
+            if (data.empty()) {
+                g_job.error = L"--prepare needs --data=<folder>.";
+            } else if (LooksLikeInstall(data) && ReadVersionFile(data) == TTT2_VERSION_W) {
+                g_job.Set(100, L"Already set up");
+                ok = true;
+            } else {
+                DeleteFileW((data + L"\\version.txt").c_str());   // written again only when this run finishes
+                if (LooksLikeInstall(data)) ok = RunUpdate(&g_job);
+                if (!ok && !game.empty() && !tu.empty()) { g_job.error.clear(); ok = Install(&g_job); }
+                else if (!ok && g_job.error.empty())
+                    g_job.error = L"Pick your Tekken Tag Tournament 2 disc image and Title Update 3 again on the game's page.";
+            }
+            if (!ok) {
+                const std::wstring line = g_job.error + L"\n";
+                std::string u(WideCharToMultiByte(CP_UTF8, 0, line.c_str(), (int)line.size(), nullptr, 0, nullptr, nullptr), '\0');
+                WideCharToMultiByte(CP_UTF8, 0, line.c_str(), (int)line.size(), &u[0], (int)u.size(), nullptr, nullptr);
+                DWORD put = 0;
+                WriteFile(g_job.log, u.data(), (DWORD)u.size(), &put, nullptr);
+            }
+            CoUninitialize();
+            return ok ? 0 : 1;
+        }
+    }
 
     int rc = 0;
     // /silent <disc.iso> <title update> <install folder> [dlc folder]: the same install with no UI and
