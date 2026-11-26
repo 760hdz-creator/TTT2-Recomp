@@ -1,0 +1,114 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "TTT2 Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your disc image (.iso) of Tekken Tag Tournament 2 for the Xbox 360.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "xdvdfs": "Default.xex" }
+    },
+    {
+      "id": "update",
+      "role": "update",
+      "label": "Title Update 3 for the Xbox 360 game: the file TU_174Q22P_0000008000000.00000000000O2.",
+      "formats": [{ "type": "file" }]
+    }
+  ],
+  "start": {
+    "program": ["ttt2_setup.exe"],
+    "args": ["--play", "--data={data}"]
+  },
+  "prepare": {
+    "program": ["ttt2_setup.exe"],
+    "args": ["--prepare", "--game={input:game}", "--tu={input:update}", "--data={data}"],
+    "label": "Builds the game from your disc and title update (about 13 GB)",
+    "done": ["{data}/Tekken Tag Tournament 2.exe", "{data}/game/tekken.img", "{data}/version.txt"],
+    "keeps_copy": true
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{local}/TTT2Recomp/settings.ini" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "mode", "label": "Window", "group": "Display",
+      "help": "Borderless covers the screen without changing its resolution.",
+      "choices": [
+        { "label": "Windowed", "set": { "Display/Mode": "0" } },
+        { "label": "Borderless", "set": { "Display/Mode": "1" } },
+        { "label": "Fullscreen", "set": { "Display/Mode": "2" } }
+      ],
+      "defaults": { "Display/Mode": "0" }
+    },
+    {
+      "id": "scale", "label": "Render scale", "group": "Graphics",
+      "help": "What the game draws at, against the window size. Higher is sharper and needs a faster graphics card.",
+      "choices": [
+        { "label": "100%", "set": { "Graphics/RenderScale": "100" } },
+        { "label": "125%", "set": { "Graphics/RenderScale": "125" } },
+        { "label": "150%", "set": { "Graphics/RenderScale": "150" } },
+        { "label": "200%", "set": { "Graphics/RenderScale": "200" } }
+      ],
+      "defaults": { "Graphics/RenderScale": "100" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Graphics",
+      "help": "Off allows tearing, for the lowest input lag.",
+      "choices": [
+        { "label": "On", "set": { "Graphics/VSync": "1" } },
+        { "label": "Off", "set": { "Graphics/VSync": "0" } }
+      ],
+      "defaults": { "Graphics/VSync": "1" }
+    },
+    {
+      "id": "aa", "label": "Anti-aliasing", "group": "Graphics",
+      "help": "Smooths jagged edges.",
+      "choices": [
+        { "label": "Off", "set": { "Graphics/AntiAliasing": "0" } },
+        { "label": "FXAA", "set": { "Graphics/AntiAliasing": "1" } },
+        { "label": "SMAA", "set": { "Graphics/AntiAliasing": "2" } }
+      ],
+      "defaults": { "Graphics/AntiAliasing": "0" }
+    },
+    {
+      "id": "quickstart", "label": "Logos and intro", "group": "Game",
+      "help": "Skip the logos and the intro movie at start.",
+      "choices": [
+        { "label": "Shown", "set": { "Game/QuickStart": "0" } },
+        { "label": "Skipped", "set": { "Game/QuickStart": "1" } }
+      ],
+      "defaults": { "Game/QuickStart": "0" }
+    },
+    {
+      "id": "inputdelay", "label": "Offline input delay", "group": "Game",
+      "help": "The game's own 2-frame input delay in offline play.",
+      "choices": [
+        { "label": "Removed", "set": { "Game/InputDelay": "0" } },
+        { "label": "Original", "set": { "Game/InputDelay": "1" } }
+      ],
+      "defaults": { "Game/InputDelay": "0" }
+    }
+  ],
+  "folders": {
+    "game": [{ "path": "{data}" }],
+    "saves": [{ "path": "{local}/TTT2Recomp/saves" }],
+    "logs": [{ "path": "{local}/TTT2Recomp" }]
+  },
+  "saves": ["{local}/TTT2Recomp/saves", "{local}/TTT2Recomp/settings.ini"],
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your profiles and saved games.", "open": "saves" },
+    { "id": "logs", "label": "Logs", "help": "The game's log (log.txt), for bug reports.", "open": "logs" }
+  ],
+  "exit_codes": {
+    "2": "The game isn't set up yet. Press Set Up Again on the game's page."
+  },
+  "system": {
+    "windows": { "version": "10" }
+  }
+}
