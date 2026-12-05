@@ -302,4 +302,19 @@ This project is built on **[shihabal3amri/tekken-tag-tournament-2-pc](https://gi
 
 ## Legal
 
-Unofficial fan project, not affiliated with or endorsed by Bandai Namco or Microsoft. Tekken and all related characters and content are the property of their respective owners.
+This is an unofficial fan project. It isn't made, approved or supported by Bandai Namco or Microsoft. *Tekken*,
+*Tekken Tag Tournament 2* and all related characters and content belong to their respective owners. Xbox and
+Xbox 360 are trademarks of Microsoft.
+
+- **No game files are included.** This repository and the installer only have original source code, build scripts
+  and settings. They contain no game program, recompiled game code, graphics, sound, video or text. The game files
+  are built on your own PC.
+- **You need to own the game.** The installer only works with your own Xbox 360 disc image of *Tekken Tag
+  Tournament 2*. Please don't ask for or share game files or disc images here. Those issues will be closed.
+- **No piracy.** This project doesn't help anyone get the game. To read the game's code, the tools unpack the program
+  from your own disc on your own PC, the same way other Xbox 360 recompilation projects do.
+- **Screenshots** in `assets/screens/` were taken with this project running the author's own copy of the game.
+  They're only here to show progress.
+- **Custom music** you add with TEKKEN TUNES is your own; don't share copyrighted music through this project.
+- **Rights holders:** if you have a concern, please open an issue or contact the maintainer, and it will be handled
+  quickly.
