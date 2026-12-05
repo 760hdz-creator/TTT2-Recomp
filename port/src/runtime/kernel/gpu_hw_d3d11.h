@@ -643,6 +643,19 @@ public:
         WideCharToMultiByte(CP_UTF8, 0, adesc.Description, -1, name, sizeof(name) - 1, nullptr, nullptr);
         std::fprintf(stderr, "[gpu-hw] active on %s (feature level %X), mode=%s\n", name, (unsigned)actual,
                      RequestedMode() == Mode::Compare ? "compare" : "on");
+        {
+            // GitHub #1 (frame drops on an i5-8365U + UHD 620): what the driver offers for moving D3D11 work off the
+            // command processor thread - command lists recorded by the driver itself, and NO_OVERWRITE maps of the
+            // dynamic rings (constant buffers / buffer SRVs), which a deferred context would need.
+            D3D11_FEATURE_DATA_THREADING th{};
+            D3D11_FEATURE_DATA_D3D11_OPTIONS op{};
+            const bool thOk = SUCCEEDED(device_->CheckFeatureSupport(D3D11_FEATURE_THREADING, &th, sizeof(th)));
+            const bool opOk = SUCCEEDED(device_->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &op, sizeof(op)));
+            std::fprintf(stderr, "[gpu-hw] driver: command lists %s, concurrent creates %s; no-overwrite maps: constant buffers %s, "
+                         "buffer SRVs %s\n", !thOk ? "?" : th.DriverCommandLists ? "yes" : "no", !thOk ? "?" : th.DriverConcurrentCreates ? "yes" : "no",
+                         !opOk ? "?" : op.MapNoOverwriteOnDynamicConstantBuffer ? "yes" : "no",
+                         !opOk ? "?" : op.MapNoOverwriteOnDynamicBufferSRV ? "yes" : "no");
+        }
         // GitHub #1 / forge #10: the draw viewport is SurfaceH rows tall while the targets hold only
         // the rows in use (768 in a fight). Intel drivers (HD/UHD 620/630, Ice Lake UHD) drop or corrupt
         // everything below target rows / viewport rows = 37.5% of the screen. On Intel the targets grow
@@ -7780,7 +7793,7 @@ private:
             DiagThreadsReportAsync(tscPerMs, presents, seconds * 1000.0 / double(presents));
             lastCpMs_ = cpMs;
         }
-        ReportThreadCpu(seconds, threadTscPerMs, processCores);
+        ReportThreadCpuAsync(threadTscPerMs, processCores);
         gpuFrameMs_.clear();
         costCpCycles_ = cp; costMainCycles_ = mainCycles; costTsc_ = tsc; costProc100ns_ = proc;
     }
@@ -7790,9 +7803,11 @@ private:
     // under one, and the thread dump only showed RIPs in some DLL outside the exe - this names the
     // threads (guest entry, or the module their start address is in) and their share.
     // Free when quiet: below one core for the whole process there is no thread snapshot at all (it
-    // lists every thread on the system, and this runs under g_backendMutex) and the start counts are
-    // dropped. The first busy window only takes the start counts; the next one prints.
-    std::unordered_map<DWORD, uint64_t> threadCycles_;   // tid -> QueryThreadCycleTime at the last report
+    // lists every thread on the system) and the start counts are dropped. The first busy window only
+    // takes the start counts; the next one prints.
+    // GitHub #1 (i5-8365U + UHD 620): on the command processor thread the snapshot cost 65-80 ms every
+    // 5 s - a visible hitch in every fight. It runs on a thread of its own now (like DiagThreadsReport);
+    // a window whose report is still running is skipped.
     struct OwnedHandle
     {
         HANDLE h;
@@ -7801,10 +7816,26 @@ private:
         OwnedHandle& operator=(const OwnedHandle&) = delete;
         ~OwnedHandle() { if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h); }
     };
-    void ReportThreadCpu(double seconds, double tscPerMs, double processCores) noexcept
+    void ReportThreadCpuAsync(double tscPerMs, double processCores)
     {
+        static std::atomic<bool> running{ false };
+        if (running.exchange(true)) return;
+        const DWORD mainTid = g_mainThreadHandle ? GetThreadId(g_mainThreadHandle) : 0, cpTid = GetCurrentThreadId();
         try
         {
+            std::thread([tscPerMs, processCores, mainTid, cpTid] { ReportThreadCpu(tscPerMs, processCores, mainTid, cpTid); running.store(false); }).detach();
+        }
+        catch (...) { running.store(false); }
+    }
+    static void ReportThreadCpu(double tscPerMs, double processCores, DWORD mainTid, DWORD cpTid) noexcept
+    {
+        static std::unordered_map<DWORD, uint64_t> threadCycles_;   // tid -> QueryThreadCycleTime at the last report
+        static uint64_t lastTsc = 0;                                // the window: this thread's own report times
+        try
+        {
+            const uint64_t tsc = __rdtsc();
+            const double seconds = lastTsc && tscPerMs > 0 ? double(tsc - lastTsc) / tscPerMs / 1000.0 : 0.0;
+            lastTsc = tsc;
             if (!(tscPerMs > 0 && seconds > 0 && processCores >= 1.0)) { threadCycles_.clear(); return; }
             const bool report = !threadCycles_.empty();
             const DWORD pid = GetCurrentProcessId();
@@ -7842,7 +7873,6 @@ private:
             threadCycles_.swap(now);                       // threads that ended drop out
             if (!report || busy.empty()) return;
             std::sort(busy.begin(), busy.end(), [](const Busy& a, const Busy& b) { return a.cores > b.cores; });
-            const DWORD mainTid = g_mainThreadHandle ? GetThreadId(g_mainThreadHandle) : 0, cpTid = GetCurrentThreadId();
             std::string line;
             double other = 0;
             int shown = 0;
@@ -7862,7 +7892,7 @@ private:
     // main / cp / guest <entry> / the module of the thread's start address ("host" for the exe),
     // plus its description (SetThreadDescription) when it has one. The module is found with
     // VirtualQuery + the mapped file name, not GetModuleHandleExW / GetModuleFileNameW: those take
-    // the loader lock, and this runs under g_backendMutex while some thread may be inside a DLL load.
+    // the loader lock, and some thread may be inside a DLL load while this runs.
     static std::string ThreadLabel(DWORD tid, DWORD mainTid, DWORD cpTid)
     {
         if (tid == mainTid) return "main";
