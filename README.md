@@ -71,7 +71,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 
 ## Linux (beta)
 
-A native Linux build (x86_64) is on each release since 0.2.15: `ttt2-<version>-linux-x86_64.tar.gz`. It's the same game and the same online code as the Windows version, so Linux and Windows players should be able to meet online.
+A native Linux build (x86_64) is on the 0.2.15 release: `ttt2-0.2.15-linux-x86_64.tar.gz`. It's the same game and the same online code as the Windows version, so Linux and Windows players should be able to meet online.
 
 1. Download **ttt2-<version>-linux-x86_64.tar.gz** from the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page and unpack it.
 2. Start `./ttt2.sh`. The first time it builds the game files from **your own** copy of the game, like the Windows installer: pick your disc image (`.iso`) and Title Update 3 (`TU_174Q22P_0000008000000.00000000000O2`), about 13 GB of free space is needed. File pickers appear when `zenity` or `kdialog` is installed; from a terminal it's `./ttt2.sh --install /path/to/disc.iso /path/to/TU3` (add `--dlc /path/to/folder` for your downloadable content).
@@ -106,6 +106,11 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.16
+
+- **Fixed: on Intel integrated graphics (HD/UHD 620/630, Ice Lake UHD and others), fights were cut off or full of coloured blocks below the top third of the screen.** The fix turns on by itself on Intel GPUs, so DXVK is no longer needed for this.
+- Online is unchanged: 0.2.16 meets 0.2.12, 0.2.13 and 0.2.15 players.
 
 ## What's new in 0.2.15
 
