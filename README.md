@@ -107,6 +107,12 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
 
+## What's new in 0.2.18
+
+- **Fixed: a short freeze every 5 seconds on slower PCs**, which showed up as frame drops mid-fight. A diagnostics report ran on the rendering thread; it now runs on its own thread.
+- Online is unchanged: 0.2.18 meets 0.2.12, 0.2.13, 0.2.15, 0.2.16 and 0.2.17 players.
+- Linux keeps the 0.2.17 build: it never had this freeze.
+
 ## What's new in 0.2.17
 
 - **Fixed: missing character skins and other missing graphics under Proton/Wine and on the native Linux build.** Wine's shader compiler rejected about 2,200 of the game's pixel shaders, and the game skipped the draws that used them. All of them now compile. Windows is not affected.
