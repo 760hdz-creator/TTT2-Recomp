@@ -114,7 +114,7 @@ target_include_directories(tekken_recomp PRIVATE
     "${RT}" "${RT}/kernel" "${RT}/linux"
     "${CMAKE_SOURCE_DIR}/third_party/dr_libs"
     "${CMAKE_SOURCE_DIR}/third_party/smaa" "${CMAKE_BINARY_DIR}/generated")
-set(TTT2_VERSION "0.2.15")
+set(TTT2_VERSION "0.2.17")     # keep in step with TTT2_VERSION in port/CMakeLists.txt
 target_compile_definitions(tekken_recomp PRIVATE
     TTT2_LOCAL_SAVES=1 TTT2_DRAW_CAPTURE_DIAGNOSTICS=1 TTT2_D3D11_MOVIE_BACKEND=1 TTT2_GPU_HW_BACKEND=1
     TTT2_HAVE_DISCORD=0 TTT2_HAVE_SDL=1
