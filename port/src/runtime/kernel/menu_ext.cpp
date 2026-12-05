@@ -1431,7 +1431,7 @@ void SignInNotice()
     static bool signedIn = false, waiting = false, interactive = false;
     static std::string shown;                       // the clickable note's text as last shown
     const bool now = profiles::SignedIn();
-    if (now && !signedIn)
+    if (now && !signedIn && !std::getenv("RECOMPLAUNCHER"))   // RecompLauncher brings the updates itself
     {
         updater::Check();
         waiting = true;

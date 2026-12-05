@@ -550,7 +550,12 @@ public:
         const bool grad = in.useComputedLod() && !vertex;
         if (grad && !exactFilter) out << "        float2 xg = uv * texScale[" << slot << "].xy, gx = ddx(xg), gy = ddy(xg);\n";
         const char* op = grad ? ".SampleGrad(xs[" : ".SampleLevel(xs[";
-        const char* tail = grad ? ", gx, gy);\n" : ", 0);\n";
+        // Texture2DArray (the cube path): the gradients go in as float3. Wine's HLSL compiler
+        // (vkd3d-shader, used under Proton) wants 3-component gradients for an array texture and
+        // fails the shader on float2 (forge #11: 2235 of 5632 pixel shaders, character skins
+        // among them, skipped under Proton). Microsoft's D3DCompile expects float2 and truncates
+        // the float3 (warning X3206 only; MEASURED: the same bytecode as before).
+        const char* tail = !grad ? ", 0);\n" : cube ? ", float3(gx, 0), float3(gy, 0));\n" : ", gx, gy);\n";
         if (exactFilter)
             out << "        float4 f = " << (cube ? "XExactSampleA(" : "XExactSample(") << t << ", uv, "
                 << (cube ? "face, " : "") << "texInfo[" << slot << "].zw, smp);\n";

@@ -643,6 +643,17 @@ public:
         WideCharToMultiByte(CP_UTF8, 0, adesc.Description, -1, name, sizeof(name) - 1, nullptr, nullptr);
         std::fprintf(stderr, "[gpu-hw] active on %s (feature level %X), mode=%s\n", name, (unsigned)actual,
                      RequestedMode() == Mode::Compare ? "compare" : "on");
+        // GitHub #1 / forge #10: the draw viewport is SurfaceH rows tall while the targets hold only
+        // the rows in use (768 in a fight). Intel drivers (HD/UHD 620/630, Ice Lake UHD) drop or corrupt
+        // everything below target rows / viewport rows = 37.5% of the screen. On Intel the targets grow
+        // to the whole viewport; TTT2_FULL_VIEWPORT=0 turns that off, =1 turns it on for any GPU.
+        {
+            const char* e = std::getenv("TTT2_FULL_VIEWPORT");
+            const bool intel = adesc.VendorId == 0x8086;
+            fullViewport_ = e && *e ? *e == '1' : intel;
+            std::fprintf(stderr, "[gpu-hw] full-viewport targets: %s (%s)\n", fullViewport_ ? "on" : "off",
+                         e && *e ? "TTT2_FULL_VIEWPORT" : intel ? "Intel GPU" : "not an Intel GPU");
+        }
         // Which d3d11.dll / dxgi.dll the process actually loaded: issue #13's reporter had installed
         // DXVK at some point, and from the log we could not tell whether it was the one running.
         {
@@ -1582,8 +1593,13 @@ public:
         }
         const float sc = native ? 1.0f : scale_;
         if (st.writeMask && depth) depthWithColor_[st.colorBase] = st.depthBase;
-        if (st.writeMask) Grow(color, st.colorBase, needW, needH, sc);
-        if (depth) Grow(*depth, st.depthBase, needW, needH, sc);
+        // Full-viewport targets (see fullViewport_): as big as the viewport below. Native bakes keep
+        // their size: a bigger extent would send them back to the render scale at their next draw.
+        const bool fullVp = fullViewport_ && !native;
+        const UINT growW = fullVp ? std::max<UINT>(needW, std::min<UINT>(st.pitch * st.sampX, SurfaceW)) : needW;
+        const UINT growH = fullVp ? std::max<UINT>(needH, SurfaceH) : needH;
+        if (st.writeMask) Grow(color, st.colorBase, growW, growH, sc);
+        if (depth) Grow(*depth, st.depthBase, growW, growH, sc);
         // Draws by colour-target format (the stats line lists those other than 8_8_8_8).
         if (st.writeMask) ++stats_.byFormat[(st.colorBase >> 12) & 0xF];
         ID3D11RenderTargetView* rtv = st.writeMask ? color.rtv.Get() : nullptr;
@@ -5558,6 +5574,7 @@ private:
     // ---- render scale. Surfaces and resolved textures hold scale_ x their logical (guest)
     // size; everything the guest sees stays logical. Px: one rounding for every size and edge.
     float scale_ = 1.0f;
+    bool fullViewport_ = false;   // targets grown to the whole viewport (Intel; GitHub #1 / forge #10)
     uint32_t scaleGeneration_ = ~0u;
     UINT Px(double logical) const { return Px(logical, scale_); }
     UINT AllocPx(double logical) const { return AllocPx(logical, scale_); }

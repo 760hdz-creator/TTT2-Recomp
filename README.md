@@ -1,31 +1,31 @@
-<p align="center">
-  <img src=".github/assets/banner.png" alt="Tekken Tag Tournament 2 - native PC port" width="100%">
-</p>
+<div align="center">
 
-<p align="center">
-  <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest"><img src="https://img.shields.io/gitea/v/release/8gramlabs/TTT2-Recomp?gitea_url=https%3A%2F%2Fgit.8gramlabs.com&style=for-the-badge&color=e8601c&label=latest" alt="Latest release"></a>
-  <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues"><img src="https://img.shields.io/gitea/issues/open/8gramlabs/TTT2-Recomp?gitea_url=https%3A%2F%2Fgit.8gramlabs.com&style=for-the-badge&color=3b82f6" alt="Open issues"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 and 11">
-  <a href="#linux-beta"><img src="https://img.shields.io/badge/Linux-beta-fcc624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux (beta)"></a>
-</p>
+<img src=".github/assets/banner.png" width="820" alt="TTT2 Recomp by 8gram Labs">
 
-<p align="center">
-  <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest"><img src=".github/assets/download.png" alt="Download for Windows" width="520"></a><br>
-  <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest"><img src="https://git.8gramlabs.com/badge/8gramlabs/TTT2-Recomp/downloads.svg" alt="Downloads"></a>
-</p>
+# TTT2 Recomp
 
-<p align="center">
-  <a href="#install"><b>Install</b></a> &nbsp;•&nbsp;
-  <a href="#linux-beta"><b>Linux</b></a> &nbsp;•&nbsp;
-  <a href="#whats-new-in-0215"><b>What's new</b></a> &nbsp;•&nbsp;
-  <a href="#all-patch-notes"><b>Patch notes</b></a> &nbsp;•&nbsp;
-  <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Bug:%20"><b>Report a bug</b></a> &nbsp;•&nbsp;
-  <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Idea:%20"><b>Suggest an idea</b></a> &nbsp;•&nbsp;
-  <a href="BUILDING.md"><b>Build from source</b></a>
-</p>
+**Tekken Tag Tournament 2 (Xbox 360) running natively on Windows and Linux. No emulator.**
+
+[![Download the latest release](https://img.shields.io/badge/Download-latest%20release-2ea44f?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPGRlZnM%2BPGNsaXBQYXRoIGlkPSJsIj48cmVjdCB3aWR0aD0iMTIiIGhlaWdodD0iMjQiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iciI%2BPHJlY3QgeD0iMTIiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyNCIvPjwvY2xpcFBhdGg%2BPC9kZWZzPjxwYXRoIGQ9Ik03IDUgMi41IDEyIDcgMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1ZjdmYSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTcgNSAyMS41IDEyIDE3IDE5IiBmaWxsPSJub25lIiBzdHJva2U9IiNmYjYxMTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8%2BPGcgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyLjMiPjxnIGNsaXAtcGF0aD0idXJsKCNsKSIgc3Ryb2tlPSIjZjVmN2ZhIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjgiIHI9IjMuMyIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTYiIHI9IjMuNiIvPjwvZz48ZyBjbGlwLXBhdGg9InVybCgjcikiIHN0cm9rZT0iI2ZiNjExNiI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSI4IiByPSIzLjMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE2IiByPSIzLjYiLz48L2c%2BPC9nPjwvc3ZnPgo=)](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest)
+<a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest"><img src="https://git.8gramlabs.com/badge/8gramlabs/TTT2-Recomp/downloads.svg" alt="Downloads"></a>
+
+![status](https://img.shields.io/badge/status-playable-brightgreen)
+[![Report a bug](https://img.shields.io/badge/report-a%20bug-red?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPGRlZnM%2BPGNsaXBQYXRoIGlkPSJsIj48cmVjdCB3aWR0aD0iMTIiIGhlaWdodD0iMjQiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iciI%2BPHJlY3QgeD0iMTIiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyNCIvPjwvY2xpcFBhdGg%2BPC9kZWZzPjxwYXRoIGQ9Ik03IDUgMi41IDEyIDcgMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1ZjdmYSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTcgNSAyMS41IDEyIDE3IDE5IiBmaWxsPSJub25lIiBzdHJva2U9IiNmYjYxMTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8%2BPGcgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyLjMiPjxnIGNsaXAtcGF0aD0idXJsKCNsKSIgc3Ryb2tlPSIjZjVmN2ZhIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjgiIHI9IjMuMyIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTYiIHI9IjMuNiIvPjwvZz48ZyBjbGlwLXBhdGg9InVybCgjcikiIHN0cm9rZT0iI2ZiNjExNiI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSI4IiByPSIzLjMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE2IiByPSIzLjYiLz48L2c%2BPC9nPjwvc3ZnPgo=)](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues)
+[![Ideas](https://img.shields.io/badge/share-ideas-blueviolet?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPGRlZnM%2BPGNsaXBQYXRoIGlkPSJsIj48cmVjdCB3aWR0aD0iMTIiIGhlaWdodD0iMjQiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iciI%2BPHJlY3QgeD0iMTIiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyNCIvPjwvY2xpcFBhdGg%2BPC9kZWZzPjxwYXRoIGQ9Ik03IDUgMi41IDEyIDcgMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1ZjdmYSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTcgNSAyMS41IDEyIDE3IDE5IiBmaWxsPSJub25lIiBzdHJva2U9IiNmYjYxMTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8%2BPGcgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyLjMiPjxnIGNsaXAtcGF0aD0idXJsKCNsKSIgc3Ryb2tlPSIjZjVmN2ZhIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjgiIHI9IjMuMyIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTYiIHI9IjMuNiIvPjwvZz48ZyBjbGlwLXBhdGg9InVybCgjcikiIHN0cm9rZT0iI2ZiNjExNiI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSI4IiByPSIzLjMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE2IiByPSIzLjYiLz48L2c%2BPC9nPjwvc3ZnPgo=)](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Idea:%20)
+![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Linux%20x64%20(beta)-blue)
+![renderer](https://img.shields.io/badge/renderer-Direct3D%2011%20%7C%20Vulkan%20(DXVK)-informational)
+![online](https://img.shields.io/badge/online-Steam%20%2B%20rollback-orange)
+
+This project is free, and it stays free. I work on it in my free time. If you'd like to support that, you can leave a tip on Ko-fi. Donations are completely optional and don't unlock anything.
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/8gram_labs)
+
+</div>
 
 > [!NOTE]
 > **Antivirus and "Windows protected your PC" warnings.** `ttt2_setup.exe` is not code-signed (signing certificates cost money), so Windows SmartScreen and some antivirus programs may warn about it or flag it on heuristics. It also unpacks and rebuilds the game's files on your PC, which some engines dislike; on VirusTotal it's typically 2 or 3 engines out of about 70. These are false positives: I can assure you nothing in it is malicious. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. All of the source code is right here in this repo, so if that would make you feel more comfortable, you're always welcome to [build it yourself](BUILDING.md). Thanks for giving it a try!
+
+## What is this?
 
 **TTT2 Recomp** by 8gram Labs is a patched build of the native PC static recompilation of *Tekken Tag Tournament 2* (Xbox 360), with fixes and quality-of-life improvements for online play. It's not an emulator: the game's own code runs natively on your PC.
 
@@ -71,7 +71,7 @@
 
 ## Linux (beta)
 
-A native Linux build (x86_64) is on each release since 0.2.15: `ttt2-<version>-linux-x86_64.tar.gz`. It's the same game and the same online code as the Windows version, so Linux and Windows players should be able to meet online.
+A native Linux build (x86_64) is on the 0.2.15 release: `ttt2-0.2.15-linux-x86_64.tar.gz`. It's the same game and the same online code as the Windows version, so Linux and Windows players should be able to meet online.
 
 1. Download **ttt2-<version>-linux-x86_64.tar.gz** from the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page and unpack it.
 2. Start `./ttt2.sh`. The first time it builds the game files from **your own** copy of the game, like the Windows installer: pick your disc image (`.iso`) and Title Update 3 (`TU_174Q22P_0000008000000.00000000000O2`), about 13 GB of free space is needed. File pickers appear when `zenity` or `kdialog` is installed; from a terminal it's `./ttt2.sh --install /path/to/disc.iso /path/to/TU3` (add `--dlc /path/to/folder` for your downloadable content).
@@ -106,6 +106,11 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.16
+
+- **Fixed: on Intel integrated graphics (HD/UHD 620/630, Ice Lake UHD and others), fights were cut off or full of coloured blocks below the top third of the screen.** The fix turns on by itself on Intel GPUs, so DXVK is no longer needed for this.
+- Online is unchanged: 0.2.16 meets 0.2.12, 0.2.13 and 0.2.15 players.
 
 ## What's new in 0.2.15
 
@@ -297,4 +302,19 @@ This project is built on **[shihabal3amri/tekken-tag-tournament-2-pc](https://gi
 
 ## Legal
 
-Unofficial fan project, not affiliated with or endorsed by Bandai Namco or Microsoft. Tekken and all related characters and content are the property of their respective owners.
+This is an unofficial fan project. It isn't made, approved or supported by Bandai Namco or Microsoft. *Tekken*,
+*Tekken Tag Tournament 2* and all related characters and content belong to their respective owners. Xbox and
+Xbox 360 are trademarks of Microsoft.
+
+- **No game files are included.** This repository and the installer only have original source code, build scripts
+  and settings. They contain no game program, recompiled game code, graphics, sound, video or text. The game files
+  are built on your own PC.
+- **You need to own the game.** The installer only works with your own Xbox 360 disc image of *Tekken Tag
+  Tournament 2*. Please don't ask for or share game files or disc images here. Those issues will be closed.
+- **No piracy.** This project doesn't help anyone get the game. To read the game's code, the tools unpack the program
+  from your own disc on your own PC, the same way other Xbox 360 recompilation projects do.
+- **Screenshots** in `assets/screens/` were taken with this project running the author's own copy of the game.
+  They're only here to show progress.
+- **Custom music** you add with TEKKEN TUNES is your own; don't share copyrighted music through this project.
+- **Rights holders:** if you have a concern, please open an issue or contact the maintainer, and it will be handled
+  quickly.
