@@ -1,10 +1,14 @@
-// Native PlayStation pads (DualShock 4, DualSense / DualSense Edge; USB and Bluetooth) through SDL3,
-// a second host pad source beside XInput (kernel_xam.cpp PollPadsOnce). SDL is limited to its
-// HIDAPI PS4 / PS5 drivers: Xbox pads stay on XInput so nothing is read twice, and DualShock 3 is
-// not supported. SDL3.dll is delay-loaded; without it, or with
-//   [Input] PlayStationNative=0   in settings.ini (players using DS4Windows or Steam Input,
-//                                 whose virtual Xbox pad XInput already reads)
-// every slot reads disconnected.
+// Every controller XInput does not read, through SDL3, as a second host pad source beside XInput
+// (kernel_xam.cpp PollPadsOnce): DualShock 4 / DualSense / DualSense Edge (USB and Bluetooth),
+// Switch Pro / Joy-Con / Switch 2 / GameCube adapter / Wii, Steam Controller and Deck, Stadia,
+// Luna, Shield, 8BitDo and other HIDAPI pads, and DirectInput pads and arcade sticks (mapped by
+// SDL's controller database, an optional gamecontrollerdb.txt, or a generic PS3-style layout).
+// Xbox pads, and every pad in XInput (X) mode, stay on XInput so nothing is read twice. SDL3.dll is
+// delay-loaded; without it every slot reads disconnected. Switches in settings.ini:
+//   [Input] PlayStationNative=0   no Sony pads through SDL (players using DS4Windows or Steam
+//                                 Input, whose virtual Xbox pad XInput already reads)
+//   [Input] NativeControllers=0   no other controllers through SDL (only the Sony pads above)
+// Extra SDL mappings: gamecontrollerdb.txt in %LOCALAPPDATA%\TTT2Recomp or next to the game.
 #pragma once
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -12,20 +16,26 @@
 #include <windows.h>
 #include <Xinput.h>
 #include <cstdint>
+#include <iterator>
+#include <string>
 
 namespace ps_pads {
 
 constexpr int Slots = 4;   // host pads 4-7 of the poll thread (0-3 are the XInput slots)
 
+// Which button art fits the pad (button_prompts.h): Sony pads get PlayStation art (a DualSense:
+// Create, not Share), everything else the Xbox art, by button position.
+enum class Kind : uint8_t { Other, PlayStation4, PlayStation5 };
+
 struct Pad
 {
     bool connected = false;
-    bool ps5 = false;                 // a DualSense (Create, not Share: button_prompts.h)
+    Kind kind = Kind::Other;
     XINPUT_GAMEPAD gamepad{};
 };
 
 // Pad poll thread only (SDL's joystick calls must stay on one thread). The first call reads the
-// setting and starts SDL. A pad keeps its slot while connected and gets the same slot back when
+// settings and starts SDL. A pad keeps its slot while connected and gets the same slot back when
 // it reconnects, so the guest user it claimed stays its own.
 void Poll(Pad out[Slots]);
 
@@ -44,9 +54,10 @@ enum SdlButton : int
 };
 enum SdlAxis : int { LeftX = 0, LeftY = 1, RightX = 2, RightY = 3, LeftTrigger = 4, RightTrigger = 5 };
 
-// One SDL gamepad sample as the XINPUT_GAMEPAD the game expects: Cross / Circle / Square /
-// Triangle = A / B / X / Y, L1 / R1 = LB / RB, L2 / R2 = the triggers, L3 / R3 = the stick clicks,
-// Options = START, Share (Create) or a touchpad click = BACK. `down` has bit n set for SDL button
+// One SDL gamepad sample as the XINPUT_GAMEPAD the game expects, by button position (SDL3 maps
+// every pad that way): bottom / right / left / top = A / B / X / Y (Cross / Circle / Square /
+// Triangle; on a Nintendo pad B / A / Y / X), L1 / R1 = LB / RB, L2 / R2 = the triggers, L3 / R3 =
+// the stick clicks, Options / + = START, Share (Create) / - or a touchpad click = BACK. `down` has bit n set for SDL button
 // n. SDL's stick Y grows downward and its triggers run 0..32767; XInput's Y grows upward and its
 // triggers run 0..255.
 inline XINPUT_GAMEPAD ToXInput(uint32_t down, const int16_t axes[6])
@@ -69,6 +80,40 @@ inline XINPUT_GAMEPAD ToXInput(uint32_t down, const int16_t axes[6])
     g.bLeftTrigger = trigger(axes[LeftTrigger]);
     g.bRightTrigger = trigger(axes[RightTrigger]);
     return g;
+}
+
+// Should Scan open this SDL device? `driver` is SDL's joystick GUID byte 14 (the backend: 'x'
+// XInput, 'h' HIDAPI, 'v' virtual, 0 DirectInput, ...), `sony` a Sony pad (vendor 0x054C or SDL's
+// PS3 / PS4 / PS5 type). XInput devices are read by kernel_xam.cpp already; SDL's virtual pads are
+// not real controllers.
+inline bool Wanted(uint8_t driver, bool sony, bool playStation, bool others)
+{
+    if (driver == 'x' || driver == 'v') return false;
+    return sony ? playStation : others;
+}
+
+// An SDL mapping for a DirectInput pad SDL has no mapping for, in the layout most generic pads and
+// arcade sticks use (the PS3 HID order): button 0..3 = Square / Cross / Circle / Triangle (X / A /
+// B / Y), 4 / 5 = L1 / R1, 6 / 7 = L2 / R2 as trigger buttons, 8 = Select (BACK), 9 = Start, 10 /
+// 11 = the stick clicks, 12 = the home button; hat 0 = D-pad; axes 0 / 1 the left stick, 2 / 3 the
+// right. Only inputs the device has are mapped; no axis ever becomes a trigger, so a resting
+// pedal or throttle cannot claim a player. Commas in the name would end its field: they become
+// spaces. Players fix odd pads in Controller Setup or with their own gamecontrollerdb.txt line.
+inline std::string GenericMapping(const std::string& guid, std::string name, int buttons, int axes, int hats)
+{
+    for (char& c : name) if (c == ',') c = ' ';
+    if (name.empty()) name = "Generic pad";
+    std::string m = guid + "," + name;
+    static constexpr const char* kButtons[] = { "x", "a", "b", "y", "leftshoulder", "rightshoulder",
+                                                "lefttrigger", "righttrigger", "back", "start",
+                                                "leftstick", "rightstick", "guide" };
+    for (int b = 0; b < buttons && b < int(std::size(kButtons)); ++b)
+        m += std::string(",") + kButtons[b] + ":b" + std::to_string(b);
+    if (hats > 0) m += ",dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8";
+    static constexpr const char* kAxes[] = { "leftx", "lefty", "rightx", "righty" };
+    for (int a = 0; a < axes && a < int(std::size(kAxes)); ++a)
+        m += std::string(",") + kAxes[a] + ":a" + std::to_string(a);
+    return m + ",platform:Windows,";
 }
 
 } // namespace ps_pads

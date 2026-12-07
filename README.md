@@ -31,6 +31,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [Features](#features)
 - [Install](#install)
 - [Linux (beta)](#linux-beta)
+- [Controllers](#controllers)
 - [Custom music (TEKKEN TUNES)](#custom-music-tekken-tunes)
 - [All patch notes](#all-patch-notes)
 - [Reporting bugs](#reporting-bugs)
@@ -64,7 +65,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 | | |
 |---|---|
 | 🌐 **Online play** | Ranked and Player Match over Steam, rollback netcode, community servers with leaderboards, teams and replays, ranked rematch, rage-quit penalties |
-| 🎮 **Every controller** | Xbox, DualShock 4, DualSense and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
+| 🎮 **Every controller** | Xbox, DualShock 4, DualSense, Switch Pro / Joy-Con, 8BitDo, Steam Controller, arcade sticks, generic USB pads and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
 | 🖥️ **PC graphics** | Up to 4K at 60 fps, windowed / borderless / fullscreen, FSR 1, SMAA / FXAA, presets, V-Sync, render scale |
 | 🎙️ **Voice and text chat** | Open mic or push-to-talk, per-player mute, text chat in lobbies |
 | 🕹️ **Classic Offline** | An arcade-style mode where you unlock 37 fighters one ARCADE clear at a time |
@@ -97,6 +98,23 @@ Already have a `game` folder from the Windows installer (by default `C:\Program 
 - **Not on Linux yet:** the in-game updater (download new versions from Releases), Discord, the Fighting Lounge's courtyard view (the lounge uses its menu list) and PlayStation/keyboard button icons.
 - **It's a beta:** it has only been tested booting to the attract mode. Controllers, online matches and gameplay on real hardware are untested, so please [report](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Linux:%20) how it goes.
 - Building it yourself: see the Linux section of [BUILDING.md](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/src/branch/linux/BUILDING.md) (branch `linux`).
+
+## Controllers
+
+Up to 4 controllers of any kind, mixed as you like, plus the keyboard. The first controller you press a button on is player 1.
+
+- **Xbox controllers** and every pad or arcade stick in Xbox (XInput, "X") mode: read the way the game always did.
+- **PlayStation:** DualShock 4, DualSense and DualSense Edge, over USB or Bluetooth, with vibration and PlayStation button icons.
+- **Everything else:** Switch Pro Controller, Joy-Con (a pair is one controller), Switch 2 controllers, GameCube adapters, Steam Controller, Stadia, Luna, 8BitDo and other Bluetooth pads, and DirectInput pads and arcade sticks (fight sticks in PS3 / PC mode, generic USB pads). These show the Xbox button icons. Buttons go by position: the bottom face button is A (Cross), the right one B (Circle), so on a Nintendo pad B is A.
+- A DirectInput pad that SDL does not know gets a common layout (button 1 = X, 2 = A, 3 = B, 4 = Y, then L1, R1, L2, R2, Select, Start). If yours comes out wrong, change the buttons in Options > Controller Setup, or put a line for it in a `gamecontrollerdb.txt` (from [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)) in `%LOCALAPPDATA%\TTT2Recomp` or next to the game. The log names every controller it finds.
+- Using **DS4Windows**, **Steam Input** or another tool that turns your pad into an Xbox pad? If the game reads it twice, turn the native reading off (below).
+
+Settings, in the `[Input]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `PlayStationNative` | `1` | `0` stops reading Sony controllers directly (use with DS4Windows or Steam Input) |
+| `NativeControllers` | `1` | `0` stops reading the other non-Xbox controllers directly |
 
 ## Custom music (TEKKEN TUNES)
 

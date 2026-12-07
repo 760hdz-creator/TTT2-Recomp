@@ -28,11 +28,35 @@ CHECKER = r'''
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <mutex>
+#include <string>
 #include <thread>
 #include "ps_pads.h"
 #include "button_prompts.h"
-namespace display_settings { bool GetKeyboardPlayer() { return false; } }
+void DiagNameThread(const wchar_t*) {}
+namespace display_settings { bool GetKeyboardPlayer() { return false; } bool GetVibration() { return true; } }
+// kernel_xam.cpp's names for the XInput structures, and online 2v2 off (online_2v2.h).
+using XboxPadState = XINPUT_STATE;
+using XboxPadData = XINPUT_GAMEPAD;
+using XboxPadCapabilities = XINPUT_CAPABILITIES;
+constexpr BYTE XboxPadDeviceType = XINPUT_DEVTYPE_GAMEPAD, XboxPadDeviceSubtype = XINPUT_DEVSUBTYPE_GAMEPAD;
+namespace online2v2 {
+struct PadData { uint16_t wButtons = 0; uint8_t bLeftTrigger = 0, bRightTrigger = 0; int16_t sThumbLX = 0, sThumbLY = 0, sThumbRX = 0, sThumbRY = 0; };
+enum class Role { None, Host, Partner };
+Role CurrentRole() { return Role::None; }
+uint64_t Teammate() { return 0; }
+void PartnerPadPolled(const PadData&) {}
+bool RemotePad(PadData&) { return false; }
+bool ForwardRemote() { return false; }
+bool MaskLocalPad() { return false; }
+int EvenDelayMs() { return 0; }
+bool PlacesActive() { return false; }
+bool PartnerSelectRemap() { return false; }
+bool PartnerStageHold() { return false; }
+int PlacesControllers() { return 0; }
+void PlacesLocalPad(uint16_t) {}
+}
 std::atomic<uint32_t> g_usedUsers{0};
 bool User0SignedIn() { return false; }
 std::string UserName(uint32_t) { return "PLAYER"; }
@@ -42,6 +66,7 @@ void button_prompts::NoteInput(button_prompts::Device d) { notedDevice=int(d); }
 std::array<bool,256> keys{};
 ps_pads::Pad psHost[ps_pads::Slots]{};
 unsigned psPolls=0;
+void ps_pads::Rumble(int,uint16_t,uint16_t) {}
 void ps_pads::Poll(ps_pads::Pad out[ps_pads::Slots]) { ++psPolls;for(int k=0;k<ps_pads::Slots;++k) out[k]=psHost[k]; }
 bool physical[4]{};
 XINPUT_STATE host[4]{};
@@ -68,6 +93,8 @@ DWORD SampleTestCaps(DWORD index,DWORD,XINPUT_CAPABILITIES* out) {
 #define GetWindowThreadProcessId TestWindowProcess
 #define XInputGetState SampleTestPad
 #define XInputGetCapabilities SampleTestCaps
+DWORD TestSetState(DWORD,XINPUT_VIBRATION*) { return ERROR_SUCCESS; }
+#define XInputSetState TestSetState
 @PRODUCTION@
 static unsigned checks=0;
 #define CHECK(x) do {++checks;if(!(x)){std::fprintf(stderr,"FAIL line%d: %s\n",__LINE__,#x);return 1;}}while(0)
@@ -298,6 +325,21 @@ int main() {
             CHECK(g.wButtons==m.mask && g.bLeftTrigger==0 && g.sThumbLY==0);
         }
         CHECK(ToXInput(0xFFFFFFFFu,rest).wButtons==0xF3FF);
+        // Which SDL devices are opened: never XInput ('x') or SDL-virtual ('v') ones; Sony pads by
+        // PlayStationNative, the rest (HIDAPI 'h', DirectInput 0) by NativeControllers.
+        CHECK(!Wanted('x',false,true,true) && !Wanted('v',false,true,true) && !Wanted('x',true,true,true));
+        CHECK(Wanted('h',true,true,false) && !Wanted('h',true,false,true));
+        CHECK(Wanted(0,false,false,true) && !Wanted(0,false,true,false) && Wanted('h',false,true,true));
+        // Generic DirectInput layout: only the inputs the device has, no axis on a trigger,
+        // commas out of the name.
+        const std::string all=GenericMapping("03000000aaaa","Stick, Pro",13,4,1);
+        CHECK(all=="03000000aaaa,Stick  Pro,x:b0,a:b1,b:b2,y:b3,leftshoulder:b4,rightshoulder:b5,"
+                    "lefttrigger:b6,righttrigger:b7,back:b8,start:b9,leftstick:b10,rightstick:b11,"
+                    "guide:b12,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,"
+                    "rightx:a2,righty:a3,platform:Windows,");
+        CHECK(GenericMapping("g","",4,2,0)=="g,Generic pad,x:b0,a:b1,b:b2,y:b3,leftx:a0,lefty:a1,platform:Windows,");
+        CHECK(GenericMapping("g","p",20,8,2).find("b13")==std::string::npos);
+        CHECK(GenericMapping("g","p",20,8,2).find("a4")==std::string::npos);
         const int16_t full[6]{-32768,-32768,32767,32767,32767,16384};
         XINPUT_GAMEPAD g=ToXInput(0,full);
         CHECK(g.sThumbLX==-32768 && g.sThumbLY==32767 && g.sThumbRX==32767 && g.sThumbRY==-32767);
@@ -355,7 +397,7 @@ int main() {
     // each new press (a key, a pad button or trigger; not the sticks).
     {
         using button_prompts::Device;
-        Reset();poll={};notedDevice=-1;psHost[0].connected=true;psHost[0].ps5=true;
+        Reset();poll={};notedDevice=-1;psHost[0].connected=true;psHost[0].kind=ps_pads::Kind::PlayStation5;
         PollPadsOnce(poll,false,0);CHECK(notedDevice==int(Device::PlayStation5));   // a lone DualSense
         keys['A']=true;PollPadsOnce(poll,false,8);CHECK(notedDevice==int(Device::Keyboard));
         keys['A']=false;PollPadsOnce(poll,false,16);CHECK(notedDevice==int(Device::Keyboard));
@@ -366,10 +408,13 @@ int main() {
         host[1].Gamepad.wButtons=0;PollPadsOnce(poll,false,8);
         psHost[2].gamepad.wButtons=0x2000;PollPadsOnce(poll,false,16);   // player 2's press: prompts stay
         CHECK(poll.guestOf[kXInputPads+2]==1 && notedDevice==int(Device::Xbox));
-        Reset();poll={};notedDevice=-1;psHost[1].connected=true;psHost[1].gamepad.wButtons=0x1000;
-        PollPadsOnce(poll,false,0);CHECK(notedDevice==int(Device::PlayStation4));
+        Reset();poll={};notedDevice=-1;psHost[1].connected=true;psHost[1].kind=ps_pads::Kind::PlayStation4;
+        psHost[1].gamepad.wButtons=0x1000;PollPadsOnce(poll,false,0);CHECK(notedDevice==int(Device::PlayStation4));
+        // Any other SDL pad (Switch, DirectInput pad, arcade stick): the Xbox art, by position.
+        Reset();poll={};notedDevice=-1;psHost[3].connected=true;psHost[3].gamepad.wButtons=0x1000;
+        PollPadsOnce(poll,false,0);CHECK(notedDevice==int(Device::Xbox));
     }
-    std::printf("PASS %u input checks: focused keyboard/controller combination, hotplug, packet edges, START timing, player 1 = first pad used, text entry, key settings, PlayStation pads, prompt device\n",checks);
+    std::printf("PASS %u input checks: focused keyboard/controller combination, hotplug, packet edges, START timing, player 1 = first pad used, text entry, key settings, SDL pads (PlayStation and others), device filter, generic layout, prompt device\n",checks);
 }
 '''
 
@@ -380,18 +425,27 @@ SDL_CHECKER = r'''
 @PS_PADS@
 int main() {
     ps_pads::Pad pads[ps_pads::Slots];
-    for (int i = 0; i < 20; ++i) { ps_pads::Poll(pads); Sleep(5); }
+    ps_pads::Poll(pads);   // starts SDL (not timed)
+    double worst = 0;      // the pad thread polls every ~1 ms: a slow Poll would delay every pad
+    for (int i = 0; i < 400; ++i) {
+        LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a);
+        ps_pads::Poll(pads);
+        QueryPerformanceCounter(&b);
+        const double ms = double(b.QuadPart - a.QuadPart) * 1000.0 / double(f.QuadPart);
+        if (ms > worst) worst = ms;
+        Sleep(5);
+    }
     int connected = 0;
     for (const auto& p : pads) connected += p.connected;
     const bool loaded = GetModuleHandleW(L"SDL3.dll") != nullptr;
-    std::printf("loaded=%d connected=%d\n", int(loaded), connected);
+    std::printf("loaded=%d connected=%d max_poll_ms=%.3f\n", int(loaded), connected, worst);
     return 0;
 }
 '''
 
 
 def check_sdl(kernel, folder):
-    """[Input] PlayStationNative on / off and a missing SDL3.dll, with production ps_pads.cpp."""
+    """[Input] PlayStationNative / NativeControllers on / off and a missing SDL3.dll, with production ps_pads.cpp."""
     packages = sorted((ROOT / "tools").glob("SDL3-3.*/lib/x64/SDL3.dll"))
     if not packages:
         print("SKIP SDL3 checks: no tools/SDL3-<version> package")
@@ -410,19 +464,30 @@ def check_sdl(kernel, folder):
         return r.stdout + r.stderr
 
     ini = folder / "sdl_settings.ini"
+    out = out_first = run(exe, ini)
+    print(out.strip())
+    assert "native controller input on" in out and "PlayStation on, other controllers on" in out, out
+    assert "loaded=1" in out and "max_poll_ms=" in out, out
+    written = ini.read_text()
+    assert "PlayStationNative=1" in written and "NativeControllers=1" in written, "the defaults are written out"
+    ini.write_text("[Input]\nPlayStationNative=1\nNativeControllers=0\n")
     out = run(exe, ini)
-    assert "native PlayStation input on" in out and "loaded=1" in out, out
-    assert "PlayStationNative=1" in ini.read_text(), "the default is written out"
-    ini.write_text("[Input]\nPlayStationNative=0\n")
+    assert "PlayStation on, other controllers off" in out and "loaded=1" in out, out
+    ini.write_text("[Input]\nPlayStationNative=0\nNativeControllers=1\n")
     out = run(exe, ini)
-    assert "native PlayStation input off" in out and "loaded=0 connected=0" in out, out
+    assert "PlayStation off, other controllers on" in out and "loaded=1" in out, out
+    ini.write_text("[Input]\nPlayStationNative=0\nNativeControllers=0\n")
+    out = run(exe, ini)
+    assert "native controller input off" in out and "loaded=0 connected=0" in out, out
     alone = folder / "no_sdl"
     alone.mkdir()
     shutil.copy(exe, alone / exe.name)
-    ini.write_text("[Input]\nPlayStationNative=1\n")
+    ini.write_text("[Input]\nPlayStationNative=1\nNativeControllers=1\n")
     out = run(alone / exe.name, ini)
     assert "SDL3.dll not found" in out and "loaded=0 connected=0" in out, out
-    print(f"PASS SDL3 checks ({sdl.name}): PlayStationNative on / off, SDL3.dll missing")
+    slowest = out_first.split("max_poll_ms=")[1].split()[0]
+    print(f"PASS SDL3 checks ({sdl.name}): PlayStationNative / NativeControllers on / off, SDL3.dll missing; "
+          f"slowest Poll {slowest} ms")
 
 
 def main():

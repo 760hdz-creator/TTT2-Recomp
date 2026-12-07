@@ -754,10 +754,11 @@ PPC_FUNC(__imp__ExRegisterTitleTerminateNotification)
 {
     KTrace("ExRegisterTitleTerminateNotification"); ctx.r3.u32 = 0; }
 
-// --- input: host XInput and PlayStation pads, plus focused keyboard controls for player 0 ---
+// --- input: host XInput and SDL pads, plus focused keyboard controls for player 0 ---
 // Guest users 0-3 are the host pads (big-endian gamepad struct; the Xbox 360 XAMINPUT layouts
-// and button masks match PC XInput exactly): host pads 0-3 are the XInput slots, 4-7 the
-// DualShock 4 / DualSense pads SDL3 reads (ps_pads.h), already mapped to XINPUT_GAMEPAD. Users
+// and button masks match PC XInput exactly): host pads 0-3 are the XInput slots, 4-7 the other
+// controllers SDL3 reads (ps_pads.h: PlayStation, Switch, DirectInput pads and arcade sticks,
+// ...), already mapped to XINPUT_GAMEPAD. Users
 // are assigned by use rather than by slot: the first pad to press a button or trigger becomes
 // user 0, the only signed-in profile, the next one user 1, and so on (see PadPollState::guestOf).
 //
@@ -842,19 +843,20 @@ struct PadPollState
     // claimed yet fill the free users in host order, so a lone pad is user 0 before any press.
     int guestOf[kHostPads]{ -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     // Button prompts (button_prompts.h) follow the device player 1 last pressed something on.
-    bool hostPs5[kHostPads]{};
+    ps_pads::Kind hostKind[kHostPads]{};
     uint16_t prevPressed[kHostPads]{};        // buttons + triggers (0x0400 / 0x0800) last poll
     bool keyboardDown = false, promptNoted = false;
     // Vibration last sent to each host pad (left << 16 | right; 0 = stopped), the next SDL re-send
-    // of a running PlayStation rumble, and whether "[input] vibration on host pad N" was logged.
+    // of a running SDL rumble, and whether "[input] vibration on host pad N" was logged.
     uint32_t rumbleSent[kHostPads]{};
     uint64_t rumbleResendAtMs[kHostPads]{};
     bool rumbleLogged[kHostPads]{};
 };
 
-// What XInputGetCapabilities reports for a wired Xbox 360 pad, both motors included: the guest's
-// vibration is played through SDL (ApplyVibration, ps_pads::Rumble).
-static XINPUT_CAPABILITIES PlayStationCaps()
+// What XInputGetCapabilities reports for a wired Xbox 360 pad, both motors included, given for
+// every SDL pad: the guest's vibration is played through SDL (ApplyVibration, ps_pads::Rumble),
+// which does nothing on pads without motors.
+static XINPUT_CAPABILITIES SdlPadCaps()
 {
     XINPUT_CAPABILITIES caps{};
     caps.Type = XINPUT_DEVTYPE_GAMEPAD;
@@ -1024,7 +1026,7 @@ void PublishPad(DWORD index, bool connected, bool physical,
 // once, so a motor does not keep running. A disconnected pad is not called at all (XInput calls on
 // disconnected slots are the slow ones); it counts as stopped and gets the request again when it
 // reconnects. XInputSetState holds the speeds until changed; SDL rumble stops after its duration,
-// so a running PlayStation rumble is re-sent every 50 ms with a 200 ms duration. The keyboard pad
+// so a running SDL rumble is re-sent every 50 ms with a 200 ms duration. The keyboard pad
 // has no motors. XInputSetState failures are ignored. VIBRATION OFF (Game Options): every pad is
 // wanted at 0, so a running rumble is stopped once and nothing more is sent.
 static void ApplyVibration(PadPollState& polling, const int source[4], uint64_t elapsedMs)
@@ -1140,15 +1142,15 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
             polling.retryAtMs[i] = elapsedMs + 2000; // retry physical discovery in 2 s
         }
     }
-    ps_pads::Pad playStation[ps_pads::Slots];
-    ps_pads::Poll(playStation);
+    ps_pads::Pad sdlPads[ps_pads::Slots];
+    ps_pads::Poll(sdlPads);
     for (DWORD k = 0; k < ps_pads::Slots; ++k)
     {
         const DWORD i = kXInputPads + k;
-        polling.physicalConnected[i] = playStation[k].connected;
-        polling.hostPs5[i] = playStation[k].ps5;
-        sampled[i].Gamepad = playStation[k].gamepad;
-        if (playStation[k].connected) hostCaps[i] = PlayStationCaps();
+        polling.physicalConnected[i] = sdlPads[k].connected;
+        polling.hostKind[i] = sdlPads[k].kind;
+        sampled[i].Gamepad = sdlPads[k].gamepad;
+        if (sdlPads[k].connected) hostCaps[i] = SdlPadCaps();
     }
     {
         polling.keyboardPadUsed |= keys.buttons || keys.leftTrigger || keys.rightTrigger;
@@ -1159,7 +1161,7 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
         g.bRightTrigger = keys.rightTrigger ? 255 : 0;
         if (polling.physicalConnected[kKeyboardPad])
         {
-            hostCaps[kKeyboardPad] = PlayStationCaps();
+            hostCaps[kKeyboardPad] = SdlPadCaps();
             hostCaps[kKeyboardPad].Vibration = {};   // the keyboard has no motors
         }
     }
@@ -1214,7 +1216,7 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     // An online 2v2 host's guest is there from the moment the team is (no press needed: the room counts this machine's
     // players when it is entered).
     if (online2v2::CurrentRole() != online2v2::Role::None && online2v2::Teammate()) used |= 2u;   // and a partner's: its PAIR select
-    for (DWORD i = 0; i < kHostPads; ++i)   // PlayStation pads and the keyboard sign in guests too
+    for (DWORD i = 0; i < kHostPads; ++i)   // SDL pads and the keyboard sign in guests too
         if (polling.guestOf[i] > 0) used |= 1u << polling.guestOf[i];
     if (const uint32_t added = used & ~g_usedUsers.fetch_or(used))
         for (uint32_t user = 1; user < 4; ++user)
@@ -1246,8 +1248,10 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
             const XINPUT_GAMEPAD& g = sampled[s].Gamepad;
             const uint16_t pressed = uint16_t(g.wButtons | (g.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD ? 0x0400 : 0) |
                                               (g.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD ? 0x0800 : 0));
-            const Device device = DWORD(s) == kKeyboardPad ? Device::Keyboard : DWORD(s) < kXInputPads ? Device::Xbox
-                                  : polling.hostPs5[s] ? Device::PlayStation5 : Device::PlayStation4;
+            const ps_pads::Kind kind = DWORD(s) < kXInputPads ? ps_pads::Kind::Other : polling.hostKind[s];
+            const Device device = DWORD(s) == kKeyboardPad ? Device::Keyboard
+                                  : kind == ps_pads::Kind::PlayStation5 ? Device::PlayStation5
+                                  : kind == ps_pads::Kind::PlayStation4 ? Device::PlayStation4 : Device::Xbox;
             if ((pressed & ~polling.prevPressed[s]) || !polling.promptNoted) { button_prompts::NoteInput(device); polling.promptNoted = true; }
             polling.prevPressed[s] = pressed;
         }

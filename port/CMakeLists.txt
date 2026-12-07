@@ -106,9 +106,10 @@ else()
     target_compile_definitions(tekken_recomp PRIVATE TTT2_HAVE_STEAM=0)
     message(STATUS "Steamworks SDK not found - Steam online disabled")
 endif()
-# Native DualShock 4 / DualSense input (kernel/ps_pads.cpp): built when the SDL3 VC development
+# Native input for every controller XInput does not read (kernel/ps_pads.cpp: PlayStation, Switch,
+# DirectInput pads and arcade sticks, ...): built when the SDL3 VC development
 # package (zlib licence, github.com/libsdl-org/SDL/releases) is unpacked in tools/SDL3-<version>.
-# SDL3.dll is delay-loaded and copied next to the executable; without it the PlayStation pads
+# SDL3.dll is delay-loaded and copied next to the executable; without it those pads
 # are simply not read natively (XInput, DS4Windows and Steam Input keep working).
 set(TTT2_SDL3 "${CMAKE_SOURCE_DIR}/../tools/SDL3-3.4.18" CACHE PATH "SDL3 VC development package")
 set(TTT2_SDL3_DLL "${TTT2_SDL3}/lib/x64/SDL3.dll")
@@ -120,11 +121,11 @@ if(EXISTS "${TTT2_SDL3}/include/SDL3/SDL.h" AND EXISTS "${TTT2_SDL3}/lib/x64/SDL
     target_link_options(tekken_recomp PRIVATE "/DELAYLOAD:SDL3.dll")
     add_custom_command(TARGET tekken_recomp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TTT2_SDL3_DLL}" "$<TARGET_FILE_DIR:tekken_recomp>/SDL3.dll")
-    message(STATUS "SDL3: ${TTT2_SDL3} (native PlayStation pads enabled)")
+    message(STATUS "SDL3: ${TTT2_SDL3} (native controller input enabled)")
 else()
     set(TTT2_HAVE_SDL OFF)
     target_compile_definitions(tekken_recomp PRIVATE TTT2_HAVE_SDL=0)
-    message(STATUS "SDL3 not found - native PlayStation pads disabled")
+    message(STATUS "SDL3 not found - native controller input (PlayStation, Switch, DirectInput) disabled")
 endif()
 # Discord Join / invite (kernel/discord_presence.cpp): built when the Discord Social SDK sits in
 # tools/discord_social_sdk or tools/DiscordSocialSdk-<version>/discord_social_sdk (user-supplied
