@@ -107,6 +107,7 @@ Up to 4 controllers of any kind, mixed as you like, plus the keyboard. The first
 - **PlayStation:** DualShock 4, DualSense and DualSense Edge, over USB or Bluetooth, with vibration and PlayStation button icons.
 - **Everything else:** Switch Pro Controller, Joy-Con (a pair is one controller), Switch 2 controllers, GameCube adapters, Steam Controller, Stadia, Luna, 8BitDo and other Bluetooth pads, and DirectInput pads and arcade sticks (fight sticks in PS3 / PC mode, generic USB pads). These show the Xbox button icons. Buttons go by position: the bottom face button is A (Cross), the right one B (Circle), so on a Nintendo pad B is A.
 - A DirectInput pad that SDL does not know gets a common layout (button 1 = X, 2 = A, 3 = B, 4 = Y, then L1, R1, L2, R2, Select, Start). If yours comes out wrong, change the buttons in Options > Controller Setup, or put a line for it in a `gamecontrollerdb.txt` (from [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)) in `%LOCALAPPDATA%\TTT2Recomp` or next to the game. The log names every controller it finds.
+- **New in 0.2.19 and mostly untested:** Xbox and DualSense controllers are tested; for everything else, please [let us know](#reporting-bugs) what doesn't work (controller name + `log.txt`; its `[input]` lines list every controller found).
 - Using **DS4Windows**, **Steam Input** or another tool that turns your pad into an Xbox pad? If the game reads it twice, turn the native reading off (below).
 
 Settings, in the `[Input]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
@@ -137,6 +138,12 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.19
+
+- **Every controller works now:** Switch Pro, Joy-Con, Switch 2, GameCube adapters, Steam Controller, Stadia, Luna, 8BitDo and other Bluetooth pads, DirectInput pads and arcade sticks, besides Xbox, DualShock 4 and DualSense. See [Controllers](#controllers).
+- **Tell us what doesn't work:** only Xbox and DualSense controllers are tested so far. If yours isn't found, a button is wrong or it's read twice, [open an issue](#reporting-bugs) with the controller's name and your `log.txt`.
+- Online is unchanged: 0.2.19 meets 0.2.12 to 0.2.18 players. Linux keeps the 0.2.17 build.
 
 ## What's new in 0.2.18
 
