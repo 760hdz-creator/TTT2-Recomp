@@ -96,10 +96,12 @@ inline bool Wanted(uint8_t driver, bool sony, bool playStation, bool others)
 // arcade sticks use (the PS3 HID order): button 0..3 = Square / Cross / Circle / Triangle (X / A /
 // B / Y), 4 / 5 = L1 / R1, 6 / 7 = L2 / R2 as trigger buttons, 8 = Select (BACK), 9 = Start, 10 /
 // 11 = the stick clicks, 12 = the home button; hat 0 = D-pad; axes 0 / 1 the left stick, 2 / 3 the
-// right. Only inputs the device has are mapped; no axis ever becomes a trigger, so a resting
-// pedal or throttle cannot claim a player. Commas in the name would end its field: they become
-// spaces. Players fix odd pads in Controller Setup or with their own gamecontrollerdb.txt line.
-inline std::string GenericMapping(const std::string& guid, std::string name, int buttons, int axes, int hats)
+// right. Only inputs the device has are mapped, and a stick only when `leftStick` / `rightStick`
+// say both its axes rest at the centre (MapGeneric): a pedal or throttle at full travel would hold
+// a direction forever. No axis ever becomes a trigger. Commas in the name would end its field:
+// they become spaces. Players fix odd pads in Controller Setup or with a gamecontrollerdb.txt line.
+inline std::string GenericMapping(const std::string& guid, std::string name, int buttons, int hats,
+                                  bool leftStick, bool rightStick)
 {
     for (char& c : name) if (c == ',') c = ' ';
     if (name.empty()) name = "Generic pad";
@@ -110,9 +112,8 @@ inline std::string GenericMapping(const std::string& guid, std::string name, int
     for (int b = 0; b < buttons && b < int(std::size(kButtons)); ++b)
         m += std::string(",") + kButtons[b] + ":b" + std::to_string(b);
     if (hats > 0) m += ",dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8";
-    static constexpr const char* kAxes[] = { "leftx", "lefty", "rightx", "righty" };
-    for (int a = 0; a < axes && a < int(std::size(kAxes)); ++a)
-        m += std::string(",") + kAxes[a] + ":a" + std::to_string(a);
+    if (leftStick) m += ",leftx:a0,lefty:a1";
+    if (rightStick) m += ",rightx:a2,righty:a3";
     return m + ",platform:Windows,";
 }
 

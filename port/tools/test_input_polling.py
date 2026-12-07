@@ -330,16 +330,18 @@ int main() {
         CHECK(!Wanted('x',false,true,true) && !Wanted('v',false,true,true) && !Wanted('x',true,true,true));
         CHECK(Wanted('h',true,true,false) && !Wanted('h',true,false,true));
         CHECK(Wanted(0,false,false,true) && !Wanted(0,false,true,false) && Wanted('h',false,true,true));
-        // Generic DirectInput layout: only the inputs the device has, no axis on a trigger,
-        // commas out of the name.
-        const std::string all=GenericMapping("03000000aaaa","Stick, Pro",13,4,1);
+        // Generic DirectInput layout: only the inputs the device has, sticks only when centred at
+        // rest, no axis on a trigger, commas out of the name.
+        const std::string all=GenericMapping("03000000aaaa","Stick, Pro",13,1,true,true);
         CHECK(all=="03000000aaaa,Stick  Pro,x:b0,a:b1,b:b2,y:b3,leftshoulder:b4,rightshoulder:b5,"
                     "lefttrigger:b6,righttrigger:b7,back:b8,start:b9,leftstick:b10,rightstick:b11,"
                     "guide:b12,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,"
                     "rightx:a2,righty:a3,platform:Windows,");
-        CHECK(GenericMapping("g","",4,2,0)=="g,Generic pad,x:b0,a:b1,b:b2,y:b3,leftx:a0,lefty:a1,platform:Windows,");
-        CHECK(GenericMapping("g","p",20,8,2).find("b13")==std::string::npos);
-        CHECK(GenericMapping("g","p",20,8,2).find("a4")==std::string::npos);
+        CHECK(GenericMapping("g","",4,0,true,false)=="g,Generic pad,x:b0,a:b1,b:b2,y:b3,leftx:a0,lefty:a1,platform:Windows,");
+        CHECK(GenericMapping("g","p",20,2,false,false)=="g,p,x:b0,a:b1,b:b2,y:b3,leftshoulder:b4,rightshoulder:b5,"
+                    "lefttrigger:b6,righttrigger:b7,back:b8,start:b9,leftstick:b10,rightstick:b11,"
+                    "guide:b12,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Windows,");   // pedal at rest: no sticks
+        CHECK(GenericMapping("g","p",4,0,false,true).find("leftx")==std::string::npos);
         const int16_t full[6]{-32768,-32768,32767,32767,32767,16384};
         XINPUT_GAMEPAD g=ToXInput(0,full);
         CHECK(g.sThumbLX==-32768 && g.sThumbLY==32767 && g.sThumbRX==32767 && g.sThumbRY==-32767);
@@ -476,6 +478,11 @@ def check_sdl(kernel, folder):
     ini.write_text("[Input]\nPlayStationNative=0\nNativeControllers=1\n")
     out = run(exe, ini)
     assert "PlayStation off, other controllers on" in out and "loaded=1" in out, out
+    if "controller connected:" in out_first and ", 054c:" in out_first:
+        # A Sony pad is plugged in: with PlayStationNative=0 no SDL path may read it (DS4Windows and
+        # Steam Input users would get it twice).
+        assert "loaded=1 connected=0" in out and "controller not used:" in out and "054c:" in out, out
+        print("PASS PlayStationNative=0 leaves the connected Sony pad alone")
     ini.write_text("[Input]\nPlayStationNative=0\nNativeControllers=0\n")
     out = run(exe, ini)
     assert "native controller input off" in out and "loaded=0 connected=0" in out, out

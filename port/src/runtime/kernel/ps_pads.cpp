@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <set>
 #include <string>
 
@@ -154,6 +155,10 @@ bool StartSdl()
 bool IsSony(SDL_JoystickID id)
 {
     const SDL_GamepadType type = SDL_GetGamepadTypeForID(id);
+#ifdef __linux__
+    // Linux: win32_window.cpp reads every pad but these two (a DualShock 3 included).
+    return type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+#endif
     return SDL_GetJoystickVendorForID(id) == kSonyVendor || type == SDL_GAMEPAD_TYPE_PS3 ||
            type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
 }
@@ -183,12 +188,22 @@ bool MapGeneric(SDL_JoystickID id)
     if (!joystick) return false;
     const int buttons = SDL_GetNumJoystickButtons(joystick), axes = SDL_GetNumJoystickAxes(joystick),
               hats = SDL_GetNumJoystickHats(joystick);
+    // A stick only when both its axes rest near the centre: the resting value SDL saw first, else the
+    // value now. A pedal, throttle or slider at full travel would hold a direction forever.
+    SDL_UpdateJoysticks();
+    auto centred = [&](int axis) {
+        Sint16 v = 0;
+        if (axis >= axes) return false;
+        if (!SDL_GetJoystickAxisInitialState(joystick, axis, &v)) v = SDL_GetJoystickAxis(joystick, axis);
+        return v > -8000 && v < 8000;
+    };
+    const bool leftStick = centred(0) && centred(1), rightStick = centred(2) && centred(3);
     SDL_CloseJoystick(joystick);
-    if (buttons < 4 || (hats < 1 && axes < 2)) return false;
+    if (buttons < 4 || (hats < 1 && !leftStick)) return false;
     char guid[64] = {};
     SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), guid, sizeof(guid));
     const char* name = SDL_GetJoystickNameForID(id);
-    const std::string mapping = GenericMapping(guid, name ? name : "", buttons, axes, hats);
+    const std::string mapping = GenericMapping(guid, name ? name : "", buttons, hats, leftStick, rightStick);
     if (SDL_AddGamepadMapping(mapping.c_str()) < 0) return false;
     // Logged so a wrong layout can be fixed with a gamecontrollerdb.txt line.
     std::fprintf(stderr, "[input] no SDL mapping for this pad, using the generic layout: %s\n", mapping.c_str());
@@ -208,7 +223,20 @@ void Scan()
         bool open = false;
         for (const Slot& s : g_slots) open |= s.pad && s.id == id;
         if (open || g_passed.count(id)) continue;
+        // Nothing to open while every slot is taken (a HIDAPI open repeats the pad's handshake).
+        bool freeSlot = false;
+        for (const Slot& s : g_slots) freeSlot |= !s.pad;
+        if (!freeSlot) break;
         const uint8_t driver = SDL_GetJoystickGUIDForID(id).data[14];
+        // An XInput interface ("IG_" in the device path, Microsoft's marker, as in SDL's own
+        // DirectInput filter) is kernel_xam.cpp's, whichever SDL backend lists it.
+        const char* path = SDL_GetJoystickPathForID(id);
+        if (path && std::strstr(path, "IG_"))
+        {
+            g_passed.insert(id);
+            std::fprintf(stderr, "[input] %s is read through XInput\n", SDL_GetJoystickNameForID(id) ? SDL_GetJoystickNameForID(id) : "?");
+            continue;
+        }
         const uint16_t vendor = SDL_GetJoystickVendorForID(id), product = SDL_GetJoystickProductForID(id);
         const char* joyName = SDL_GetJoystickNameForID(id);
         const bool sony = IsSony(id);
@@ -233,7 +261,7 @@ void Scan()
             if (!g_slots[k].pad && g_slots[k].serial.empty()) slot = k;
         for (int k = 0; k < Slots && slot < 0; ++k)
             if (!g_slots[k].pad) slot = k;
-        if (slot < 0) { SDL_CloseGamepad(pad); continue; }   // all slots busy: tried again next scan
+        if (slot < 0) { SDL_CloseGamepad(pad); break; }   // cannot happen: a slot was free above
         const SDL_GamepadType type = SDL_GetGamepadType(pad);
         const Kind kind = type == SDL_GAMEPAD_TYPE_PS5 ? Kind::PlayStation5
                           : sony ? Kind::PlayStation4 : Kind::Other;
