@@ -58,7 +58,7 @@ struct LevelData {
     std::vector<Box> blockers;
     std::vector<Surface> walk;
     float cabinetRadius = 2.5f, benchRadius = 1.5f;       // interaction distances
-    float playerRadius = .35f, playerHeight = 1.7f, stepUp = .5f;
+    float playerRadius = .42f, playerHeight = 1.7f, stepUp = .5f;   // the widest fighters are .44 from the middle
     float seatStandOff = .8f, benchStandOff = 1.1f;       // leaving a seat: this far along the cabinet's / bench's facing
 };
 

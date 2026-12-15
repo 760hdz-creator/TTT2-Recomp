@@ -100,7 +100,16 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 3; ++k) CHECK(scene.images[m.albedo + k].bytes.size() > 1000 && scene.images[m.albedo + k].bytes[1] == 'P');
             for (const auto& other : scene.materials) if (other.surface == m.surface) CHECK(other.albedo == m.albedo);
         }
-        CHECK(sets >= 9 && scene.images.size() == 7 * 3);
+        // the trees' cut-out cards (generate_trees.py): three pictures inside the level file, each a mask seen from both sides
+        int cards = 0;
+        for (const auto& m : scene.materials) {
+            if (m.image < 0) continue;
+            ++cards;
+            CHECK(size_t(m.image) < scene.images.size() && !scene.images[size_t(m.image)].linear && m.surface.empty());
+            CHECK(m.cutoff > .1f && m.cutoff < .9f && m.doubleSided && !m.blend);
+        }
+        CHECK(cards == 3);
+        CHECK(sets >= 9 && scene.images.size() == 7 * 3 + 3);
         CHECK(scene.level.lights.size() == 14);
     }
     // collision through the game's own movement code

@@ -236,15 +236,34 @@ public:
             TextAt(396, 566, 488, "E / A: Sit on bench    Move: Stand", Accent);
         }
     }
+    // The fighter menu: four columns of names over the left of the picture, the avatar shows on the right.
+    void Fighters(const View& v) {
+        using namespace lounge_fighters;
+        Box(16, 112, 712, 500, Panel, Accent);
+        TextAt(32, 120, 680, std::string("CHOOSE YOUR FIGHTER  /  ") + NameOf(v.fighter), Accent);
+        for (int entry = 0; entry < Entries; ++entry) {
+            const int x = 28 + (entry % Columns) * 174, y = 156 + (entry / Columns) * 32;
+            const bool have = (v.fighterHave >> entry) & 1, selected = entry == v.fighterSel;
+            if (selected) Box(x, y, 170, 30, Border, Accent);
+            TextAt(x + 8, y + 4, 158, std::string(entry == v.fighter ? "> " : "") + NameOf(entry), selected ? (have ? Accent : Muted) : have ? Text : Border);
+        }
+    }
     void Draw(const View& v) {
         Box(0, 0, Width, Height, key, key);
         TextAt(24, 20, 800, "FIGHTING LOUNGE", Text, 2);
         TextAt(24, 72, 850, "TEMPLE COURTYARD  /  " + v.connection, Muted);
         TextAt(1020, 28, 240, std::to_string(v.members)+" PLAYERS"+(v.host ? " / HOST" : ""), Accent);
-        if (v.grid) Grid(v); else if (v.native) Prompts(v); else Scene(v);
+        if (v.fighterMenu) Fighters(v); else if (v.grid) Grid(v); else if (v.native) Prompts(v); else Scene(v);
         TextAt(24, 620, 1232, v.chat.empty() ? "C / RB: Lounge chat" : v.chat, Muted);
-        TextAt(24, 656, 1232, v.grid ? "Arrows / D-pad: Select   Enter / A: Sit / Ready   X: Leave   C / RB: Chat   Tab / Y: Courtyard   Esc / B: Back"
-            : "WASD / D-pad: Move   Shift: Run   Left / Right: Camera   E / A: Interact   G: Wave   Tab / Y: Cabinets   Esc / B: Back");
+        if (v.fighterMenu) {
+            TextAt(24, 656, 1232, "Arrows / D-pad: Select   Enter / A: Choose   Esc / B: Cancel");
+            TextAt(24, 686, 1232, v.fighterHave == 1 ? "No fighter models on this PC yet. They are built from your own game files: python port/tools/lounge_re/avatars.py --all"
+                : v.native ? "Fighter models are read from your own game files. Other players do not see your fighter yet."
+                : "Fighters show in the 3D courtyard (Options: LOUNGE RENDERER native).", Muted);
+            return;
+        }
+        TextAt(24, 656, 1232, v.grid ? "Arrows / D-pad: Select   Enter / A: Sit / Ready   X: Leave   C / RB: Chat   F / LB: Fighter   Tab / Y: Courtyard   Esc / B: Back"
+            : "WASD / D-pad: Move   Shift: Run   Left / Right: Camera   E / A: Interact   G: Wave   F / LB: Fighter   Tab / Y: Cabinets   Esc / B: Back");
         TextAt(24, 686, 1232, v.native ? "Both seated players must press Ready. Cabinet state is shared; courtyard movement is local.   F3: metrics"
             : "Both seated players must press Ready. Cabinet state is shared; courtyard movement is local.", Muted);
     }

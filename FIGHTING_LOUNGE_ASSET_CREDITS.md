@@ -22,6 +22,14 @@ shipped.
 
 ## Not shipped
 
+Trees. Trunks, branches and the three cut-out pictures (blossom sprays in two tones, a pine bough) are computed by
+`tools/lounge_blender/generate_trees.py`: original work, no outside file or picture.
+
+Fighter models. The fighter avatars are built on each player's own PC from that player's installed copy of the
+game (`port/tools/lounge_re/avatars.py`) and stored under `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars\`. No model,
+texture or picture of a fighter is in the repository, the build or a release, and screenshots that show one must
+not be committed. The repository holds only the fighters' display names and the three-letter file codes.
+
 `references/lounge_blueprint_candidate.png` is a local layout reference. It carries a game logo and is not in the
 repository.
 

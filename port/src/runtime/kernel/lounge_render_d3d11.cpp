@@ -6,6 +6,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "lounge_render_d3d11.h"
+#include "lounge_detail.h"
 #include <windows.h>
 #include <d3dcompiler.h>
 #include <wincodec.h>
@@ -43,7 +44,7 @@ cbuffer FrameCB : register(b0) {
     float4 mirrorPass;                       // 1: the mirrored pass (clip under the floor), 1: the mirror image is bound, 1 / target size
     float4 skyGlow;                     // the horizon's warm colour; w: bloom strength
 };
-cbuffer MaterialCB : register(b1) { float4 base; float4 emissive; float4 mparams; float4 surf; };  // surf: 1 / tile, set bound, roughness range
+cbuffer MaterialCB : register(b1) { float4 base; float4 emissive; float4 mparams; float4 surf; };  // surf: 1 / tile, set bound (a fighter: repeats of the fine detail per texture, 0 none), roughness range, 1: a fighter's own maps
 cbuffer TextCB : register(b2) { float4x4 textMatrix; };
 )";
 const char kSceneVs[] = R"(
@@ -58,6 +59,37 @@ VO main(VI i) {
     o.pos = mul(float4(o.wp, 1), viewProj);
     o.uv = i.uv; o.tint = i.tint; o.glow = i.glow;
     return o;
+})";
+// Fighter avatars: the same two shaders with the vertex first moved by its joints (rows of 3x4 matrices in b3).
+const char kSkinVs[] = R"(
+cbuffer BoneCB : register(b3) { float4 bones[288]; };
+struct VI { float3 p : POSITION; float3 n : NORMAL; float4 t : TANGENT; float2 uv : TEXCOORD0; uint4 bi : BLENDINDICES; float4 bw : BLENDWEIGHT;
+            float4 r0 : IROW0; float4 r1 : IROW1; float4 r2 : IROW2; float4 tint : ITINT; float4 glow : IGLOW; };
+struct VO { float4 pos : SV_Position; float3 wp : TEXCOORD0; float3 n : TEXCOORD1; float2 uv : TEXCOORD2;
+            float4 tint : TEXCOORD3; float4 glow : TEXCOORD4; };
+float3 Skin(float4 v, uint4 bi, float4 bw) {
+    float3 o = 0;
+    for (int k = 0; k < 4; ++k) { uint j = bi[k] * 3; o += bw[k] * float3(dot(bones[j], v), dot(bones[j + 1], v), dot(bones[j + 2], v)); }
+    return o;
+}
+VO main(VI i) {
+    VO o; float4 p = float4(Skin(float4(i.p, 1), i.bi, i.bw), 1);
+    float3 n = Skin(float4(i.n, 0), i.bi, i.bw);
+    o.wp = float3(dot(i.r0, p), dot(i.r1, p), dot(i.r2, p));
+    o.n = float3(dot(i.r0.xyz, n), dot(i.r1.xyz, n), dot(i.r2.xyz, n));
+    o.pos = mul(float4(o.wp, 1), viewProj);
+    o.uv = i.uv; o.tint = i.tint; o.glow = i.glow;
+    return o;
+})";
+const char kSkinShadowVs[] = R"(
+cbuffer BoneCB : register(b3) { float4 bones[288]; };
+struct VI { float3 p : POSITION; float3 n : NORMAL; float4 t : TANGENT; float2 uv : TEXCOORD0; uint4 bi : BLENDINDICES; float4 bw : BLENDWEIGHT;
+            float4 r0 : IROW0; float4 r1 : IROW1; float4 r2 : IROW2; float4 tint : ITINT; float4 glow : IGLOW; };
+float4 main(VI i) : SV_Position {
+    float4 v = float4(i.p, 1); float3 s = 0;
+    for (int k = 0; k < 4; ++k) { uint j = i.bi[k] * 3; s += i.bw[k] * float3(dot(bones[j], v), dot(bones[j + 1], v), dot(bones[j + 2], v)); }
+    float4 p = float4(s, 1);
+    return mul(float4(dot(i.r0, p), dot(i.r1, p), dot(i.r2, p), 1), sunViewProj);
 })";
 const char kShadowVs[] = R"(
 struct VI { float3 p : POSITION; float3 n : NORMAL; float4 t : TANGENT; float2 uv : TEXCOORD0;
@@ -74,7 +106,9 @@ struct VO { float4 pos : SV_Position; float3 wp : TEXCOORD0; float3 n : TEXCOORD
             float4 tint : TEXCOORD3; float4 glow : TEXCOORD4; };
 Texture2D tex : register(t0); Texture2D albedoMap : register(t1); Texture2D normalMap : register(t2);
 Texture2D ormMap : register(t3); Texture2D shadowMap : register(t4); Texture2D reflMap : register(t5);
+Texture2DArray detailMap : register(t6);              // lounge_detail.h: skin, cloth, hard
 SamplerState smp : register(s0); SamplerState clampSmp : register(s1); SamplerComparisonState shadowSmp : register(s2);
+SamplerState wrapSmp : register(s3);                 // always repeats (s0 may stop at the edge for a fighter's texture)
 // Diffuse plus GGX specular, both without the 1/pi the light colours were tuned without.
 float3 Lit(float3 n, float3 v, float3 l, float3 radiance, float3 diffuse, float3 f0, float rough) {
     float nl = saturate(dot(n, l));
@@ -112,14 +146,42 @@ float4 main(VO i) : SV_Target {
     ty = float3(ty.xy + ng.xz, abs(ty.z) * ng.y);
     tz = float3(tz.xy + ng.xy, abs(tz.z) * ng.z);
     float3 n = normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
-    float3 albedo = base.rgb * i.tint.rgb * detail * tex.Sample(smp, i.uv).rgb;
+    float4 texel = tex.Sample(smp, i.uv);
+    clip(texel.a * base.a - mparams.w);                 // alpha test: mparams.w is the material's cutoff, 0 for none
+    float3 albedo = base.rgb * i.tint.rgb * detail * texel.rgb;
     float rough = clamp(emissive.w + (orm.g - .5) * surf.z, .08, 1), metal = mparams.x, ao = orm.r;
+    // A fighter's own maps, over its texture coordinates: a tangent-space normal map (the frame comes from the
+    // screen derivatives of position and texture coordinate, so the mesh needs no tangents and skinning none either)
+    // and a map of specular strength (r), roughness (g) and mirroring (b).
+    float3 bump = normalMap.Sample(smp, i.uv).xyz * 2 - 1;
+    float4 shine = ormMap.Sample(smp, i.uv);
+    // fine detail (lounge_detail.h) by the kind of surface in the specular map's alpha: 0 skin, .5 cloth, 1 hard
+    float2 fineUv = i.uv * surf.y;
+    float3 kind = float3(saturate(1 - 2 * shine.a), 1 - abs(2 * shine.a - 1), saturate(2 * shine.a - 1));
+    float4 fine = detailMap.Sample(wrapSmp, float3(fineUv, 0)) * kind.x + detailMap.Sample(wrapSmp, float3(fineUv, 1)) * kind.y + detailMap.Sample(wrapSmp, float3(fineUv, 2)) * kind.z;
+    float3 p1 = ddx(i.wp), p2 = ddy(i.wp);
+    float2 t1 = ddx(i.uv), t2 = ddy(i.uv);
+    float3 p2n = cross(p2, ng), p1n = cross(ng, p1);
+    float flip = dot(p2n, p1) < 0 ? -1.0 : 1.0;         // either winding, either side of the screen
+    float3 tu = (p2n * t1.x + p1n * t2.x) * flip, tv = (p2n * t1.y + p1n * t2.y) * flip;
+    float scale = rsqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
+    float3 f0own = float3(.04, .04, .04);
+    float sheenOwn = 1;
+    if (surf.w > .5) {
+        float amount = dot(kind, float3(.15, .45, .45)) * (surf.y > 0 ? 1.0 : 0.0);     // skin is the gentlest
+        bump.xy += (fine.xy * 2 - 1) * amount;
+        albedo *= 1 + (fine.b - .5) * .5 * amount;
+        n = normalize(tu * (scale * bump.x) + tv * (scale * bump.y) + ng * max(bump.z, .05));
+        rough = clamp(shine.g + .1 + (fine.a - .5) * .4 * amount, .2, 1); ao = 1;
+        f0own = float3(.02, .02, .02) + .16 * shine.r + .25 * shine.b * albedo;
+        sheenOwn = saturate(shine.r * 3 + shine.b);
+    }
     // wet patches (the set's blue channel, on a floor that mirrors): darker, smooth, almost flat
     float wet = orm.b * saturate(mparams.z);
     albedo *= lerp(1, .5, wet);
     rough = lerp(rough, .05, wet);
     n = normalize(lerp(n, ng, wet * .8));
-    float3 diffuse = albedo * (1 - metal), f0 = lerp(float3(.04, .04, .04), albedo, metal);
+    float3 diffuse = albedo * (1 - metal), f0 = lerp(f0own, albedo, metal);
     // ambient: the sky's two colours for diffuse, the same gradient along the mirror direction for the sheen
     float nv = saturate(dot(n, v));
     float3 mirror = reflect(-v, n);
@@ -134,7 +196,7 @@ float4 main(VO i) : SV_Target {
         sheen = max(sheen, .05 + .30 * wet);            // wet stone shows more of the mirror than Fresnel alone gives
         gloss = 1;
     }
-    c += env * sheen * ao * gloss;
+    c += env * sheen * ao * gloss * sheenOwn;
     c += Lit(n, v, sunDir.xyz, sunColor.rgb * SunShadow(i.wp, ng), diffuse, f0, rough);
     [loop] for (int k = 0; k < int(params.z); ++k) {
         float3 d = lightPos[k].xyz - i.wp;
@@ -144,7 +206,7 @@ float4 main(VO i) : SV_Target {
     }
     c += lerp(emissive.rgb, i.glow.rgb, i.glow.a);
     c = lerp(c, fog.rgb, 1 - exp(-length(eye.xyz - i.wp) * fog.a));
-    return float4(c, base.a);
+    return float4(c, base.a * texel.a);
 })";
 const char kScreenVs[] = R"(
 struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };
@@ -254,6 +316,9 @@ struct FrameCB {
 struct MaterialCB { float base[4], emissive[4], mparams[4], surf[4]; };
 struct InstanceGpu { float r0[4], r1[4], r2[4], tint[4], glow[4]; };
 struct TextVertex { float p[3], uv[2], c[4]; };
+struct SkinVertex { lounge_assets::Vertex v; uint8_t joint[4], weight[4]; };
+struct BoneCB { lounge_anim::Mat bones[lounge_anim::MaxJoints]; };
+static_assert(sizeof(SkinVertex) == 56 && sizeof(BoneCB) == 96 * 48, "skinned vertex and joint buffer layouts");
 struct Glyph { float u0, v0, u1, v1, width; };
 constexpr int kParticles = 640, kDynamicInstances = MaxAvatars * 16 + 16 + kParticles, kTextVertices = 6 * 4096, kAtlasW = 1024, kAtlasH = 256, kQueries = 4, kShadowSize = 4096;
 
@@ -305,21 +370,23 @@ bool DecodeImages(const lounge_assets::Scene& scene, std::vector<Pixels>& out, s
 struct Renderer::Impl {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    ComPtr<ID3D11VertexShader> sceneVs, screenVs, textVs, shadowVs;
+    ComPtr<ID3D11VertexShader> sceneVs, screenVs, textVs, shadowVs, skinVs, skinShadowVs;
     ComPtr<ID3D11PixelShader> scenePs, skyPs, tonePs, textPs, brightPs, blurPs;
-    ComPtr<ID3D11InputLayout> sceneLayout, textLayout;
+    ComPtr<ID3D11InputLayout> sceneLayout, textLayout, skinLayout;
+    ComPtr<ID3D11Buffer> boneCb;
     ComPtr<ID3D11Buffer> frameCb, materialCb, textCb, vertexBuffer, indexBuffer, instanceBuffer, textBuffer, casterBuffer;
     ComPtr<ID3D11RasterizerState> cullBack, cullNone, shadowRaster;
     ComPtr<ID3D11DepthStencilState> depthWrite, depthRead, depthOff;
     ComPtr<ID3D11BlendState> opaque, alpha, additive;
     ComPtr<ID3D11SamplerState> wrapSampler, clampSampler, shadowSampler;
+    ComPtr<ID3D11SamplerState> edgeSampler[4];        // a fighter's texture: bit 0 clamps across, bit 1 down
     ComPtr<ID3D11Texture2D> colorTex, depthTex, resolveTex;
     ComPtr<ID3D11RenderTargetView> colorRtv, reflRtv, bloomRtv[2];
     ComPtr<ID3D11DepthStencilView> reflDsv;
     ComPtr<ID3D11ShaderResourceView> reflSrv, bloomSrv[2];
     uint32_t reflW = 0, reflH = 0, bloomW = 0, bloomH = 0;
     ComPtr<ID3D11DepthStencilView> depthDsv, shadowDsv;
-    ComPtr<ID3D11ShaderResourceView> resolveSrv, whiteSrv, atlasSrv, flatNormalSrv, neutralOrmSrv, shadowSrv;
+    ComPtr<ID3D11ShaderResourceView> resolveSrv, whiteSrv, atlasSrv, flatNormalSrv, neutralOrmSrv, shadowSrv, detailSrv;
     std::vector<ComPtr<ID3D11ShaderResourceView>> textures;
     ComPtr<ID3D11Query> disjoint[kQueries], begin[kQueries], end[kQueries];
     bool queryBusy[kQueries] = {};
@@ -333,7 +400,24 @@ struct Renderer::Impl {
     std::vector<lounge_assets::Material> materials;
     std::vector<StaticInstance> statics;
     std::vector<InstanceGpu> visible;       // sized once in SetScene
-    std::vector<Batch> batches, mirrorBatches, casters;    // casters: every opaque static, for the sun's shadow map
+    std::vector<Batch> batches, mirrorBatches, casters;
+    struct Fighter {
+        std::string code;
+        ComPtr<ID3D11Buffer> vb, ib;
+        std::vector<lounge_assets::Mesh> meshes;
+        std::vector<lounge_assets::Material> materials;
+        std::vector<ComPtr<ID3D11ShaderResourceView>> textures;
+        lounge_anim::Skeleton skeleton;
+        uint64_t bytes = 0, used = 0;
+    };
+    std::vector<Fighter> fighters;
+    uint64_t fighterClock = 0;
+    struct AvatarDraw { int fighter; uint32_t instance; BoneCB bones; };
+    std::vector<AvatarDraw> avatarDraws;
+    int FindFighter(const char* code) const {
+        for (size_t i = 0; i < fighters.size(); ++i) if (fighters[i].code == code) return int(i);
+        return -1;
+    }    // casters: every opaque static, for the sun's shadow map
     float sceneCenter[3] = {}, sceneRadius = 1;
     std::vector<TextVertex> text;
     uint32_t textCount = 0;
@@ -514,9 +598,11 @@ bool Renderer::Init(ID3D11Device* device, ID3D11DeviceContext* context, std::str
     auto textVs = Compile(kTextVs, "vs_5_0", "lounge text vs", error);
     auto textPs = Compile(kTextPs, "ps_5_0", "lounge text ps", error);
     auto shadowVs = Compile(kShadowVs, "vs_5_0", "lounge shadow vs", error);
+    auto skinVs = Compile(kSkinVs, "vs_5_0", "lounge skin vs", error);
+    auto skinShadowVs = Compile(kSkinShadowVs, "vs_5_0", "lounge skin shadow vs", error);
     auto brightPs = Compile(kBrightPs, "ps_5_0", "lounge bloom bright ps", error);
     auto blurPs = Compile(kBlurPs, "ps_5_0", "lounge bloom blur ps", error);
-    if (!sceneVs || !scenePs || !screenVs || !skyPs || !tonePs || !textVs || !textPs || !shadowVs || !brightPs || !blurPs) { Shutdown(); return false; }
+    if (!sceneVs || !scenePs || !screenVs || !skyPs || !tonePs || !textVs || !textPs || !shadowVs || !brightPs || !blurPs || !skinVs || !skinShadowVs) { Shutdown(); return false; }
     HRESULT hr = device->CreateVertexShader(sceneVs->GetBufferPointer(), sceneVs->GetBufferSize(), nullptr, &r.sceneVs);
     if (SUCCEEDED(hr)) hr = device->CreateVertexShader(shadowVs->GetBufferPointer(), shadowVs->GetBufferSize(), nullptr, &r.shadowVs);
     if (SUCCEEDED(hr)) hr = device->CreatePixelShader(brightPs->GetBufferPointer(), brightPs->GetBufferSize(), nullptr, &r.brightPs);
@@ -539,6 +625,15 @@ bool Renderer::Init(ID3D11Device* device, ID3D11DeviceContext* context, std::str
         {"IGLOW", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D11_INPUT_PER_INSTANCE_DATA, 1},
     };
     if (SUCCEEDED(hr)) hr = device->CreateInputLayout(scene, 9, sceneVs->GetBufferPointer(), sceneVs->GetBufferSize(), &r.sceneLayout);
+    const D3D11_INPUT_ELEMENT_DESC skin[] = {
+        scene[0], scene[1], scene[2], scene[3],
+        {"BLENDINDICES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 0, 48, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"BLENDWEIGHT", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 52, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        scene[4], scene[5], scene[6], scene[7], scene[8],
+    };
+    if (SUCCEEDED(hr)) hr = device->CreateVertexShader(skinVs->GetBufferPointer(), skinVs->GetBufferSize(), nullptr, &r.skinVs);
+    if (SUCCEEDED(hr)) hr = device->CreateVertexShader(skinShadowVs->GetBufferPointer(), skinShadowVs->GetBufferSize(), nullptr, &r.skinShadowVs);
+    if (SUCCEEDED(hr)) hr = device->CreateInputLayout(skin, 11, skinVs->GetBufferPointer(), skinVs->GetBufferSize(), &r.skinLayout);
     const D3D11_INPUT_ELEMENT_DESC textLayout[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -552,6 +647,7 @@ bool Renderer::Init(ID3D11Device* device, ID3D11DeviceContext* context, std::str
     };
     if (SUCCEEDED(hr)) hr = dynamic(sizeof(FrameCB), D3D11_BIND_CONSTANT_BUFFER, r.frameCb);
     if (SUCCEEDED(hr)) hr = dynamic(sizeof(MaterialCB), D3D11_BIND_CONSTANT_BUFFER, r.materialCb);
+    if (SUCCEEDED(hr)) hr = dynamic(sizeof(BoneCB), D3D11_BIND_CONSTANT_BUFFER, r.boneCb);
     if (SUCCEEDED(hr)) hr = dynamic(sizeof(Mat4), D3D11_BIND_CONSTANT_BUFFER, r.textCb);
     if (SUCCEEDED(hr)) hr = dynamic(sizeof(TextVertex) * kTextVertices, D3D11_BIND_VERTEX_BUFFER, r.textBuffer);
     r.text.resize(kTextVertices);
@@ -585,6 +681,11 @@ bool Renderer::Init(ID3D11Device* device, ID3D11DeviceContext* context, std::str
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
     sd.MaxLOD = D3D11_FLOAT32_MAX; sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
     if (SUCCEEDED(hr)) hr = device->CreateSamplerState(&sd, &r.wrapSampler);
+    for (int k = 0; k < 4 && SUCCEEDED(hr); ++k) {
+        sd.AddressU = k & 1 ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
+        sd.AddressV = k & 2 ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
+        hr = device->CreateSamplerState(&sd, &r.edgeSampler[k]);
+    }
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; sd.MaxAnisotropy = 1;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     if (SUCCEEDED(hr)) hr = device->CreateSamplerState(&sd, &r.clampSampler);
@@ -605,6 +706,23 @@ bool Renderer::Init(ID3D11Device* device, ID3D11DeviceContext* context, std::str
     init.pSysMem = &neutralOrm;
     if (SUCCEEDED(hr)) hr = device->CreateTexture2D(&td, &init, &ormTex);
     if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(ormTex.Get(), nullptr, &r.neutralOrmSrv);
+    {   // the fighters' fine detail: one slice a kind, with mip levels
+        D3D11_TEXTURE2D_DESC dd{};
+        dd.Width = dd.Height = lounge_detail::Size; dd.MipLevels = 0; dd.ArraySize = lounge_detail::Kinds; dd.SampleDesc.Count = 1;
+        dd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; dd.Usage = D3D11_USAGE_DEFAULT;
+        dd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; dd.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+        ComPtr<ID3D11Texture2D> detailTex;
+        if (SUCCEEDED(hr)) hr = device->CreateTexture2D(&dd, nullptr, &detailTex);
+        if (SUCCEEDED(hr)) hr = device->CreateShaderResourceView(detailTex.Get(), nullptr, &r.detailSrv);
+        if (SUCCEEDED(hr)) {
+            detailTex->GetDesc(&dd);
+            for (int kind = 0; kind < lounge_detail::Kinds; ++kind) {
+                const std::vector<uint8_t> picture = lounge_detail::Picture(lounge_detail::Kind(kind));
+                r.context->UpdateSubresource(detailTex.Get(), D3D11CalcSubresource(0, UINT(kind), dd.MipLevels), nullptr, picture.data(), lounge_detail::Size * 4, 0);
+            }
+            r.context->GenerateMips(r.detailSrv.Get());
+        }
+    }
     // the sun's shadow map: one orthographic view of the whole courtyard
     {
         D3D11_TEXTURE2D_DESC sm{};
@@ -767,6 +885,86 @@ bool Renderer::SetScene(const lounge_assets::Scene& scene, const std::vector<Pix
     return true;
 }
 
+bool Renderer::HasFighter(const char* code) const { return impl_->FindFighter(code) >= 0; }
+
+bool Renderer::SetFighter(const char* code, const lounge_assets::Scene& scene, const std::vector<Pixels>& images, std::string& error) {
+    Impl& r = *impl_;
+    if (!r.device || !code || !*code) { error = "renderer not initialised"; return false; }
+    if (scene.vertices.empty() || scene.indices.empty()) { error = std::string("fighter ") + code + " has no geometry"; return false; }
+    Impl::Fighter f;
+    f.code = code;
+    f.meshes = scene.meshes; f.materials = scene.materials;
+    if (scene.skin.size() != scene.vertices.size() || scene.joints.size() < size_t(lounge_anim::MainJoints) || scene.joints.size() > size_t(lounge_anim::MaxJoints)) {
+        error = std::string("fighter ") + code + ": not a skinned model (an older file? build it again with avatars.py)";
+        return false;
+    }
+    f.skeleton.count = int(scene.joints.size());
+    for (int j = 0; j < f.skeleton.count; ++j) {
+        const auto& joint = scene.joints[size_t(j)];
+        uint8_t kind = lounge_anim::Main;
+        if (j >= lounge_anim::MainJoints) {                  // the kind is the start of the joint's name
+            kind = !joint.name.rfind("hang", 0) ? lounge_anim::Hang : !joint.name.rfind("skirt", 0) ? lounge_anim::Skirt
+                 : !joint.name.rfind("finger", 0) ? lounge_anim::Finger : !joint.name.rfind("lid", 0) ? lounge_anim::Lid
+                 : !joint.name.rfind("stiff", 0) ? lounge_anim::Stiff : lounge_anim::Main;
+        }
+        if (j < lounge_anim::MainJoints ? joint.name != lounge_anim::kJointNames[j] : kind == lounge_anim::Main || !joint.hang) {
+            error = std::string("fighter ") + code + ": unexpected joint " + joint.name + " (an older file? build it again with avatars.py)";
+            return false;
+        }
+        f.skeleton.kind[j] = kind;
+        f.skeleton.parent[j] = joint.parent;
+        f.skeleton.pivot[j] = {joint.pivot[0], joint.pivot[1], joint.pivot[2]};
+        f.skeleton.tip[j] = {joint.tip[0], joint.tip[1], joint.tip[2]};
+    }
+    if (!lounge_anim::Valid(f.skeleton)) { error = std::string("fighter ") + code + ": the joints do not form the expected skeleton"; return false; }
+    std::vector<SkinVertex> skinned(scene.vertices.size());
+    for (size_t v = 0; v < skinned.size(); ++v) {
+        skinned[v].v = scene.vertices[v];
+        std::memcpy(skinned[v].joint, scene.skin[v].joint, 4); std::memcpy(skinned[v].weight, scene.skin[v].weight, 4);
+    }
+    D3D11_BUFFER_DESC b{};
+    b.Usage = D3D11_USAGE_IMMUTABLE;
+    b.ByteWidth = UINT(skinned.size() * sizeof(SkinVertex)); b.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA init{skinned.data(), 0, 0};
+    HRESULT hr = r.device->CreateBuffer(&b, &init, &f.vb);
+    b.ByteWidth = UINT(scene.indices.size() * 4); b.BindFlags = D3D11_BIND_INDEX_BUFFER;
+    init.pSysMem = scene.indices.data();
+    if (SUCCEEDED(hr)) hr = r.device->CreateBuffer(&b, &init, &f.ib);
+    if (FAILED(hr)) { error = std::string("fighter ") + code + ": geometry buffers failed"; return false; }
+    f.bytes = skinned.size() * sizeof(SkinVertex) + scene.indices.size() * 4;
+    for (size_t i = 0; i < scene.images.size(); ++i) {
+        ComPtr<ID3D11ShaderResourceView> srv;
+        if (i < images.size() && !images[i].rgba.empty()) {
+            D3D11_TEXTURE2D_DESC d{};
+            d.Width = images[i].width; d.Height = images[i].height; d.MipLevels = 0; d.ArraySize = d.SampleDesc.Count = 1;
+            d.Format = scene.images[i].linear ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; d.Usage = D3D11_USAGE_DEFAULT;
+            d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+            ComPtr<ID3D11Texture2D> texture;
+            if (FAILED(r.device->CreateTexture2D(&d, nullptr, &texture)) || FAILED(r.device->CreateShaderResourceView(texture.Get(), nullptr, &srv))) {
+                error = std::string("fighter ") + code + ": texture failed";
+                return false;
+            }
+            r.context->UpdateSubresource(texture.Get(), 0, nullptr, images[i].rgba.data(), images[i].width * 4, 0);
+            r.context->GenerateMips(srv.Get());
+            f.bytes += uint64_t(images[i].width) * images[i].height * 4 * 4 / 3;
+        }
+        f.textures.push_back(srv);
+    }
+    f.used = ++r.fighterClock;
+    if (const int at = r.FindFighter(code); at >= 0) r.fighters.erase(r.fighters.begin() + at);
+    // the least recently drawn goes: at most 24 fighters and 512 MB (with its own normal and specular maps a fighter
+    // takes about 35 MB)
+    const auto held = [&] { uint64_t bytes = f.bytes; for (const auto& other : r.fighters) bytes += other.bytes; return bytes; };
+    while (!r.fighters.empty() && (r.fighters.size() >= 24 || held() > (uint64_t(512) << 20))) {
+        size_t oldest = 0;
+        for (size_t i = 1; i < r.fighters.size(); ++i) if (r.fighters[i].used < r.fighters[oldest].used) oldest = i;
+        r.fighters.erase(r.fighters.begin() + oldest);
+    }
+    r.fighters.push_back(std::move(f));
+    r.avatarDraws.clear();
+    return true;
+}
+
 bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const D3D11_VIEWPORT& vp) {
     Impl& r = *impl_;
     if (!r.ready || !target || vp.Width < 8 || vp.Height < 8) return false;
@@ -791,8 +989,8 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
         ID3D11Buffer* ib = nullptr; DXGI_FORMAT ibFormat{}; UINT ibOffset = 0;
         ID3D11VertexShader* vs = nullptr; ID3D11PixelShader* ps = nullptr; ID3D11GeometryShader* gs = nullptr;
         ID3D11HullShader* hs = nullptr; ID3D11DomainShader* ds = nullptr;
-        ID3D11Buffer *vsCb[3] = {}, *psCb[3] = {};
-        ID3D11ShaderResourceView* srv[6] = {}; ID3D11SamplerState* sampler[3] = {};
+        ID3D11Buffer *vsCb[4] = {}, *psCb[3] = {};
+        ID3D11ShaderResourceView* srv[7] = {}; ID3D11SamplerState* sampler[4] = {};
         ID3D11RasterizerState* rs = nullptr; UINT viewports = kViews, rects = kViews;
         D3D11_VIEWPORT viewport[kViews]; D3D11_RECT rect[kViews];
         ID3D11RenderTargetView* rtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {}; ID3D11DepthStencilView* dsv = nullptr;
@@ -803,8 +1001,8 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
     c->IAGetVertexBuffers(0, 2, s.vb, s.stride, s.offset); c->IAGetIndexBuffer(&s.ib, &s.ibFormat, &s.ibOffset);
     c->VSGetShader(&s.vs, nullptr, nullptr); c->PSGetShader(&s.ps, nullptr, nullptr); c->GSGetShader(&s.gs, nullptr, nullptr);
     c->HSGetShader(&s.hs, nullptr, nullptr); c->DSGetShader(&s.ds, nullptr, nullptr);
-    c->VSGetConstantBuffers(0, 3, s.vsCb); c->PSGetConstantBuffers(0, 3, s.psCb);
-    c->PSGetShaderResources(0, 6, s.srv); c->PSGetSamplers(0, 3, s.sampler);
+    c->VSGetConstantBuffers(0, 4, s.vsCb); c->PSGetConstantBuffers(0, 3, s.psCb);
+    c->PSGetShaderResources(0, 7, s.srv); c->PSGetSamplers(0, 4, s.sampler);
     c->RSGetState(&s.rs); c->RSGetViewports(&s.viewports, s.viewport); c->RSGetScissorRects(&s.rects, s.rect);
     c->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, s.rtv, &s.dsv);
     c->OMGetBlendState(&s.blend, s.factor, &s.mask); c->OMGetDepthStencilState(&s.depth, &s.stencilRef);
@@ -929,6 +1127,7 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
     const int avatars = std::clamp(frame.avatarCount, 0, MaxAvatars);
     for (int i = 0; i < avatars; ++i) {
         const Avatar& a = frame.avatars[i];
+        if (a.fighter[0] && r.FindFighter(a.fighter) >= 0) continue;        // drawn as its model, below
         const float breath = .006f * std::sin(float(frame.time) * 1.8f + float(i));
         const float y = a.seated ? -.75f : 0;                   // seated: the origin is the seat, so the upper body is .75 m lower
         if (a.seated) {
@@ -995,6 +1194,24 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
         }
     }
     const uint32_t dynamicEnd = n;
+    // fighter avatars: one instance each, after the boxes (those are one batch of cubes)
+    r.avatarDraws.clear();
+    for (int i = 0; i < avatars; ++i) {
+        const Avatar& a = frame.avatars[i];
+        const int at = a.fighter[0] ? r.FindFighter(a.fighter) : -1;
+        if (at < 0 || n >= r.visible.size()) continue;
+        Impl::Fighter& f = r.fighters[size_t(at)];
+        f.used = ++r.fighterClock;
+        const Vec3 forward = lounge_level::Forward(a.yaw), side{forward.z, 0, -forward.x};
+        InstanceGpu& g = r.visible[n];
+        Set4(g.r0, {side.x, 0, forward.x}, a.position.x); Set4(g.r1, {0, 1, 0}, a.position.y); Set4(g.r2, {side.z, 0, forward.z}, a.position.z);
+        g.tint[0] = g.tint[1] = g.tint[2] = g.tint[3] = 1;
+        g.glow[0] = g.glow[1] = g.glow[2] = 0; g.glow[3] = 1;
+        r.avatarDraws.emplace_back();
+        Impl::AvatarDraw& draw = r.avatarDraws.back();
+        draw.fighter = at; draw.instance = n++;
+        lounge_anim::Pose(f.skeleton, a.anim, draw.bones.bones);
+    }
     if (dynamicEnd > firstDynamic) r.batches[batches++] = {r.cubeMesh, firstDynamic, dynamicEnd - firstDynamic};
     uint32_t mirrorCount = 0, mirrorOutside = 0;
     if (reflections) {
@@ -1073,8 +1290,16 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
     ID3D11ShaderResourceView* none[6] = {};
     c->PSSetShaderResources(0, 6, none);
     c->HSSetShader(nullptr, nullptr, 0); c->DSSetShader(nullptr, nullptr, 0); c->GSSetShader(nullptr, nullptr, 0);
-    ID3D11Buffer* cbs[3] = {r.frameCb.Get(), r.materialCb.Get(), r.textCb.Get()};
-    c->VSSetConstantBuffers(0, 3, cbs); c->PSSetConstantBuffers(0, 3, cbs);
+    ID3D11Buffer* cbs[4] = {r.frameCb.Get(), r.materialCb.Get(), r.textCb.Get(), r.boneCb.Get()};
+    c->VSSetConstantBuffers(0, 4, cbs); c->PSSetConstantBuffers(0, 3, cbs);
+    const UINT skinStrides[2] = {sizeof(SkinVertex), sizeof(InstanceGpu)}, skinOffsets[2] = {0, 0};
+    auto joints = [&](const Impl::AvatarDraw& draw) {            // this avatar's joint matrices for the next draws
+        D3D11_MAPPED_SUBRESOURCE boneMap{};
+        if (SUCCEEDED(c->Map(r.boneCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &boneMap))) {
+            std::memcpy(boneMap.pData, &draw.bones, sizeof(BoneCB));
+            c->Unmap(r.boneCb.Get(), 0);
+        }
+    };
     c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     uint32_t draws = 1, triangles = 0;
     // ---- shadow pass: depth only, from the sun
@@ -1104,10 +1329,25 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
             c->DrawIndexedInstanced(mesh.indexCount, dynamicEnd - firstDynamic, mesh.firstIndex, INT(mesh.firstVertex), firstDynamic);
             ++draws; triangles += mesh.indexCount / 3 * (dynamicEnd - firstDynamic);
         }
+        if (!r.avatarDraws.empty()) { c->IASetInputLayout(r.skinLayout.Get()); c->VSSetShader(r.skinShadowVs.Get(), nullptr, 0); }
+        for (const auto& draw : r.avatarDraws) {                // hair cards cast their whole quad: no alpha test here
+            const Impl::Fighter& f = r.fighters[size_t(draw.fighter)];
+            ID3D11Buffer* own[2] = {f.vb.Get(), r.instanceBuffer.Get()};
+            c->IASetVertexBuffers(0, 2, own, skinStrides, skinOffsets);
+            c->IASetIndexBuffer(f.ib.Get(), DXGI_FORMAT_R32_UINT, 0);
+            joints(draw);
+            for (const auto& mesh : f.meshes) {
+                const auto& material = f.materials[size_t(mesh.material)];
+                if (material.blend || material.cutoff > 0) continue;
+                c->DrawIndexedInstanced(mesh.indexCount, 1, mesh.firstIndex, INT(mesh.firstVertex), draw.instance);
+                ++draws; triangles += mesh.indexCount / 3;
+            }
+        }
     }
     // ---- scene pass: the sky, then the meshes of a batch list; `mirror` is the floor's mirror image or null
-    ID3D11SamplerState* samplers[3] = {r.wrapSampler.Get(), r.clampSampler.Get(), r.shadowSampler.Get()};
-    c->PSSetSamplers(0, 3, samplers);
+    ID3D11SamplerState* samplers[4] = {r.wrapSampler.Get(), r.clampSampler.Get(), r.shadowSampler.Get(), r.wrapSampler.Get()};
+    c->PSSetSamplers(0, 4, samplers);
+    { ID3D11ShaderResourceView* const detail = r.detailSrv.Get(); c->PSSetShaderResources(6, 1, &detail); }
     auto scenePass = [&](const std::vector<Impl::Batch>& list, uint32_t listCount, ID3D11ShaderResourceView* mirror) {
     c->OMSetBlendState(r.opaque.Get(), nullptr, 0xFFFFFFFF);
     // sky
@@ -1146,7 +1386,7 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
                 std::memcpy(cb.base, material.base, sizeof(cb.base));
                 std::memcpy(cb.emissive, material.emissive, sizeof(material.emissive));
                 cb.emissive[3] = material.roughness;
-                cb.mparams[0] = material.metallic; cb.mparams[2] = mirror ? material.reflect : 0.0f;
+                cb.mparams[0] = material.metallic; cb.mparams[2] = mirror ? material.reflect : 0.0f; cb.mparams[3] = material.cutoff;
                 cb.surf[0] = 1 / (std::max)(material.tile, .01f); cb.surf[1] = set ? 1.0f : 0.0f; cb.surf[2] = .9f;
                 std::memcpy(map.pData, &cb, sizeof(cb));
                 c->Unmap(r.materialCb.Get(), 0);
@@ -1155,6 +1395,45 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
             c->RSSetState(material.doubleSided ? r.cullNone.Get() : r.cullBack.Get());
             c->DrawIndexedInstanced(mesh.indexCount, batch.count, mesh.firstIndex, INT(mesh.firstVertex), batch.first);
             ++draws; triangles += mesh.indexCount / 3 * batch.count;
+        }
+        // fighter avatars: each from its own buffers
+        if (!r.avatarDraws.empty()) { c->IASetInputLayout(r.skinLayout.Get()); c->VSSetShader(r.skinVs.Get(), nullptr, 0); }
+        for (const auto& draw : r.avatarDraws) {
+            const Impl::Fighter& f = r.fighters[size_t(draw.fighter)];
+            ID3D11Buffer* own[2] = {f.vb.Get(), r.instanceBuffer.Get()};
+            c->IASetVertexBuffers(0, 2, own, skinStrides, skinOffsets);
+            c->IASetIndexBuffer(f.ib.Get(), DXGI_FORMAT_R32_UINT, 0);
+            joints(draw);
+            for (const auto& mesh : f.meshes) {
+                const auto& material = f.materials[size_t(mesh.material)];
+                if (material.blend != (pass == 1)) continue;
+                ID3D11ShaderResourceView* image = material.image >= 0 && size_t(material.image) < f.textures.size() ? f.textures[size_t(material.image)].Get() : nullptr;
+                const auto own = [&](int at) { return at >= 0 && size_t(at) < f.textures.size() ? f.textures[size_t(at)].Get() : nullptr; };
+                ID3D11ShaderResourceView* const bumps = own(material.normalImage), * const shine = own(material.specImage);
+                const bool detailed = bumps && shine;           // the fighter's own normal and specular maps
+                ID3D11ShaderResourceView* maps[4] = {image ? image : r.whiteSrv.Get(), r.whiteSrv.Get(), detailed ? bumps : r.flatNormalSrv.Get(), detailed ? shine : r.neutralOrmSrv.Get()};
+                if (SUCCEEDED(c->Map(r.materialCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
+                    MaterialCB cb{};
+                    std::memcpy(cb.base, material.base, sizeof(cb.base));
+                    cb.emissive[3] = material.roughness;
+                    cb.mparams[3] = material.cutoff;
+                    cb.surf[0] = 1; cb.surf[1] = detailed ? material.detail : 0.0f; cb.surf[2] = .9f; cb.surf[3] = detailed ? 1.0f : 0.0f;
+                    std::memcpy(map.pData, &cb, sizeof(cb));
+                    c->Unmap(r.materialCb.Get(), 0);
+                }
+                c->PSSetShaderResources(0, 4, maps);
+                ID3D11SamplerState* const edge = r.edgeSampler[(material.clampS ? 1 : 0) | (material.clampT ? 2 : 0)].Get();
+                c->PSSetSamplers(0, 1, &edge);
+                c->RSSetState(material.doubleSided ? r.cullNone.Get() : r.cullBack.Get());
+                c->DrawIndexedInstanced(mesh.indexCount, 1, mesh.firstIndex, INT(mesh.firstVertex), draw.instance);
+                c->PSSetSamplers(0, 1, samplers);            // back to repeating for the level
+                ++draws; triangles += mesh.indexCount / 3;
+            }
+        }
+        if (!r.avatarDraws.empty()) {
+            c->IASetInputLayout(r.sceneLayout.Get()); c->VSSetShader(r.sceneVs.Get(), nullptr, 0);
+            c->IASetVertexBuffers(0, 2, vbs, strides, offsets);
+            c->IASetIndexBuffer(r.indexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
         }
     }
     };
@@ -1266,8 +1545,8 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
     c->IASetVertexBuffers(0, 2, s.vb, s.stride, s.offset); c->IASetIndexBuffer(s.ib, s.ibFormat, s.ibOffset);
     c->VSSetShader(s.vs, nullptr, 0); c->PSSetShader(s.ps, nullptr, 0); c->GSSetShader(s.gs, nullptr, 0);
     c->HSSetShader(s.hs, nullptr, 0); c->DSSetShader(s.ds, nullptr, 0);
-    c->VSSetConstantBuffers(0, 3, s.vsCb); c->PSSetConstantBuffers(0, 3, s.psCb);
-    c->PSSetShaderResources(0, 6, s.srv); c->PSSetSamplers(0, 3, s.sampler);
+    c->VSSetConstantBuffers(0, 4, s.vsCb); c->PSSetConstantBuffers(0, 3, s.psCb);
+    c->PSSetShaderResources(0, 7, s.srv); c->PSSetSamplers(0, 4, s.sampler);
     c->RSSetState(s.rs); c->RSSetViewports(s.viewports, s.viewport); c->RSSetScissorRects(s.rects, s.rect);
     c->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, s.rtv, s.dsv);
     c->OMSetBlendState(s.blend, s.factor, s.mask); c->OMSetDepthStencilState(s.depth, s.stencilRef);
@@ -1284,7 +1563,7 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
     LARGE_INTEGER t1;
     QueryPerformanceCounter(&t1);
     r.stats.cpuMs = float(double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(r.frequency.QuadPart));
-    r.stats.draws = draws; r.stats.triangles = triangles; r.stats.instances = dynamicEnd; r.stats.culled = culled;
+    r.stats.draws = draws; r.stats.triangles = triangles; r.stats.instances = dynamicEnd + uint32_t(r.avatarDraws.size()); r.stats.culled = culled;
     r.stats.width = r.width; r.stats.height = r.height; r.stats.samples = r.samples;
     r.stats.textureBytes = r.sceneTextureBytes + r.targetBytes + uint64_t(kAtlasW) * kAtlasH + uint64_t(kShadowSize) * kShadowSize * 2;
     return true;

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "lounge.h"
 #include "lounge_view.h"
+#include "display_settings.h"
 #include "menu_host.h"
 #include "net_transport.h"
 #include "profiles.h"
@@ -604,6 +605,10 @@ struct Ui
     std::atomic<uint16_t> mask{ 0xFFFF };
     bool typing = false;
     bool grid = true, overlayInput = false;
+    bool fighterMenu = false;                             // the fighter menu (lounge_fighters.h) and its cursor
+    int fighterSel = 0;
+    uint32_t fighterBefore = 0;                           // the fighter to go back to when the menu is cancelled
+    uint64_t fighterHave = 1;                             // the entries with a model on this PC, read when the menu opens
     int selected = 0, seatCab = -1, seatSlot = -1;
     int64_t viewTickMs = 0;
     uint32_t keys = 0;
@@ -749,6 +754,10 @@ lounge_view::View LoungeView()
     view.visible = ui.pageUp && ui.walk == Walk::None && !ui.typing && !SysUiBoxBusy();
     view.grid = ui.grid;
     view.selected = ui.selected;
+    view.fighterMenu = ui.fighterMenu;
+    view.fighterSel = ui.fighterSel;
+    view.fighterHave = ui.fighterHave;
+    view.fighter = lounge_fighters::EntryOf(ui.fighterMenu ? ui.fighterBefore : lounge_view::state::fighter.load());
     view.local = ui.local;
     // the native renderer draws the courtyard and the avatar itself (lounge_view.h View::native)
     view.native = lounge_view::state::nativeReady.load() && lounge_level::Active().native;
@@ -809,14 +818,14 @@ void CabinetAction(int i, bool leave, bool queueOnly = false)
 void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
 {
     enum : uint32_t { UpKey=1, DownKey=2, LeftKey=4, RightKey=8, AcceptKey=16, BackKey=32,
-        TabKey=64, LeaveKey=128, ChatKey=256, InteractKey=512, QueueKey=1024, EmoteKey=2048 };
+        TabKey=64, LeaveKey=128, ChatKey=256, InteractKey=512, QueueKey=1024, EmoteKey=2048, FighterKey=4096 };
     DWORD pid = 0;
     if (HWND front = GetForegroundWindow()) GetWindowThreadProcessId(front, &pid);
     const bool focused = pid == GetCurrentProcessId();
     auto down = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
-    const int vk[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_TAB, 'X', 'C', 'E', 'Q', 'G'};
+    const int vk[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_TAB, 'X', 'C', 'E', 'Q', 'G', 'F'};
     uint32_t held = 0;
-    for (int i = 0; i < 12; ++i) if (down(vk[i])) held |= 1u << i;
+    for (int i = 0; i < 13; ++i) if (down(vk[i])) held |= 1u << i;
     const uint32_t hit = ui.overlayInput ? held & ~ui.keys : 0;
     ui.keys = held;
     const bool devKey = down(VK_F3);
@@ -856,6 +865,41 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     ui.seatCab = seatCab; ui.seatSlot = seatSlot;
     ui.local.seated = seatCab >= 0;
     const bool back = (hit & BackKey) || (pressed & kB);
+    // The fighter menu takes every press while it is open. The fighter under the cursor is shown at once; Back
+    // returns to the one before, Accept keeps it (saved by the page's frame). Local only: nothing is sent.
+    if (ui.fighterMenu)
+    {
+        const int dx = int(bool((hit & RightKey) || (pressed & 0x0008))) - int(bool((hit & LeftKey) || (pressed & 0x0004)));
+        const int dy = int(bool((hit & DownKey) || (pressed & kDown))) - int(bool((hit & UpKey) || (pressed & kUp)));
+        const int next = lounge_fighters::Select(ui.fighterSel, dx, dy);
+        if (next != ui.fighterSel)
+        {
+            ui.fighterSel = next;
+            if ((ui.fighterHave >> next) & 1) lounge_view::state::fighter = lounge_fighters::CodeOf(next);
+        }
+        if (back)
+        {
+            lounge_view::state::fighter = ui.fighterBefore;
+            ui.fighterMenu = false;
+        }
+        else if (((hit & AcceptKey) || (pressed & kA)) && ((ui.fighterHave >> ui.fighterSel) & 1))
+        {
+            lounge_view::state::fighter = lounge_fighters::CodeOf(ui.fighterSel);
+            lounge_view::state::fighterChosen = true;
+            ui.fighterMenu = false;
+        }
+        lounge_view::state::fighterMenu = ui.fighterMenu;
+        return;
+    }
+    if ((hit & FighterKey) || (pressed & 0x0100))
+    {
+        ui.fighterHave = lounge_fighters::Installed();
+        ui.fighterBefore = lounge_view::state::fighter.load();
+        ui.fighterSel = lounge_fighters::EntryOf(ui.fighterBefore);
+        ui.fighterMenu = true;
+        lounge_view::state::fighterMenu = true;
+        return;
+    }
     if ((hit & TabKey) || (pressed & 0x8000)) { ui.grid = !ui.grid; return; }
     if (back)
     {
@@ -1915,6 +1959,13 @@ void Frame(PPCContext& ctx, uint8_t* base)
     if (frame == "FrameMainMenu" && ui.walk == Walk::None) LeaveLounge();
     Upkeep();
     lounge_view::state::pageUp = ui.pageUp;
+    if (lounge_view::state::fighterChosen.exchange(false)) display_settings::SetLoungeFighter(lounge_view::state::fighter.load());
+    if (!ui.pageUp && ui.fighterMenu)                     // the page closed under the menu: as if cancelled
+    {
+        lounge_view::state::fighter = ui.fighterBefore;
+        ui.fighterMenu = false;
+        lounge_view::state::fighterMenu = false;
+    }
     if (!ui.pageUp || ui.walk != Walk::None)
         lounge_view::Publish({});
     else

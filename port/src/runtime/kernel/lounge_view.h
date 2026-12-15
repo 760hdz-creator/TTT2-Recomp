@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include "lounge_fighters.h"
 #include "lounge_level.h"
 
 namespace lounge_view {
@@ -104,6 +105,7 @@ inline void Move(Local& local, float x, float z, bool sprint, float dt) {
     float s = std::sin(local.cameraYaw), c = std::cos(local.cameraYaw);
     float dx = x*c + z*s, dz = -x*s + z*c;
     float step = (sprint ? 6.0f : 3.0f) * (std::min)(dt, .1f);
+    const Vec3 before = local.position;
     if (const auto& level = lounge_level::Active(); level.native) {
         // short pieces: a slow frame must not turn a ramp into a step too high to climb
         const int pieces = int(std::ceil(step / .15f));
@@ -119,7 +121,10 @@ inline void Move(Local& local, float x, float z, bool sprint, float dt) {
         p = local.position; p.z += dz * step;
         if (Walkable(p)) local.position.z = p.z;
     }
-    local.yaw = std::atan2(dx, dz);
+    // the avatar faces the way it really went: along a wall it slides on, not into it (its stride would go
+    // through the wall); against a wall it cannot pass it faces the wall
+    const float wentX = local.position.x - before.x, wentZ = local.position.z - before.z;
+    local.yaw = std::hypot(wentX, wentZ) > step * .05f ? std::atan2(wentX, wentZ) : std::atan2(dx, dz);
     local.emote = 0;
 }
 struct View {
@@ -133,6 +138,10 @@ struct View {
     // does not repaint; the prompt needs only what is near.
     bool native = false;
     int nearCabinet = -1, nearBench = -1;
+    // The fighter menu (lounge_fighters.h): the entry under the cursor, the one chosen, and which have a model here.
+    bool fighterMenu = false;
+    int fighterSel = 0, fighter = 0;
+    uint64_t fighterHave = 1;
     bool operator==(const View&) const = default;
 };
 // Cabinet light: red playing, purple queue, blue two seated, amber one seated, green empty; checked in that order.
@@ -179,6 +188,9 @@ inline std::atomic<bool> nativeWanted{true};     // the user's choice (display s
 inline std::atomic<bool> nativeReady{false};     // the presenter has the level loaded and can draw it
 inline std::atomic<bool> devOverlay{false};      // F3
 inline std::atomic<bool> pageUp{false};          // the lounge page is open: the presenter may load the level now
+inline std::atomic<uint32_t> fighter{0};         // the local avatar's fighter (lounge_fighters::Pack), 0 = the box figure
+inline std::atomic<bool> fighterMenu{false};     // the fighter menu is open: the camera shows the avatar from the front
+inline std::atomic<bool> fighterChosen{false};   // a choice was confirmed: to be saved in the settings
 inline std::atomic<float> updateMs{0};           // the game thread's lounge frame
 inline std::atomic<uint64_t> netSent{0}, netReceived{0};   // lounge message bytes
 inline std::mutex avatarMutex;

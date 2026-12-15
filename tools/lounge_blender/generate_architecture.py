@@ -4,6 +4,7 @@ import math
 import bpy
 
 import common as c
+import generate_trees as T
 import layout as L
 
 STONE, STONE_DARK = (0.23, 0.26, 0.33), (0.13, 0.15, 0.20)
@@ -36,27 +37,7 @@ def materials():
     }
 
 
-def tree(coll, m, name, x, y, z, height=2.6, crown=1.6):
-    c.place(name + ".trunk", c.cylinder_mesh("tree_trunk_%.1f" % height, m["wood"], 0.28, height, 8, 0.16), (x, y, z), coll=coll)
-    for i, (bx, by, bz, lean) in enumerate(((0.5, 0.75, 0.3, 0.9), (-0.55, 0.7, -0.2, 0.8), (0.1, 0.8, -0.6, 0.7))):   # boughs
-        c.place("%s.bough%d" % (name, i), c.cylinder_mesh("tree_bough", m["wood"], 0.1, 1.0, 6, 0.05),
-                (x + bx * 0.3, y + height * by, z + bz * 0.3), math.atan2(bx, bz), coll=coll, scale=(1, crown * lean, 1))
-    clumps = ((0, 0.3, 0, 1.0), (0.9, -0.2, 0.5, 0.72), (-0.8, -0.1, -0.6, 0.78), (0.2, 0.5, -0.9, 0.6),
-              (-0.6, 0.35, 0.75, 0.62), (0.95, 0.25, -0.5, 0.55), (-1.15, -0.3, 0.1, 0.5), (0.3, -0.35, 1.0, 0.52), (0.1, 0.85, 0.1, 0.55))
-    for i, (dx, dy, dz, s) in enumerate(clumps):
-        mesh = c.sphere_mesh("tree_crown_deep", m["blossom_deep"], 1.0, 0.75) if i % 3 == 1 else c.sphere_mesh("tree_crown", m["blossom"], 1.0, 0.75)
-        c.place("%s.crown%d" % (name, i), mesh,
-                (x + dx * crown, y + height + dy * crown, z + dz * crown), i * 1.1, coll=coll, scale=(crown * s,) * 3)
-    c.marker("FX_petals_" + name, (x, y + height + 0.5, z), coll=c.collection("markers"), rate=6.0, radius=crown * 1.6)
-
-
-def pine(coll, m, name, x, y, z, height):
-    c.place(name + ".trunk", c.cylinder_mesh("pine_trunk", m["wood"], 0.22, 1.0, 8, 0.1), (x, y, z), coll=coll, scale=(1, height * 0.55, 1))
-    for i in range(5):                                         # tiers, wide and low first
-        k = i / 4
-        width = height * (0.26 - 0.17 * k)
-        c.place("%s.tier%d" % (name, i), c.cylinder_mesh("pine_tier", m["pine"], 1.0, 1.0, 9, 0.04),
-                (x, y + height * (0.2 + 0.62 * k * 0.95), z), i * 0.7, coll=coll, scale=(width, height * 0.25, width))
+tree, pine = T.tree, T.pine                                   # generate_trees.py
 
 
 def lantern(coll, m, name, x, y, z):
@@ -97,7 +78,7 @@ def pavilion(coll, m, name, cx, zc, back):
 
 
 def build():
-    m = materials()
+    m = T.materials(materials())
     coll = c.collection("architecture")
     mark = c.collection("markers")
 

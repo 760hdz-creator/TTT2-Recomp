@@ -3,6 +3,7 @@
 // It knows nothing of the game's backend: the offscreen tool (port/tools/lounge_shot.cpp) drives the same class.
 #pragma once
 #ifdef _WIN32
+#include "lounge_anim.h"
 #include "lounge_assets.h"
 #include <d3d11.h>
 #include <memory>
@@ -15,6 +16,8 @@ struct Avatar {
     float color[3] = {.27f, .86f, .90f};
     bool seated = false;
     char name[32] = "";
+    char fighter[8] = "";         // a fighter given to SetFighter: drawn in place of the box figure
+    lounge_anim::State anim;      // what a fighter model is doing (lounge_anim::Advance each frame)
 };
 struct Stats {
     float cpuMs = 0, gpuMs = 0, frameMs = 0, frameMaxMs = 0;      // frameMs / frameMaxMs: pacing over the last 120 frames
@@ -48,6 +51,10 @@ public:
     bool Init(ID3D11Device* device, ID3D11DeviceContext* context, std::string& error);
     bool SetScene(const lounge_assets::Scene& scene, const std::vector<Pixels>& images, std::string& error);
     bool Ready() const;
+    // A fighter model (lounge_assets::LoadGlb with level = false: one skinned mesh, the joints of lounge_anim.h)
+    // under a short code. Up to 24 are kept, the least recently drawn goes first. Call after SetScene, on the render thread.
+    bool SetFighter(const char* code, const lounge_assets::Scene& scene, const std::vector<Pixels>& images, std::string& error);
+    bool HasFighter(const char* code) const;
     // Draws the frame into target's viewport. The context's state is saved first and restored after.
     bool Render(const Frame& frame, ID3D11RenderTargetView* target, const D3D11_VIEWPORT& viewport);
     const Stats& LastStats() const;

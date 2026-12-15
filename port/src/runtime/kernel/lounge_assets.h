@@ -16,6 +16,13 @@ struct Material {
     float base[4] = {1, 1, 1, 1}, emissive[3] = {0, 0, 0};
     float roughness = 1, metallic = 0;
     int image = -1;               // base colour texture: index into Scene::images
+    // A fighter's own maps over the same texture coordinates (glTF normalTexture and metallicRoughnessTexture), -1 for
+    // none. The second is not glTF's packing: red = specular strength, green = roughness, blue = how much it mirrors.
+    int normalImage = -1, specImage = -1;
+    // extras "detail": repeats of the fine detail (lounge_detail.h) across one repeat of the texture, 0 for none; the
+    // specular image's alpha then says which kind a texel is (0 skin, 128 cloth, 255 hard)
+    float detail = 0;
+    bool clampS = false, clampT = false;   // the base colour texture's glTF sampler: stop at the edge instead of repeating
     // A texture set projected in world space (extras "surface" and "tile" of the glTF material): three files next to
     // the level, textures/<surface>_albedo.png, _normal.png, _orm.png. -1 when the material has none or a file is missing.
     std::string surface;
@@ -23,6 +30,7 @@ struct Material {
     float reflect = 0;            // extras "reflect": a level floor at y = 0 that mirrors the scene where it is wet
     int albedo = -1, normal = -1, orm = -1;
     bool blend = false, doubleSided = false;
+    float cutoff = 0;             // alpha test (glTF MASK): pixels below it are not drawn
 };
 struct Image {
     std::string name, mime;       // encoded PNG or JPEG bytes, decoded by the renderer
@@ -43,8 +51,23 @@ struct Instance {
     int cabinet = -1;                                // 0-19 for the parts of a cabinet ("cabNN.*")
     Part part = Part::None;
 };
+// A skinned model (a fighter avatar): for each vertex the joints that move it and their weights (sum 255), and the
+// skin's joints with their bind positions in game space. A joint with `hang` has a child node `tip`.
+struct Skin { uint8_t joint[4] = {}, weight[4] = {255, 0, 0, 0}; };
+struct Joint {
+    std::string name;
+    int parent = -1;                                 // a joint's number, -1 for a root
+    float pivot[3] = {}, tip[3] = {};
+    bool hang = false;                               // it has a `tip`: a child node of that name
+};
+struct Scene;
+// How far a sight line from `from` to `to` gets before it meets a triangle of the scene's instances: a fraction in
+// 0..1 (1: nothing in the way). Materials that are see-through (blended, or base alpha under 1) do not count. Reads only.
+float SightClear(const Scene& scene, const float from[3], const float to[3]);
 struct Scene {
     std::vector<Vertex> vertices;
+    std::vector<Skin> skin;                          // empty, or one per vertex
+    std::vector<Joint> joints;
     std::vector<uint32_t> indices;                   // relative to the mesh's firstVertex
     std::vector<Mesh> meshes;
     std::vector<Material> materials;
@@ -56,5 +79,6 @@ struct Scene {
 };
 // False with `error` set when the file is missing, malformed or lacks a required marker
 // (exactly 20 CAB_, 40 SEAT_, 6 BENCH_, 1 SPAWN_ and 1 SCREEN_).
-bool LoadGlb(const std::string& path, Scene& scene, std::string& error);
+// level = false: a model with no markers (a fighter avatar), every check of the level's markers is skipped.
+bool LoadGlb(const std::string& path, Scene& scene, std::string& error, bool level = true);
 } // namespace lounge_assets

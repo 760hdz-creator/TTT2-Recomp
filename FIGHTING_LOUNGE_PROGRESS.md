@@ -1,12 +1,119 @@
 # Fighting Lounge 2.0: progress and resume point
 
-Last update: 2026-12-15, 2:40 AM. Read this file first. It replaces re-reading the audit and the lounge source.
+Last update: 2026-12-15, 8:30 AM. Read this file first. It replaces re-reading the audit and the lounge source.
 Background, only if needed: `FIGHTING_LOUNGE_TECHNICAL_AUDIT.md`.
 
 ## Where things stand
 
-- Branch `lounge-2.0`, created from `master` at `b96c234` (0.2.19). **Nothing committed or pushed yet**: everything
-  below is in the working tree.
+- Branch `lounge-2.0`, created from `master` at `b96c234` (0.2.19). Commit `08d2b2b` (the native courtyard, the dusk
+  look, the pipeline, the tests) is pushed to gitlab, forge and github. **The fighter avatars and their menu (below)
+  are in the working tree only, not committed.**
+- **Fighter avatars and the fighter menu** (2026-12-15, checked in the game, one loopback instance): `F` / `LB`
+  opens CHOOSE YOUR FIGHTER (54 fighters and DEFAULT FIGURE, four columns). The camera turns to the avatar's front,
+  the fighter under the cursor shows at once, Enter / A keeps it, Esc / B puts the old one back. The choice is saved
+  as `[Game] LoungeFighter=<code>` in the settings file. Seen in the game: the menu, the live preview (Armor King,
+  Alex, Asuka loaded one after the other), the chosen fighter standing in the courtyard from behind, the saved
+  setting. Also seen there for the first time: the dusk look (sky, mirror floor, bloom, lanterns, petals).
+  - The models are **never shipped**: `python port/tools/lounge_re/avatars.py --all` builds one `<code>.glb` per
+    fighter from the player's installed game into `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars\`. Each is one skinned
+    mesh in the bind pose (file version 8) of the fighter's first costume: every part the game's item table lists
+    for it (hair, upper body, lower body, and gloves, inner layers, glasses, masks, sashes, tails, capes), the face
+    from the fighter's base body, the skin the costume leaves bare (also from the base body: patches of 24 triangles
+    or more that are not within 15 mm of the costume, have no cloth within 40 mm along the normal, and join the
+    costume's edge; Christie's forearms came from this), the cloth colours baked into the textures, hair with alpha
+    test. Every vertex is bound to at most four of up to 96 joints: the 22 main joints, 30 finger bones, 2 upper
+    eyelids, skirt and coat panels on the hips, hanging chains (sashes, tassels, straps, and hair of 300 mm or more:
+    braids, ponytails, headband ends) and stiff pieces (tails, long rigid parts: they keep their shape and are
+    turned up about their root when their lowest point would go under the floor). 24 to 75 joints.
+  - **Surface detail** (2026-12-15): the game's materials have four textures; the avatars used only the first.
+    The builder now also writes the second as a normal map (the game packs x in alpha and y in green) and the
+    third as specular strength, roughness and mirroring, and the fighter shader uses both (the tangent frame comes
+    from screen derivatives, so the skinned mesh needs no tangents). Hair and see-through materials keep the old
+    shading. About 30 MB of video memory a fighter (was 13); the renderer keeps up to 24 fighters and 512 MB.
+    **Fine detail** (2026-12-15, file version 9, `lounge_detail.h`): three tiling patterns made from arithmetic
+    in the renderer (skin creases, a cloth weave, leather grain; no file, nothing from the game) are added over the
+    fighter's own maps, 0.1 m of surface to a repeat, and fade with distance through their mip levels. The builder
+    says which pattern a texel gets in the specular map's alpha (hard where the map mirrors or shines strongly,
+    skin where the colour texture has a skin tone, cloth for the rest: a guess, the game does not store it) and
+    how often the pattern repeats across each material's texture (`extras.detail`, from the mesh's surface area).
+    **Optional upscale**: with `TTT2_LOUNGE_UPSCALER` set to the path of `realesrgan-ncnn-vulkan.exe` the builder
+    doubles colour textures of up to 512 a side on the player's PC (results kept in `lounge_avatars/upscaled`).
+    Measured on Miguel: 69 MB of video memory instead of 34, 16 s more build time, and from 1.5 m the gain is
+    small (slightly sharper creases and denim); the weave pattern does more. Off unless the variable is set.
+    **Texture edges** (2026-12-15, file version 10): a texture entry of a game material says, in its bytes +0x0C
+    and +0x0D, whether the texture repeats (0) or stops at its edge (2), across and down. MEASURED on six
+    fighters: every material whose coordinates run far past 0..1 has 0, every 2 stays inside. The builder writes
+    it as the glTF sampler and the renderer uses it. Without it hairline pieces, whose coordinates reach a little
+    past the edge, showed the texture's other edge as lines across the forehead (Nina).
+    **Hair that hangs**: a chain of hair bones of 150 mm or more (was 300) hangs. Nina's ponytail lies straight
+    back in the bind pose and Xiaoyu's pigtails straight out; the game swings them down.
+    NOT verified: the sign of the normal map's two axes (raised or sunk detail). A check on the maps themselves
+    (are they the slopes of one height field?) gave no clear answer; the renders look right for cloth folds.
+  - **Which parts a fighter wears** comes from the game's own item table (a binary XML file per fighter, format
+    in `port/tools/lounge_re/bxml.py`): its "default costume" items name each model file and give its number among
+    the models of the fighter's pack. Until 2026-12-15 the builder took only the models whose mesh is named
+    `<code>_upb_1p`, `_lob_1p`, `_hed_1p`, `_fac_1p`, which missed every part named otherwise: Miguel's hair,
+    Leo's inner shirt with the hands, Devil Jin's forearms, Christie's gloves, the glasses of Dr. B, Sebastian,
+    Violet, P. Jack and Raven, Kunimitsu's mask, Yoshimitsu's sword, Lars's cape, Angel's wings, King's tail,
+    sashes and cloth panels. Left out on purpose: items for one move (Alisa's chainsaws, Lars's phone, Ogre's
+    snake, Devil Jin's wings), Kazuya's devil form, the weapons Mokujin and Combot borrow, glow effects, and
+    the meshes that only drive the cloth simulation. Raven's sunglasses have no bones and are placed by an offset
+    that was not found: they are put in front of the eyes where other fighters' glasses sit (an estimate).
+    Jack-6, Miharu, Tiger and Unknown have tables too but are not in the lounge's list of 54. Ogre was
+    taken out of the list on 2026-12-15: his materials are packed differently, he renders nearly black and has no
+    detail maps; a saved choice of Ogre falls back to the default figure.
+  - **Which skeleton a costume part uses** is in the item table too (found 2026-12-15): `bi` is the BONE's number
+    in the fighter's pack, `bci` its number, from 1, in the shared pack (archive 17). The fit below is only the
+    fallback now (Combot, Forest Law's upper body, Feng's trousers, where the named one has too few bones or fits badly).
+    With the right skeletons Ogre's parts are bound correctly, and Angel's wings turned out to be spread in the
+    bind pose (2.9 m across): the builder folds each wing on its own bones (angles searched for: clear of the
+    legs' swing, the body and the floor; 0.49 m to each side, 0.79 m back), an estimate of the folded shape.
+    Before that, the builder picked the BONE file whose extra
+    bones lie along the part's vertices (mean distance of a vertex to its strongest bone's line; a right match
+    scores under about 160 mm). The first measure (distance to the bone's joint only) picked a wrong skeleton for
+    Miguel's trousers: one trouser leg was bound to the other leg's bones, which only showed once the legs moved.
+    Where nothing fits (over 250 mm: Ogre) the extra bones are not trusted and each goes with the nearest main
+    bone. Tails, wings and chains over 1.1 m are never treated as hanging cloth.
+  - **Motion** (`lounge_anim.h`, 2026-12-15, redone the same day): idle with breathing and head movement, walk,
+    run, sit, wave, blended by a small state (speed picks walk or run). **No motion data of the game is used**:
+    these are not the fighters' own walks or stances. What is in it:
+    - *Feet that do not slide.* The legs are not turned by angles. Each foot has a place: while it carries the body
+      it is on the floor and goes back by exactly the ground the body covers (the step cycle advances with the
+      distance walked), then it swings forward. The hip and the knee are solved for that place; a foot the leg
+      cannot reach comes off the floor instead of sliding. Heel first, off over the toes.
+    - *The floor under the feet.* `lounge_native.cpp` samples the level's floor at five places along the avatar's
+      facing; a foot stands on the step ahead, never under the floor, and the drawn height follows a step over a
+      few frames. Seated, the feet rest on the floor under the seat.
+    - *Skirts and coats.* A panel on the hips goes forward with a leg that is ahead and back with one that is
+      behind (0.6 and 0.4 of the leg's angle, all of it when seated).
+    - *Hands and eyes.* Fingers are a little curled, a fist when running, open in the wave. A blink every 3.7 s.
+    - *Hanging chains* point down in every pose, trail when moving, and lie on the floor instead of going through it.
+    Skinning on the GPU (`kSkinVs`, joint matrices in constant buffer b3), also in the shadow and the mirror pass.
+  - **Nothing through walls** (2026-12-15):
+    - The camera keeps a clear line to the avatar: `lounge_assets::SightClear` casts it against the triangles the
+      level draws (a lantern, a banner, a tree; see-through materials do not count), as well as the blockers. It
+      comes in at once and goes back out slowly.
+    - The avatar faces the way it really went, so along a wall it walks along the wall and its stride does not go
+      through it (`lounge_view::Move`).
+    - The player's radius is 0.42 m (was 0.35): measured over the 55 models, the widest bodies (Bob, Ganryu, Kuma,
+      Panda, Roger) reach 0.40 to 0.44 m from the middle. All seats and walk surfaces stay reachable (asset test).
+  - Seen (2026-12-15). Off-screen renderer, `TTT2_LOUNGE_SHOT_FIGHTERS=aaa,bbb,ccc` with `render_lounge_views.py`,
+    20 views: rows of eight moments of walk, run, idle, sit and wave for 20 fighters, close views of hands and of a
+    blink, a seated fighter at a real cabinet from two sides, a walking fighter with a foot on the terrace steps.
+    In the game (one loopback instance): idle, walking, running, the wave, and the camera coming in when a lantern
+    and a banner were in the way (the same key presses that hid the avatar behind them before).
+  - **Limits, stated plainly**: the motions are generic, the same for every fighter. The face only blinks. Cloth
+    is not simulated: a long dress opens with the stride and a leg still shows through it at the widest moment of
+    a run (Anna); hair is stiff. A foot is planted in the avatar's own space, so it turns with the avatar in a
+    sharp turn. Parts that stick out far behind or beside the body are not part of the collision and can go into
+    a wall the fighter stands against: Ogre's wings (1.9 m), tails (Alex, Roger), capes and long hair (Armor
+    King, Feng, Michelle, Kunimitsu, Jinpachi). Leo's and Devil Jin's fingers are bound to the hand in the game's
+    data and do not curl; Combot, Kunimitsu, Mokujin, Ogre and Yoshimitsu have no eyelids to blink. The builder
+    is a Python tool: a player without Python and the repository has no models and sees every fighter greyed out,
+    with the box figure as avatar. Other players' avatars are still not drawn (phase 7), so nobody else sees the
+    choice. A fighter whose two candidate faces share one body (Xiaoyu, Law, Jun, Lee / Violet) takes the first;
+    that looked right for the ones checked. Not in the list (no costume parts found under the names searched):
+    Jack-6, Miharu, Tiger, Unknown.
 - First milestone status: **the native courtyard runs in the game** (checked 2026-12-15, one loopback instance,
   1280x720 window): level loads on entering the lounge, cabinet grid over the turning courtyard, Tab / Y to the
   third-person view, walking, the curved steps up to the terrace, the cabinet prompt, sit (cabinet 03 turned amber,
@@ -48,6 +155,15 @@ Background, only if needed: `FIGHTING_LOUNGE_TECHNICAL_AUDIT.md`.
   - `Frame::reflections` and `Frame::bloom` switch the two passes off; nothing sets them yet (no quality menu).
   - Cost: 0.86 ms GPU per frame at 1600x900 off-screen (was 0.46 before the dusk look); 143 MB textures and
     targets. Level: 111 meshes, 962 instances, 59,528 triangles (was 79 / 303 / 11,220).
+  - **Trees that look like trees** (2026-12-15, `tools/lounge_blender/generate_trees.py`): the blossom trees were
+    a cylinder with spheres and the pines a stack of cones. Now a blossom tree is a leaning trunk that forks into
+    four limbs, each into branches and twigs (bent, tapering tubes), with a crown of about 300 small cut-out cards
+    of flower sprays in two tones; a pine is a tapering trunk with whorls of sagging branches that shorten to the
+    top, each carrying flat boughs of needles. The three card pictures (256 x 256, with alpha) are drawn by the
+    same script and packed into the level file: nothing is loaded from outside. One mesh set per tree size (six
+    blossom sizes, five pine heights), each tree turned by its name. Cut-outs are glTF masks seen from both sides.
+    Level now: 129 meshes, 782 instances, 106,984 triangles, 3 pictures in the file.
+    Not done: the cards do not sway, and a card casts its whole square as shadow (the shadow pass has no cut-out).
   - Not from the concept yet: portrait cards and status plates per cabinet, the floating cabinet card, the
     title and player counter in the concept's style, real character models (the avatar is a box figure). The concept picture shows game
     characters and logo-style art: none of it is copied, and the picture is not in the repository.
@@ -65,13 +181,13 @@ Background, only if needed: `FIGHTING_LOUNGE_TECHNICAL_AUDIT.md`.
 
 | Command | Result |
 |---|---|
-| `python port/tools/test_lounge_view.py --work-dir W` | 46 layout, status, movement and native-level checks |
-| `... --paint` | 29 painter, cache, overlay-alpha, cabinet-colour and screen-text checks |
+| `python port/tools/test_lounge_view.py --work-dir W` | 3,349 layout, status, movement, native-level, fighter-table and fighter-motion checks (foot placement, floor, skirts, fingers, blink) |
+| `... --paint` | 32 painter, cache, overlay-alpha, cabinet-colour, screen-text and fighter-menu checks |
 | `... --host` | 28 readiness, queue and rotation checks (unchanged code) |
-| `... --input` and `--input --negative-control` | 25 input checks (F3, level respawn added); the negative control still fails as it must |
+| `... --input` | 44 input checks (F3, level respawn, the fighter menu: open, preview, cancel, choose, no walking or chat under it). `--input --negative-control` still fails as it must |
 | `python port/tools/test_menu_input.py --work-dir W` | 36 checks |
-| `python tools/lounge_blender/run_pipeline.py` | syntax check of the stage scripts, 8 texture sets, generate + export, 5,492 level checks, six previews |
-| `python port/tools/test_lounge_assets.py --work-dir W` | 152,504 loader checks (texture sets included) on the real GLB, including walks through `lounge_view::Move` |
+| `python tools/lounge_blender/run_pipeline.py` | syntax check of the stage scripts, 8 texture sets, generate + export, 4,744 level checks, six previews |
+| `python port/tools/test_lounge_assets.py --work-dir W` | 158,472 loader checks (texture sets included) on the real GLB, including walks through `lounge_view::Move` |
 | `python port/tools/render_lounge_views.py --work-dir W` | 8 in-engine views; state restore, resize, re-initialise; 0.78 ms GPU and 0.08 ms CPU per frame at 1600x900 with 4x MSAA on this PC's GPU |
 
 Evidence: `lounge/environments/temple_courtyard/previews/` (Blender) and `engine_views/` (the game's renderer,
@@ -82,7 +198,12 @@ off-screen; cabinet colours and avatars there are a test pattern of the tool).
 - Not checked in the game: the dusk look (sky, mirror floor, bloom, neon), a second player (colours blue / red / purple, the featured screen's match text), a full
   cabinet match and the walk back, benches, the south stairs, the toast and voice icons after the lounge, fullscreen
   and 4K, a level file that fails to load.
-- The avatar is a box figure, the local player only. No other players are drawn (phase 7).
+- The avatar is the local player only: a fighter model where one was built (see above), else a box figure. No other
+  players are drawn (phase 7). The fighter builder is not part of the game yet (Python tool).
+- Fighter avatars not checked in the game: sitting at a cabinet and walking up the steps (both seen in the
+  off-screen renderer only, with the floor sampled the same way), a device loss while a fighter is loaded, the
+  legacy renderer with the menu open. The game frames were taken from behind at the game's camera distance: the
+  feet, the hands and the blink are confirmed in the off-screen renderer's close views, not in the game.
 - Movement is still digital (keys / D-pad), camera on Left / Right (phase 6).
 - No DDS, texconv, gltfpack or KTX yet: the blockout has one small PNG texture, decoded with WIC.
 - Linux and Android branches not rebuilt. The new renderer files are inside `#ifdef _WIN32`; `lounge_level.h`,
@@ -235,8 +356,11 @@ Red playing, purple queue > 0, blue two seated, amber one seated, green empty; c
    - Frames: create a file named `request` in the `TTT2_LOUNGE_SHOT` folder; the next presented lounge frame is
      written as `lounge_native_NN.bmp`. `fbdump` does not contain the lounge.
    - stderr: `[lounge] native courtyard ready`, `[lounge] input held / free (...)`.
-2. Still to check in the game (ask the user before a run): the dusk look first, then see "Not done" above. Two more loopback instances (`TTT2_INSTANCE=B`, own save root)
+2. Still to check in the game (ask the user before a run): see "Not done" above. Two more loopback instances (`TTT2_INSTANCE=B`, own save root)
    cover the second player and the match.
+3. Port the fighter builder (`port/tools/lounge_re/avatars.py`: NDXR, NTXR, BONE, face and bare-skin pairing, tint,
+   GLB) to C++ so the game builds the models itself on first use. Then the game's own motions: the MOTA decoder
+   (`port/tools/lounge_re/mota.py`) is not reliable yet; `lounge_anim.h` only needs joint angles from it.
 3. Packaging: ship the GLB and its `textures` folder with the build (installer, `tools/publish.sh`, updater file list).
 4. A `LOUNGE RENDERER` row in the settings menu (the getter and setter exist).
 5. Commit in slices when the user asks: level + tests; pipeline + level file; loader; renderer + tools; integration.

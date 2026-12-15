@@ -64,6 +64,7 @@ std::atomic<int> g_vibration{ 1 };
 // UNLOCK ALL ITEMS, read by the Customize item checks: lock-free too.
 std::atomic<int> g_unlockAllItems{ 0 };
 std::atomic<int> g_loungeNative{ 1 };
+std::atomic<int> g_loungeFighter{ 0 };                    // lounge_fighters::Pack of [Game] LoungeFighter, 0 none
 // The game's own effects (post_dof.cpp, stage_fx.cpp: every frame) - copies of g_graphics too - and LOW LATENCY
 // (low_latency.cpp, gpu_hw_d3d11.h) and QUICK START (online_2v2_select.cpp).
 std::atomic<int> g_depthOfField{ 1 }, g_bloom{ 1 }, g_lightShafts{ 1 }, g_weather{ 1 }, g_fpsCounter{ FpsOff };
@@ -167,6 +168,10 @@ void LoadLocked()
         // TTT2_LOUNGE_RENDERER=legacy|native overrides the file for this run (tests, a quick comparison)
         if (const char* e = std::getenv("TTT2_LOUNGE_RENDERER"); e && *e) g_loungeNative = _stricmp(e, "legacy") != 0 ? 1 : 0;
         lounge_view::state::nativeWanted = g_loungeNative.load() != 0;
+        char fighter[8] = "";
+        GetPrivateProfileStringA("Game", "LoungeFighter", "", fighter, sizeof(fighter), ini.c_str());
+        g_loungeFighter = int(lounge_fighters::CodeOf(lounge_fighters::EntryOf(lounge_fighters::Pack(fighter))));   // a known code or none
+        lounge_view::state::fighter = uint32_t(g_loungeFighter.load());
     }
     const Graphics d;
     Graphics& g = g_graphics;
@@ -243,6 +248,11 @@ void SaveLocked()
     WritePrivateProfileStringA("Game", "UnlockAllItems", g_unlockAllItems.load() ? "1" : "0", ini.c_str());
     if (const char* e = std::getenv("TTT2_LOUNGE_RENDERER"); !(e && *e))   // an override for one run is not saved
         WritePrivateProfileStringA("Game", "LoungeRenderer", g_loungeNative.load() ? "native" : "legacy", ini.c_str());
+    {
+        char fighter[4];
+        lounge_fighters::Unpack(uint32_t(g_loungeFighter.load()), fighter);
+        WritePrivateProfileStringA("Game", "LoungeFighter", fighter, ini.c_str());
+    }
     auto put = [&](const char* key, int v) {
         std::snprintf(value, sizeof(value), "%d", v);
         WritePrivateProfileStringA("Graphics", key, value, ini.c_str());
@@ -514,6 +524,7 @@ void SetLoungeNative(bool on)
     SetAtomic(g_loungeNative, on ? 1 : 0, 0, 1, "lounge renderer (1 = native)");
     lounge_view::state::nativeWanted = on;
 }
+void SetLoungeFighter(uint32_t packed) { SetAtomic(g_loungeFighter, int(packed & 0xFFFFFF), 0, 0xFFFFFF, "lounge fighter (packed code)"); }
 void SetVSync(bool on) { Graphics g = GetGraphics(); g.vsync = on; SetGraphics(g); }
 void SetShadows(bool on) { Graphics g = GetGraphics(); g.shadows = on; SetGraphics(g); }
 // BRIGHTNESS is GRAPHICS SETTINGS' (0..10, 5 unchanged), applied by the presenter's own pass: upstream's gamma-table

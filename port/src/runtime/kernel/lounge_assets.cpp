@@ -111,7 +111,7 @@ lounge_level::Marker MarkerOf(const std::string& name, const World& w, const cgl
 }
 } // namespace
 
-bool LoadGlb(const std::string& path, Scene& scene, std::string& error)
+bool LoadGlb(const std::string& path, Scene& scene, std::string& error, bool wantLevel)
 {
     scene = {};
     cgltf_options options{};
@@ -148,14 +148,26 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error)
             m.metallic = pbr.metallic_factor;
             if (pbr.base_color_texture.texture && pbr.base_color_texture.texture->image)
                 m.image = int(pbr.base_color_texture.texture->image - data->images);
+            if (const cgltf_texture* t = pbr.base_color_texture.texture; t && t->sampler) {
+                m.clampS = t->sampler->wrap_s == 33071; m.clampT = t->sampler->wrap_t == 33071;
+            }
+            if (pbr.metallic_roughness_texture.texture && pbr.metallic_roughness_texture.texture->image)
+                m.specImage = int(pbr.metallic_roughness_texture.texture->image - data->images);
+        }
+        if (in.normal_texture.texture && in.normal_texture.texture->image)
+            m.normalImage = int(in.normal_texture.texture->image - data->images);
+        for (const int data_image : {m.normalImage, m.specImage}) {       // numbers, not colours: no sRGB decode
+            if (data_image >= 0 && size_t(data_image) < scene.images.size()) scene.images[size_t(data_image)].linear = true;
         }
         const float strength = in.has_emissive_strength ? in.emissive_strength.emissive_strength : 1.0f;
         for (int c = 0; c < 3; ++c) m.emissive[c] = in.emissive_factor[c] * strength;
         m.blend = in.alpha_mode == cgltf_alpha_mode_blend;
+        if (in.alpha_mode == cgltf_alpha_mode_mask) m.cutoff = in.alpha_cutoff;
         m.doubleSided = in.double_sided;
         m.surface = ExtraText(in.extras.data, "surface");
         if (float tile = 1; Extra(in.extras.data, "tile", &tile, 1) == 1 && tile > .01f) m.tile = tile;
         Extra(in.extras.data, "reflect", &m.reflect, 1);
+        Extra(in.extras.data, "detail", &m.detail, 1);
         scene.materials.push_back(std::move(m));
     }
     // texture sets: one copy of each file however many materials name the surface; all three files or none
@@ -190,13 +202,15 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error)
         const cgltf_mesh& in = data->meshes[mi];
         for (cgltf_size pi = 0; pi < in.primitives_count; ++pi) {
             const cgltf_primitive& prim = in.primitives[pi];
-            const cgltf_accessor *position = nullptr, *normal = nullptr, *tangent = nullptr, *uv = nullptr;
+            const cgltf_accessor *position = nullptr, *normal = nullptr, *tangent = nullptr, *uv = nullptr, *joints = nullptr, *weights = nullptr;
             for (cgltf_size a = 0; a < prim.attributes_count; ++a) {
                 const cgltf_attribute& attribute = prim.attributes[a];
                 if (attribute.type == cgltf_attribute_type_position) position = attribute.data;
                 else if (attribute.type == cgltf_attribute_type_normal) normal = attribute.data;
                 else if (attribute.type == cgltf_attribute_type_tangent) tangent = attribute.data;
                 else if (attribute.type == cgltf_attribute_type_texcoord && attribute.index == 0) uv = attribute.data;
+                else if (attribute.type == cgltf_attribute_type_joints && attribute.index == 0) joints = attribute.data;
+                else if (attribute.type == cgltf_attribute_type_weights && attribute.index == 0) weights = attribute.data;
             }
             if (prim.type != cgltf_primitive_type_triangles || !position || !normal || !prim.indices || prim.indices->count % 3) {
                 error = std::string("mesh ") + (in.name ? in.name : "?") + ": indexed triangles with normals are required";
@@ -222,6 +236,28 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error)
                 out.tangent[0] = t[0]; out.tangent[1] = t[1]; out.tangent[2] = -t[2]; out.tangent[3] = -t[3];
                 for (int c = 0; c < 3; ++c) { low[c] = (std::min)(low[c], out.position[c]); high[c] = (std::max)(high[c], out.position[c]); }
                 scene.vertices.push_back(out);
+                if (data->skins_count) {                      // weights as bytes that sum to 255
+                    Skin skin;
+                    if (joints && weights) {
+                        cgltf_uint j[4] = {};
+                        float w[4] = {};
+                        cgltf_accessor_read_uint(joints, v, j, 4);
+                        cgltf_accessor_read_float(weights, v, w, 4);
+                        float sum = 0;
+                        for (float& x : w) { if (!(x > 0)) x = 0; sum += x; }
+                        if (sum > 0) {
+                            int left = 255, most = 0;
+                            for (int k = 0; k < 4; ++k) {
+                                skin.joint[k] = uint8_t((std::min)(j[k], cgltf_uint(255)));
+                                skin.weight[k] = uint8_t(w[k] / sum * 255);
+                                left -= skin.weight[k];
+                                if (w[k] > w[most]) most = k;
+                            }
+                            skin.weight[most] = uint8_t(skin.weight[most] + left);
+                        }
+                    }
+                    scene.skin.push_back(skin);
+                }
             }
             for (int c = 0; c < 3; ++c) mesh.center[c] = (low[c] + high[c]) / 2;
             for (uint32_t v = mesh.firstVertex; v < mesh.firstVertex + mesh.vertexCount; ++v) {
@@ -328,6 +364,31 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error)
             }
         }
     }
+    if (data->skins_count) {   // a fighter
+        const cgltf_skin& skin = data->skins[0];
+        for (cgltf_size j = 0; j < skin.joints_count; ++j) {
+            const cgltf_node& node = *skin.joints[j];
+            Joint joint;
+            joint.name = node.name ? node.name : "";
+            for (cgltf_size k = 0; k < skin.joints_count; ++k) if (skin.joints[k] == node.parent) joint.parent = int(k);
+            const World w = GameWorld(node);
+            std::copy(w.t, w.t + 3, joint.pivot);
+            for (cgltf_size c = 0; c < node.children_count; ++c) {
+                if (!node.children[c]->name || std::string(node.children[c]->name) != "tip") continue;
+                const World tip = GameWorld(*node.children[c]);
+                std::copy(tip.t, tip.t + 3, joint.tip);
+                joint.hang = true;
+            }
+            scene.joints.push_back(std::move(joint));
+        }
+        for (const Skin& s : scene.skin)
+            for (int k = 0; k < 4; ++k)
+                if (s.weight[k] && s.joint[k] >= scene.joints.size()) { error = "a vertex names a joint the skin does not have"; return false; }
+    }
+    if (!wantLevel) {
+        std::stable_sort(scene.instances.begin(), scene.instances.end(), [](const Instance& a, const Instance& b) { return a.mesh < b.mesh; });
+        return true;
+    }
     if (cabinets != lounge_level::Cabinets || seats != lounge_level::Seats || benches != lounge_level::Benches || spawns != 1 || screens != 1) {
         char text[160];
         std::snprintf(text, sizeof(text), "level markers: %d CAB_ (20), %d SEAT_ (40), %d BENCH_ (6), %d SPAWN_ (1), %d SCREEN_ (1)", cabinets, seats, benches, spawns, screens);
@@ -345,4 +406,54 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error)
     std::sort(level.cameras.begin(), level.cameras.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     return true;
 }
+float SightClear(const Scene& scene, const float from[3], const float to[3])
+{
+    const float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+    const float span2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    if (!(span2 > 1e-8f)) return 1;
+    float best = 1;
+    for (const Instance& inst : scene.instances) {
+        if (inst.mesh < 0 || size_t(inst.mesh) >= scene.meshes.size()) continue;
+        const Mesh& mesh = scene.meshes[size_t(inst.mesh)];
+        if (mesh.material >= 0 && size_t(mesh.material) < scene.materials.size()
+            && (scene.materials[size_t(mesh.material)].blend || scene.materials[size_t(mesh.material)].base[3] < .99f)) continue;
+        auto world = [&](const float* p, float* o) {
+            for (int a = 0; a < 3; ++a) o[a] = inst.origin[a] + p[0] * inst.axisX[a] + p[1] * inst.axisY[a] + p[2] * inst.axisZ[a];
+        };
+        {   // the bounding sphere first: most instances are nowhere near the line
+            float c[3];
+            world(mesh.center, c);
+            float scale2 = 0;
+            for (const float* axis : {inst.axisX, inst.axisY, inst.axisZ}) scale2 = (std::max)(scale2, axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+            const float radius = mesh.radius * std::sqrt(scale2) + .01f;
+            const float rel[3] = {c[0] - from[0], c[1] - from[1], c[2] - from[2]};
+            const float t = std::clamp((rel[0] * d[0] + rel[1] * d[1] + rel[2] * d[2]) / span2, 0.0f, best);
+            const float off[3] = {rel[0] - d[0] * t, rel[1] - d[1] * t, rel[2] - d[2] * t};
+            if (off[0] * off[0] + off[1] * off[1] + off[2] * off[2] > radius * radius) continue;
+        }
+        for (uint32_t i = 0; i + 2 < mesh.indexCount; i += 3) {
+            float v[3][3];
+            for (int k = 0; k < 3; ++k) {
+                const size_t index = size_t(mesh.firstVertex) + scene.indices[size_t(mesh.firstIndex) + i + k];
+                if (index >= scene.vertices.size()) { v[0][0] = NAN; break; }
+                world(scene.vertices[index].position, v[k]);
+            }
+            if (!std::isfinite(v[0][0])) continue;
+            const float e1[3] = {v[1][0] - v[0][0], v[1][1] - v[0][1], v[1][2] - v[0][2]}, e2[3] = {v[2][0] - v[0][0], v[2][1] - v[0][1], v[2][2] - v[0][2]};
+            const float h[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
+            const float det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+            if (std::abs(det) < 1e-12f) continue;
+            const float s[3] = {from[0] - v[0][0], from[1] - v[0][1], from[2] - v[0][2]};
+            const float u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
+            if (u < 0 || u > 1) continue;
+            const float q[3] = {s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]};
+            const float w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+            if (w < 0 || u + w > 1) continue;
+            const float t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+            if (t >= 0 && t < best) best = t;
+        }
+    }
+    return best;
+}
+
 } // namespace lounge_assets

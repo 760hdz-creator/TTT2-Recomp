@@ -68,6 +68,26 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "FAIL renderer: %s\n", error.c_str());
         return 1;
     }
+    // Fighter avatars, when this PC has them (built from the installed game by port/tools/lounge_re/avatars.py).
+    // Frames that show them contain game art: never commit those.
+    const char* fighterCodes[3] = {"", "", ""};
+    if (const char* list = std::getenv("TTT2_LOUNGE_SHOT_FIGHTERS"); list && std::strlen(list) >= 11) {
+        static char codes[3][4];
+        const char* local = std::getenv("LOCALAPPDATA");
+        for (int k = 0; k < 3; ++k) {
+            std::memcpy(codes[k], list + k * 4, 3); codes[k][3] = 0;
+            lounge_assets::Scene model;
+            std::vector<lounge_render::Pixels> pixels;
+            const std::string path = std::string(local ? local : ".") + "\\TTT2Recomp\\lounge_avatars\\" + codes[k] + ".glb";
+            if (lounge_assets::LoadGlb(path, model, error, false) && lounge_render::DecodeImages(model, pixels, error) && renderer.SetFighter(codes[k], model, pixels, error)) {
+                fighterCodes[k] = codes[k];
+                std::printf("ok   fighter %s: %zu meshes, %zu vertices, %zu images\n", codes[k], model.meshes.size(), model.vertices.size(), model.images.size());
+            } else {
+                std::fprintf(stderr, "FAIL fighter %s: %s\n", codes[k], error.c_str());
+                return 1;
+            }
+        }
+    }
     D3D11_TEXTURE2D_DESC d{};
     d.Width = width; d.Height = height; d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
     d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET;
@@ -92,6 +112,20 @@ int main(int argc, char** argv)
     std::snprintf(frame.avatars[1].name, sizeof(frame.avatars[1].name), "PLAYER TWO");
     frame.avatars[2].position = scene.level.seats[4].position; frame.avatars[2].yaw = scene.level.seats[4].yaw; frame.avatars[2].seated = true;
     std::snprintf(frame.avatars[2].name, sizeof(frame.avatars[2].name), "PLAYER THREE");
+    for (int k = 0; k < 3; ++k) std::snprintf(frame.avatars[k].fighter, sizeof(frame.avatars[k].fighter), "%s", fighterCodes[k]);
+    frame.avatars[1].anim.move = 1; frame.avatars[1].anim.phase = .3f;
+    frame.avatars[2].anim.sit = 1;
+    // the floor under each avatar's feet, as lounge_native.cpp samples it
+    auto floorFor = [&](lounge_render::Avatar& a) {
+        const lounge_level::Vec3 facing = lounge_level::Forward(a.yaw);
+        for (int i = 0; i < lounge_anim::FloorSamples; ++i) {
+            const float along = float(i - lounge_anim::FloorSamples / 2) * lounge_anim::kFloorStep;
+            float ground = 0;
+            a.anim.floor[i] = lounge_level::GroundHeight(scene.level, a.position.x + facing.x * along, a.position.z + facing.z * along, a.position.y, ground)
+                ? std::clamp(ground - a.position.y, -1.5f, .6f) : 0;
+        }
+    };
+    for (int k = 0; k < 3; ++k) floorFor(frame.avatars[k]);
     std::snprintf(frame.screen[0], lounge_render::LineLength, "NO ACTIVE MATCH");
     std::snprintf(frame.screen[1], lounge_render::LineLength, "20 CABINETS OPEN");
     std::snprintf(frame.devLine[0], sizeof(frame.devLine[0]), "UPDATE n/a (offscreen tool)");
@@ -139,6 +173,101 @@ int main(int argc, char** argv)
     frame.dim = 1; frame.devOverlay = false;
     shoot("08_dimmed_for_panel");
     frame.dim = 0;
+    // The motions of lounge_anim.h, when fighters are loaded: rows of one fighter at eight moments of each motion
+    // (game art: never commit these frames).
+    if (fighterCodes[0][0]) {
+        const lounge_render::Frame keep = frame;
+        auto row = [&](const char* file, const char* code, bool fromSide, void (*set)(lounge_anim::State&, int)) {
+            frame.avatarCount = 8;
+            for (int k = 0; k < 8; ++k) {
+                lounge_render::Avatar& a = frame.avatars[k];
+                a = {};
+                a.position = {(float(k) - 3.5f) * 1.15f, 0, -6};
+                a.yaw = fromSide ? 1.5708f : 3.6f;
+                std::snprintf(a.fighter, sizeof(a.fighter), "%s", code);
+                set(a.anim, k);
+                a.position.y = -a.anim.floor[lounge_anim::FloorSamples / 2];   // a seated one is on its seat's top
+            }
+            frame.eye = {0, 1.25f, -13.2f}; frame.target = {0, .95f, -6}; frame.fovDegrees = 42;
+            shoot(file);
+        };
+        row("09_motion_walk", fighterCodes[0], true, [](lounge_anim::State& s, int k) { s.move = 1; s.phase = float(k) / 8; });
+        row("10_motion_run", fighterCodes[1], true, [](lounge_anim::State& s, int k) { s.move = 2; s.phase = float(k) / 8; });
+        row("11_motion_walk_front", fighterCodes[2], false, [](lounge_anim::State& s, int k) { s.move = 1; s.phase = float(k) / 8; });
+        row("12_motion_idle_sit_wave", fighterCodes[0], false, [](lounge_anim::State& s, int k) {
+            s.time = float(k) * .9f;
+            if (k >= 2 && k < 5) { s.sit = k == 2 ? .5f : 1; for (float& f : s.floor) f = -.45f * s.sit; }   // as on a seat
+            if (k >= 5) { s.wave = 1; s.time = float(k) * .12f; }
+        });
+        // close: a blink, open eyes, the run's fists and the open waving hand; then the hands and the feet
+        auto close = [&](const char* file, const char* code, float height, float distance) {
+            frame.avatarCount = 4;
+            for (int k = 0; k < 4; ++k) {
+                lounge_render::Avatar& a = frame.avatars[k];
+                a = {};
+                a.position = {(float(k) - 1.5f) * .95f, 0, -6};
+                a.yaw = k == 2 ? 2.6f : 3.4f;
+                std::snprintf(a.fighter, sizeof(a.fighter), "%s", code);
+                a.anim.time = k == 0 ? .08f : 1.0f;
+                if (k == 2) { a.anim.move = 2; a.anim.phase = .1f; }
+                if (k == 3) a.anim.wave = 1;
+            }
+            // TTT2_LOUNGE_SHOT_CLOSE: another distance in metres, to judge the textures from nearer
+            if (const char* nearer = std::getenv("TTT2_LOUNGE_SHOT_CLOSE"); nearer && std::atof(nearer) > .3) distance = float(std::atof(nearer));
+            frame.eye = {0, height + .05f, -6 - distance}; frame.target = {0, height, -6}; frame.fovDegrees = 30;
+            shoot(file);
+        };
+        close("13_motion_close_faces", fighterCodes[0], 1.55f, 3.6f);
+        close("14_motion_close_hands", fighterCodes[0], 1.0f, 3.6f);
+        for (int which = 0; which < 2; ++which) {            // two heads: a blink beside open eyes
+            frame.avatarCount = 2;
+            for (int k = 0; k < 2; ++k) {
+                lounge_render::Avatar& a = frame.avatars[k];
+                a = {};
+                a.position = {k ? .3f : -.3f, 0, -6};
+                a.yaw = 3.3f;
+                std::snprintf(a.fighter, sizeof(a.fighter), "%s", fighterCodes[which]);
+                a.anim.time = k == 0 ? .08f : 1.0f;
+            }
+            const float height = which ? 1.6f : 1.68f;
+            frame.eye = {0, height, -8.2f}; frame.target = {0, height, -6}; frame.fovDegrees = 14;
+            shoot(which ? "16_motion_blink_b" : "15_motion_blink_a");
+        }
+        frame = keep;
+        // the seated fighter at its cabinet, from the side and from the front-left: nothing through the seat or the floor
+        {
+            const lounge_render::Avatar& seat = frame.avatars[2];
+            const lounge_level::Vec3 facing = lounge_level::Forward(seat.yaw), right{facing.z, 0, -facing.x};
+            frame.target = seat.position + lounge_level::Vec3{0, .1f, 0} + facing * .3f; frame.fovDegrees = 40;
+            frame.eye = seat.position + right * 3.0f + lounge_level::Vec3{0, .5f, 0} + facing * .3f;
+            shoot("17_seat_side");
+            frame.eye = seat.position + right * -2.2f + facing * -2.2f + lounge_level::Vec3{0, 1.3f, 0};
+            shoot("18_seat_behind");
+            // on the terrace steps: a walking fighter, its feet on the steps
+            lounge_render::Avatar& walker = frame.avatars[1];
+            const lounge_render::Avatar before = walker;
+            for (int k = 0; k < 2; ++k) {
+                walker.position = {k ? .6f : -.6f, 0, 0}; walker.yaw = 0;
+                float ground = 0;
+                for (float z = -8; z < 14; z += .05f) {      // the first place ahead of the middle where the floor rises
+                    float here = 0, ahead = 0;
+                    if (lounge_level::GroundHeight(scene.level, walker.position.x, z, 3, here) && lounge_level::GroundHeight(scene.level, walker.position.x, z + .3f, 3, ahead) && ahead > here + .05f) {
+                        walker.position.z = z + (k ? .25f : .1f); break;
+                    }
+                }
+                if (lounge_level::GroundHeight(scene.level, walker.position.x, walker.position.z, 3, ground)) walker.position.y = ground;
+                walker.anim = {}; walker.anim.move = 1; walker.anim.phase = k ? .52f : .02f;
+                floorFor(walker);
+                std::fprintf(stderr, "steps walker at %.2f %.2f %.2f floor %.2f %.2f %.2f %.2f %.2f\n", walker.position.x, walker.position.y, walker.position.z,
+                    walker.anim.floor[0], walker.anim.floor[1], walker.anim.floor[2], walker.anim.floor[3], walker.anim.floor[4]);
+                frame.target = walker.position + lounge_level::Vec3{0, .5f, 0}; frame.fovDegrees = 40;
+                frame.eye = walker.position + lounge_level::Vec3{3.2f, .9f, -.4f};
+                shoot(k ? "20_steps_left_foot" : "19_steps_right_foot");
+            }
+            walker = before;
+        }
+        frame = keep;
+    }
 
     // State restore: bind recognisable state, render, read it back.
     {

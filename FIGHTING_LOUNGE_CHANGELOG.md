@@ -3,6 +3,36 @@
 ## Unreleased (branch `lounge-2.0`)
 
 ### Added
+- **Fighter avatars** (`lounge_fighters.h`, `port/tools/lounge_re/avatars.py`): the lounge avatar can be one of 54
+  fighters. `F` / `LB` opens the fighter menu; the fighter under the cursor is shown at once from the front, Enter / A
+  keeps it, Esc / B cancels. Saved as `[Game] LoungeFighter`. The models are built on the player's PC from the
+  installed game and read from `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars\` (or `TTT2_LOUNGE_AVATARS`); none is in
+  the repository or the build. Local only: other players do not see it. The parts of the first costume are read
+  from the game's item table (`port/tools/lounge_re/bxml.py`), so hair, gloves, inner layers, glasses, masks, capes,
+  wings and tails whose meshes are not named after the costume are there too (Miguel's hair, Leo's hands). Each
+  part's skeleton comes from the same table instead of a best-fit guess.
+- Fighter surface detail: the game's normal and specular maps are built into the model files and used by the fighter
+  shader (cloth folds, stitching, muscle, metal and leather shine). Model file version 8; a fighter takes about
+  30 MB of video memory, the renderer keeps at most 24 fighters and 512 MB.
+- Fine detail on fighters (`lounge_detail.h`): generated skin, cloth and leather patterns over the fighter's own
+  maps, visible close up. Model file version 9. Optional texture upscale in the builder (`TTT2_LOUNGE_UPSCALER`).
+- Ogre is no longer offered (54 fighters); Angel's wings fold on their own bones.
+- Trees: branching trunks with blossom sprays, pines with whorls of needle boughs (`generate_trees.py`), in place of
+  spheres and cones. Level: 129 meshes, 782 instances, 106,984 triangles.
+- Fighter textures stop at their edge where the game's material says so (model file version 10): no more lines
+  across the forehead from hairline pieces. Shorter hair chains hang too (Nina's ponytail, Xiaoyu's pigtails).
+- Long hair hangs (Feng's braid, Kunimitsu's ponytails, Raven's headband ends); tails and other long rigid pieces
+  are lifted when they would go under the floor (`lounge_anim::Stiff`); Angel's wings are folded.
+- **Fighter motion** (`lounge_anim.h`): idle, walk, run, sit and wave on the fighter's own skeleton, computed, with
+  no motion data of the game; skinned on the GPU. Feet are placed on the floor and do not slide (the hip and the
+  knee are solved for them), they stand on steps, skirts and coats move with the legs, fingers curl, eyes blink,
+  sashes and tassels hang and trail and lie on the floor instead of going through it.
+- The camera keeps a clear line to the avatar (`lounge_assets::SightClear`: the level's own triangles, not only the
+  blockers), so a lantern, a banner or a tree no longer hides the view.
+- Renderer: `SetFighter` / `HasFighter` (own buffers per fighter, least recently drawn of 24 dropped), skinned vertex
+  shaders for the scene, mirror and shadow passes, alpha test (glTF `MASK`) and texture alpha in the scene shader,
+  `Avatar::fighter` and `Avatar::anim`. The loader reads a glTF skin (`Scene::skin`, `Scene::joints`).
+  `lounge_assets::LoadGlb(..., level = false)` loads a model with no level markers.
 - **Level data** (`lounge_level.h`): cabinet, seat, bench, spawn and screen poses, cameras, lights, emitters, blocker
   boxes and walk surfaces, with ground height, step limit, blocker test and camera clipping. The layout the lounge had
   before is its fallback, with the same coordinates and the same movement.
@@ -60,6 +90,8 @@
 - Leaving a seat or a bench puts the player in front of it by the cabinet's or bench's facing, on the floor there,
   instead of by a fixed offset per bank.
 - `lounge_view.h` reads positions from the active level.
+- The player's collision radius in a native level is 0.42 m (was 0.35 m), the width of the widest fighter bodies.
+- The avatar faces the way it actually moved; against a wall it slides along, it faces along the wall.
 
 ### Not changed
 - The lounge protocol, the cabinet rules, matchmaking, host migration and chat.

@@ -126,6 +126,9 @@ void SetUnlockAllItems(bool on);
 // or the earlier painted courtyard. The legacy one is also the fallback when the level or the renderer fails.
 bool GetLoungeNative();
 void SetLoungeNative(bool on);
+// [Game] LoungeFighter=<code>, default none: the lounge avatar's fighter (lounge_fighters.h), a packed code. Read
+// at load into lounge_view::state::fighter; the lounge's fighter menu sets it.
+void SetLoungeFighter(uint32_t packed);
 
 // Options -> GRAPHICS SETTINGS (menu_ext.cpp's system UI page; the presenter applies them each
 // frame). [Graphics] in settings.ini. The game itself always runs at 60 fps: its simulation steps

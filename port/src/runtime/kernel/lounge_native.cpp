@@ -10,6 +10,7 @@
 #include <wrl/client.h>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -43,6 +44,24 @@ const auto g_start = std::chrono::steady_clock::now();
 uint64_t g_lastSent = 0, g_lastReceived = 0;
 double g_rateAt = 0;
 float g_sentRate = 0, g_receivedRate = 0;
+
+// The local avatar's fighter model: built from the player's own game files into this folder (never shipped), loaded
+// on a worker thread when chosen.
+struct FighterLoad {
+    std::atomic<int> done{0};
+    uint32_t code = 0;
+    lounge_assets::Scene scene;
+    std::vector<lounge_render::Pixels> images;
+    std::string error, path;
+};
+std::shared_ptr<FighterLoad> g_fighterLoad;
+uint32_t g_fighterFailed = 0;
+Vec3 g_walkFrom{};
+float g_speed = 0;                             // the local avatar's ground speed, smoothed
+double g_animAt = -1, g_cameraAt = 0;
+lounge_anim::State g_anim;
+float g_drawnY = 0;                            // the local avatar's height as drawn: steps are climbed, not jumped
+float g_cameraReach = 1;                       // how far out the camera is, 0..1: in at once, out slowly
 
 // <exe folder>/lounge/..., then up to three folders above it (a build tree), or TTT2_LOUNGE_LEVEL.
 std::string LevelPath()
@@ -209,7 +228,94 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
     lounge_render::Avatar& me = frame.avatars[0];
     me.position = local.position; me.yaw = local.yaw; me.emote = local.emote;
     me.seated = local.seated || local.bench >= 0;
-    if (view.grid) {
+    // the chosen fighter: loaded once per choice, the box figure until it is there (or when its file is missing)
+    me.fighter[0] = 0;
+    if (const uint32_t wanted = lounge_view::state::fighter.load()) {
+        const char code[4] = {char(wanted & 0xFF), char((wanted >> 8) & 0xFF), char((wanted >> 16) & 0xFF), 0};
+        if (g_renderer.HasFighter(code)) {
+            std::memcpy(me.fighter, code, 4);
+        } else if (g_fighterLoad && g_fighterLoad->done.load()) {
+            std::shared_ptr<FighterLoad> load = std::move(g_fighterLoad);
+            g_fighterLoad.reset();
+            std::string error = load->error;
+            const char loaded[4] = {char(load->code & 0xFF), char((load->code >> 8) & 0xFF), char((load->code >> 16) & 0xFF), 0};
+            if (load->done.load() == 1 && g_renderer.SetFighter(loaded, load->scene, load->images, error)) {
+                std::fprintf(stderr, "[lounge] fighter %s ready (%zu meshes, %zu vertices)\n", loaded, load->scene.meshes.size(), load->scene.vertices.size());
+            } else {
+                g_fighterFailed = load->code;
+                std::fprintf(stderr, "[lounge] fighter %s unavailable: %s\n", loaded, error.c_str());
+            }
+        } else if (!g_fighterLoad && wanted != g_fighterFailed) {
+            auto load = std::make_shared<FighterLoad>();
+            load->code = wanted;
+            load->path = lounge_fighters::Path(wanted);
+            g_fighterLoad = load;
+            std::thread([load] {
+                const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                const bool ok = lounge_assets::LoadGlb(load->path, load->scene, load->error, false)
+                    && lounge_render::DecodeImages(load->scene, load->images, load->error);
+                if (SUCCEEDED(com)) CoUninitialize();
+                load->done = ok ? 1 : 2;
+            }).detach();
+        }
+    }
+    // the motion follows the ground covered between frames (the game thread moves the avatar at its own rate, so
+    // the speed is smoothed); a jump (a seat, a respawn) is not movement
+    {
+        const float dt = g_animAt >= 0 ? float(time - g_animAt) : 0;
+        g_animAt = time;
+        const float dx = local.position.x - g_walkFrom.x, dz = local.position.z - g_walkFrom.z, step = std::sqrt(dx * dx + dz * dz);
+        g_walkFrom = local.position;
+        if (dt > 0 && dt < .5f) {
+            const float now = step < 1 ? step / dt : 0;
+            g_speed += (now - g_speed) * (1 - std::exp(-14 * dt));
+            lounge_anim::Advance(g_anim, dt, g_speed, me.seated, local.emote > 0);
+        }
+        // a step up or down is taken over a few frames; a seat or a respawn is a jump
+        const float rise = local.position.y - g_drawnY;
+        if (me.seated || !(dt > 0 && dt < .5f) || std::abs(rise) > 1.2f || step >= 1) g_drawnY = local.position.y;
+        else g_drawnY += rise * (1 - std::exp(-16 * dt));
+        me.position.y = g_drawnY;
+        // the floor along the avatar's facing, for its feet (lounge_anim.h); under a seat it is the floor below
+        const Vec3 facing = lounge_level::Forward(local.yaw);
+        for (int i = 0; i < lounge_anim::FloorSamples; ++i) {
+            const float along = float(i - lounge_anim::FloorSamples / 2) * lounge_anim::kFloorStep;
+            float ground = 0;
+            const bool found = lounge_level::GroundHeight(level, local.position.x + facing.x * along, local.position.z + facing.z * along, local.position.y, ground);
+            g_anim.floor[i] = found ? std::clamp(ground - g_drawnY, -1.5f, .6f) : 0;
+        }
+        me.anim = g_anim;
+    }
+    // The camera stays where the avatar can be seen: not inside a blocker and not behind anything the level draws
+    // (a lantern, a banner, a tree). It comes in at once and goes back out slowly.
+    const float cameraDt = float(std::clamp(time - g_cameraAt, 0.0, .1));
+    g_cameraAt = time;
+    auto sight = [&](Vec3 from, Vec3 wanted, bool smooth) {
+        float clear = lounge_level::ClipCamera(level, from, wanted);
+        if (g_load) {
+            const float a[3] = {from.x, from.y, from.z}, b[3] = {wanted.x, wanted.y, wanted.z};
+            clear = (std::min)(clear, lounge_assets::SightClear(g_load->scene, a, b));
+        }
+        const Vec3 span = wanted - from;
+        const float length = std::sqrt(lounge_level::Dot(span, span));
+        float reach = length > 1e-4f ? std::clamp((clear * length - .25f) / length, (std::min)(.35f / length, 1.0f), 1.0f) : 1.0f;
+        if (smooth) {
+            if (reach < g_cameraReach) g_cameraReach = reach;
+            else g_cameraReach += (reach - g_cameraReach) * (1 - std::exp(-3 * cameraDt));
+            reach = g_cameraReach;
+        }
+        return from + span * reach;
+    };
+    if (lounge_view::state::fighterMenu.load()) {
+        // the fighter menu: the avatar from the front, on the right of the picture (the names are on the left)
+        const Vec3 facing = lounge_level::Forward(local.yaw), right{-facing.z, 0, facing.x};
+        const Vec3 aim = me.position + Vec3{0, me.seated ? .55f : .95f, 0} + right * -1.15f;
+        const Vec3 wanted = aim + facing * 3.7f + Vec3{0, .35f, 0};
+        frame.eye = sight(aim, wanted, false);
+        frame.target = aim;
+        frame.fovDegrees = 50;
+        frame.dim = 0;
+    } else if (view.grid) {
         // behind the cabinet panels: a slow turn around the courtyard, darkened
         const float a = float(time) * .05f;
         frame.eye = {std::sin(a) * 9, 10, -3 - std::cos(a) * 7};       // stays over the open middle of the courtyard
@@ -218,11 +324,10 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
         frame.dim = 1;
     } else {
         // third person: behind and above the avatar, pulled in when a wall or a roof is in the way
-        const Vec3 head = local.position + Vec3{0, me.seated ? 1.1f : 1.55f, 0};
+        const Vec3 head = me.position + Vec3{0, me.seated ? 1.1f : 1.55f, 0};
         const Vec3 back = lounge_level::Forward(local.cameraYaw) * -1.0f;
         const Vec3 wanted = head + back * 5.4f + Vec3{0, 1.7f, 0};
-        const float reach = (std::max)(lounge_level::ClipCamera(level, head, wanted) - .06f, .08f);
-        frame.eye = head + (wanted - head) * reach;
+        frame.eye = sight(head, wanted, true);
         frame.target = head + back * -4.0f + Vec3{0, .2f, 0};
         frame.fovDegrees = 60;
         frame.dim = 0;
