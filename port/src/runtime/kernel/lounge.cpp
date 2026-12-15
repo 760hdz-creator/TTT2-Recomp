@@ -608,6 +608,8 @@ struct Ui
     int64_t viewTickMs = 0;
     uint32_t keys = 0;
     lounge_view::Local local;
+    uint32_t levelSerial = 0;                             // the level `local` stands in (lounge_level.h): a new one respawns
+    bool devKey = false;                                  // F3 held (the metrics overlay toggles on its press)
     // the page's menu stays inactive after a window of ours closed over it (it waits for an answer of its own
     // window - MEASURED 2026-10-24: no cursor moves after LOUNGE CHAT): shown again, it takes input again
     std::atomic<bool> reshow{ false };
@@ -748,6 +750,17 @@ lounge_view::View LoungeView()
     view.grid = ui.grid;
     view.selected = ui.selected;
     view.local = ui.local;
+    // the native renderer draws the courtyard and the avatar itself (lounge_view.h View::native)
+    view.native = lounge_view::state::nativeReady.load() && lounge_level::Active().native;
+    if (view.native)
+    {
+        view.local = {};
+        if (!ui.grid)
+        {
+            view.nearCabinet = lounge_view::NearestCabinet(ui.local.position);
+            if (view.nearCabinet < 0 && ui.local.bench < 0) view.nearBench = lounge_view::NearestBench(ui.local.position);
+        }
+    }
     std::lock_guard l(g_m);
     view.connected = g.phase == Phase::In;
     view.host = g.host;
@@ -806,6 +819,18 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     for (int i = 0; i < 12; ++i) if (down(vk[i])) held |= 1u << i;
     const uint32_t hit = ui.overlayInput ? held & ~ui.keys : 0;
     ui.keys = held;
+    const bool devKey = down(VK_F3);
+    if (devKey && !ui.devKey) lounge_view::state::devOverlay = !lounge_view::state::devOverlay.load();
+    ui.devKey = devKey;
+    // a level was loaded or dropped (the native renderer came up, or fell back): stand at its spawn
+    if (const auto& level = lounge_level::Active(); level.serial != ui.levelSerial)
+    {
+        ui.levelSerial = level.serial;
+        ui.local = {};
+        ui.local.position = level.spawn.position;
+        ui.local.yaw = ui.local.cameraYaw = level.spawn.yaw;
+        ui.seatCab = ui.seatSlot = -1;
+    }
     const int64_t now = NowMs();
     const float dt = ui.viewTickMs ? float(now - ui.viewTickMs) / 1000.0f : 0;
     ui.viewTickMs = now;
@@ -825,10 +850,11 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     }
     else if (ui.seatCab >= 0)
     {
-        ui.local.position.y = 0;
-        ui.local.position.z += (ui.seatCab / 5) % 2 == 0 ? -.8f : .8f;
+        ui.local.position = lounge_view::StandUp(ui.local.position, lounge_view::CabinetFacing(ui.seatCab),
+            lounge_level::Active().seatStandOff);
     }
     ui.seatCab = seatCab; ui.seatSlot = seatSlot;
+    ui.local.seated = seatCab >= 0;
     const bool back = (hit & BackKey) || (pressed & kB);
     if ((hit & TabKey) || (pressed & 0x8000)) { ui.grid = !ui.grid; return; }
     if (back)
@@ -874,8 +900,8 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         }
         if (ui.local.bench >= 0)
         {
-            ui.local.position.x += ui.local.bench < 3 ? 1.1f : -1.1f;
-            ui.local.position.y = 0;
+            ui.local.position = lounge_view::StandUp(ui.local.position, lounge_view::BenchFacing(ui.local.bench),
+                lounge_level::Active().benchStandOff);
             ui.local.bench = -1;
         }
         lounge_view::Move(ui.local, x, z, down(VK_SHIFT), dt);
@@ -896,7 +922,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
             {
                 ui.local.bench = bench;
                 ui.local.position = lounge_view::BenchPosition(bench);
-                ui.local.yaw = bench < 3 ? lounge_view::Pi/2 : -lounge_view::Pi/2;
+                ui.local.yaw = lounge_view::BenchFacing(bench);
             }
         }
     }
@@ -916,6 +942,14 @@ void PageFrame(PPCContext& ctx, uint8_t* base)
     const uint16_t pressed = Pressed();
     const int c = menu_host::Cursor(ctx, base, kMenu);
     const bool idle = !ui.typing && !SysUiBoxBusy() && !menu_host::WindowShowing(ctx, base) && ui.walk == Walk::None;
+    {
+        // what holds the lounge's input, logged when it changes (a lounge that ignores keys says why)
+        static int held = -1;
+        const int now = int(ui.typing) | int(SysUiBoxBusy()) << 1 | int(menu_host::WindowShowing(ctx, base)) << 2 | int(ui.walk != Walk::None) << 3;
+        if (now != held)
+            std::fprintf(stderr, "[lounge] input %s (typing %d, box %d, window %d, walk %d)\n", now ? "held" : "free", now & 1, now >> 1 & 1, now >> 2 & 1, now >> 3 & 1);
+        held = now;
+    }
     if (lounge_view::Available() && ui.walk == Walk::None)
     {
         ViewFrame(ctx, base, pressed, idle);
@@ -1548,6 +1582,7 @@ bool IsLoungeRecord(const mm::SessionRecord& record)
 
 void PeerMessage(uint64_t from, const uint8_t* data, size_t size)
 {
+    lounge_view::state::netReceived += size;
     if (size < 2 || data[0] != kVersion) return;
     Reader r(data + 2, size - 2);
     const Msg type = Msg(data[1]);
@@ -1718,6 +1753,12 @@ void MatchOver(bool ended)
 
 void Frame(PPCContext& ctx, uint8_t* base)
 {
+    // the lounge's share of the game thread's frame, for the metrics overlay (F3)
+    struct Timer
+    {
+        std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        ~Timer() { lounge_view::state::updateMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count(); }
+    } timer;
     const std::string reported = menu_host::CurrentFrame(ctx, base);
     if (reported != ui.candidate) { ui.candidate = reported; ui.candidateFrames = 0; }
     else if (ui.candidateFrames < 8) ++ui.candidateFrames;
@@ -1873,12 +1914,14 @@ void Frame(PPCContext& ctx, uint8_t* base)
     // out of ONLINE MODE altogether
     if (frame == "FrameMainMenu" && ui.walk == Walk::None) LeaveLounge();
     Upkeep();
+    lounge_view::state::pageUp = ui.pageUp;
     if (!ui.pageUp || ui.walk != Walk::None)
         lounge_view::Publish({});
     else
     {
         auto view = LoungeView();
         view.visible = view.visible && !menu_host::WindowShowing(ctx, base) && frame == reported && ui.settle == 0;
+        lounge_view::PublishAvatar(ui.local);
         lounge_view::Publish(view);
     }
 }

@@ -57,6 +57,52 @@ int main() {
     for (int i = 0; i < 200; ++i) Move(local, 1, 0, true, .1f);
     CHECK(local.position.x <= 27);
     CHECK(NearestBench(BenchPosition(5)) == 5);
+    // leaving a seat or a bench: in front of it, on the floor
+    Vec3 up = StandUp(SeatPosition(0, 0), CabinetFacing(0), lounge_level::Active().seatStandOff);
+    CHECK(up.y == 0 && std::abs(up.z - (SeatPosition(0, 0).z - .8f)) < 1e-4f && std::abs(up.x - SeatPosition(0, 0).x) < 1e-4f);
+    up = StandUp(BenchPosition(4), BenchFacing(4), lounge_level::Active().benchStandOff);
+    CHECK(up.y == 0 && std::abs(up.x - 16.9f) < 1e-4f);
+    // a level file: its own floor, ramp, step limit, blockers and camera clip
+    {
+        using namespace lounge_level;
+        LevelData level = Fallback();
+        level.spawn = {{0, 0, 0}, 0};
+        level.walk.push_back({{0, -.5f, 0}, {10, .5f, 10}});                       // floor, top at y 0
+        level.walk.push_back({{0, .5f, 14}, {10, .5f, 2}});                        // terrace, top at y 1, z 12..16
+        Surface ramp{{-5, 0, 11}, {2, .05f, std::sqrt(2.0f) / 2 * 2}};             // z 10..12, rising 0 to 1 towards +z
+        const float k = std::sqrt(.5f);
+        ramp.ay = {0, k, -k}; ramp.az = {0, k, k};
+        ramp.center = Vec3{-5, .5f, 11} - ramp.ay * ramp.half.y;
+        ramp.half.z = std::sqrt(2.0f);
+        level.walk.push_back(ramp);
+        level.blockers.push_back({{5, 1, 0}, {1, 1, 1}, 0});
+        SetActive(level);
+        CHECK(Active().native && Active().serial == 1);
+        float h = -1;
+        CHECK(GroundHeight(Active(), 0, 0, 0, h) && h == 0);
+        CHECK(!GroundHeight(Active(), 20, 0, 0, h));                               // off the floor
+        CHECK(!GroundHeight(Active(), 0, 13, 0, h));                               // terrace is 1 m up: too high a step
+        CHECK(GroundHeight(Active(), 0, 13, 1, h) && std::abs(h - 1) < 1e-4f);
+        CHECK(GroundHeight(Active(), -5, 11, .4f, h) && std::abs(h - .5f) < 1e-3f); // half way up the ramp
+        CHECK(Blocked(Active(), {4.2f, 0, 0}) && !Blocked(Active(), {3.5f, 0, 0}));
+        CHECK(!Blocked(Active(), {5, 2, 0}));                                      // standing on top of it
+        lounge_view::Local l; l.position = {0, 0, 0};
+        for (int i = 0; i < 100; ++i) lounge_view::Move(l, 1, 0, true, .1f);
+        CHECK(l.position.x > 3.5f && l.position.x < 3.7f);                         // stops at the blocker
+        l.position = {0, 0, 0};
+        for (int i = 0; i < 100; ++i) lounge_view::Move(l, 0, 1, true, .1f);
+        CHECK(l.position.z > 9.4f && l.position.z <= 10.0f && l.position.y == 0);   // floor edge: terrace too high
+        l.position = {-5, 0, 0};
+        for (int i = 0; i < 100; ++i) lounge_view::Move(l, 0, 1, true, .1f);
+        CHECK(l.position.z > 15.4f && std::abs(l.position.y - 1) < 1e-3f);         // up the ramp to the terrace
+        for (int i = 0; i < 100; ++i) lounge_view::Move(l, 0, -1, true, .1f);
+        CHECK(l.position.y == 0);                                                  // and back down
+        CHECK(std::abs(ClipCamera(Active(), {0, 1, 0}, {8, 1, 0}) - .5f) < 1e-4f);
+        CHECK(ClipCamera(Active(), {0, 1, 0}, {0, 1, 8}) == 1);
+        CHECK(ClipCamera(Active(), {0, 3, 0}, {8, 3, 0}) == 1);
+        UseFallback();
+        CHECK(!Active().native && CabinetPosition(0).x == -22);
+    }
     std::printf("PASS %d lounge layout/status/movement checks\n", checks);
 }
 '''
@@ -97,6 +143,42 @@ int main(int argc, char** argv) {
     CHECK(!Available());
     SetAvailable(true); CHECK(Available());
     SetAvailable(false); CHECK(!Available());
+    // the native renderer's overlay: panels opaque, background clear, text edges in between; colours and screen text
+    Native native;
+    CHECK(!CurrentNative(native));
+    std::vector<uint32_t> overlay; uint64_t overlaySerial = 0;
+    CHECK(!PaintOverlay(overlay, overlaySerial));
+    view = {}; view.visible = true; view.connected = true; view.native = true; view.members = 3;
+    view.cards[0].players = {"PLAYER ONE", ""};  view.cards[0].status = CabinetStatus::Waiting;
+    view.cards[1].players = {"A", "B"};          view.cards[1].status = CabinetStatus::Waiting;
+    view.cards[2].players = {"A", "B"};          view.cards[2].status = CabinetStatus::Waiting; view.cards[2].queue = 1;
+    Publish(view);
+    CHECK(PaintOverlay(overlay, overlaySerial) && overlay.size() == Width * Height);
+    CHECK((overlay[5 * Width + 1270] >> 24) == 0 && (overlay[5 * Width + 1270] & 0xFFFFFF) == 0);   // empty corner: clear
+    CHECK((overlay[200 * Width + 100] >> 24) == 255);                                               // a cabinet card: opaque
+    size_t partial = 0, clear = 0;
+    for (uint32_t p : overlay) { const uint32_t a = p >> 24; partial += a > 0 && a < 255; clear += a == 0; }
+    CHECK(partial > 500 && clear > Width * Height / 4);
+    for (uint32_t p : overlay) {                                                                    // premultiplied: no channel above alpha
+        const uint32_t a = p >> 24;
+        if ((p & 0xFF) > a + 2 || ((p >> 8) & 0xFF) > a + 2 || ((p >> 16) & 0xFF) > a + 2) { std::fprintf(stderr, "FAIL overlay not premultiplied\n"); return 1; }
+    }
+    const auto overlayOld = overlaySerial;
+    CHECK(PaintOverlay(overlay, overlaySerial) && overlaySerial == overlayOld);
+    view.grid = false; view.nearCabinet = 0; Publish(view);
+    CHECK(PaintOverlay(overlay, overlaySerial) && overlaySerial != overlayOld);
+    CHECK((overlay[540 * Width + 640] >> 24) == 255 && (overlay[300 * Width + 640] >> 24) == 0);    // the prompt box; the courtyard shows through
+    if (argc > 1) std::ofstream(std::string(argv[1])+"/overlay.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
+    CHECK(CurrentNative(native) && native.visible && !native.grid);
+    CHECK(native.cabinetColor[0][0] == 1.0f && native.cabinetColor[0][1] == .62f);                  // one seated: amber
+    CHECK(native.cabinetColor[1][2] == 1.0f && native.cabinetColor[2][0] == .65f);                  // two seated: blue; queue: purple
+    CHECK(native.cabinetColor[3][1] == .85f);                                                       // empty: green
+    CHECK(std::string(native.screen[0]) == "NO ACTIVE MATCH" && std::string(native.screen[1]) == "3 PLAYERS IN THE LOUNGE");
+    view.cards[2].status = CabinetStatus::Playing; view.cards[2].next[0] = "C"; Publish(view);
+    CHECK(CurrentNative(native) && native.cabinetColor[2][0] == 1.0f && native.cabinetColor[2][1] == .16f);   // playing: red
+    CHECK(std::string(native.screen[0]) == "FEATURED MATCH  /  CABINET 03" && std::string(native.screen[1]) == "A  VS  B" && std::string(native.screen[2]) == "NEXT UP: C");
+    view.visible = false; Publish(view);
+    CHECK(!CurrentNative(native) && !PaintOverlay(overlay, overlaySerial));
     std::printf("PASS %d lounge painter/cache checks\n", checks);
 }
 '''
@@ -259,6 +341,32 @@ int main() {
     CHECK(backs == 0);
     front = true; tick(); CHECK(backs == 0);
     keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(backs == 1);
+    // F3 toggles the metrics overlay on its press only
+    keys.fill(false); tick(); keys[VK_F3] = true; tick(); CHECK(lounge_view::state::devOverlay.load());
+    tick(); CHECK(lounge_view::state::devOverlay.load());
+    keys.fill(false); tick(); keys[VK_F3] = true; tick(); CHECK(!lounge_view::state::devOverlay.load());
+    keys.fill(false); tick();
+    // a level file coming up (or dropping out): the camera takes the level's spawn heading; a seated player stays on
+    // their seat, anyone else stands on the spawn
+    {
+        lounge_level::LevelData level = lounge_level::Fallback();
+        level.spawn = {{3, 0, 4}, 1.0f};
+        level.walk.push_back({{0, -.5f, 0}, {50, .5f, 50}});
+        CHECK(g.cab[0].seat[0] == 1);
+        lounge_level::SetActive(level);
+        tick();
+        CHECK(ui.levelSerial == lounge_level::Active().serial && ui.local.cameraYaw == 1.0f && ui.local.seated);
+        CHECK(ui.local.position == lounge_view::SeatPosition(0, 0));
+        g.cab[0] = {};                                     // unseated by the host
+        lounge_level::UseFallback();
+        tick();
+        CHECK(ui.levelSerial == 0 && ui.local.position.x == 0 && ui.local.position.z == -28 && ui.local.cameraYaw == 0 && !ui.local.seated);
+        lounge_level::SetActive(level);
+        tick();
+        CHECK(ui.local.position.x == 3 && ui.local.position.y == 0 && ui.local.position.z == 4 && ui.local.bench == -1);
+        lounge_level::UseFallback();
+        tick();
+    }
     std::printf("PASS %d lounge keyboard/controller/focus/dialog checks\n", checks);
 }
 '''
@@ -303,7 +411,7 @@ def main():
             result.check_returncode()
         if args.capture and args.paint:
             from PIL import Image
-            for name in ("grid", "courtyard"):
+            for name in ("grid", "courtyard", "overlay"):
                 raw = (Path(folder) / (name + ".bgra")).read_bytes()
                 Image.frombytes("RGBA", (1280, 720), raw, "raw", "BGRA").save(args.work_dir / ("lounge-" + name + ".png"))
 

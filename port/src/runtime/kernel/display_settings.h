@@ -122,6 +122,10 @@ void SetVibration(bool on);
 // [Game] UnlockAllItems=0|1, default 0.
 bool GetUnlockAllItems();
 void SetUnlockAllItems(bool on);
+// [Game] LoungeRenderer=native|legacy, default native: the Fighting Lounge's own 3D renderer (lounge_render_d3d11.h)
+// or the earlier painted courtyard. The legacy one is also the fallback when the level or the renderer fails.
+bool GetLoungeNative();
+void SetLoungeNative(bool on);
 
 // Options -> GRAPHICS SETTINGS (menu_ext.cpp's system UI page; the presenter applies them each
 // frame). [Graphics] in settings.ini. The game itself always runs at 60 fps: its simulation steps

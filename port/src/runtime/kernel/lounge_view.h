@@ -3,38 +3,35 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <mutex>
 #include <string>
 #include <vector>
+#include "lounge_level.h"
 
 namespace lounge_view {
 constexpr int Width = 1280, Height = 720, Cabinets = 20;
 constexpr float Pi = 3.14159265f;
-struct Vec3 {
-    float x = 0, y = 0, z = 0;
-    bool operator==(const Vec3&) const = default;
-};
-inline Vec3 CabinetPosition(int i) {
-    return { (i < 10 ? -22.0f : 10.0f) + (i % 5) * 3.0f, 0, (i / 5) % 2 == 0 ? 10.0f : -14.0f };
-}
-inline float CabinetFacing(int i) { return (i / 5) % 2 == 0 ? Pi : 0; }
-inline Vec3 SeatPosition(int i, int slot) {
-    Vec3 p = CabinetPosition(i);
-    p.x += slot == 0 ? -0.45f : 0.45f;
-    p.y = .55f;
-    p.z += (i / 5) % 2 == 0 ? -1.1f : 1.1f;
-    return p;
-}
-inline Vec3 BenchPosition(int i) { return {i < 3 ? -18.0f : 18.0f, .5f, -4.0f + (i % 3) * 2.0f}; }
+using lounge_level::Vec3;
+// Layout comes from the active level (lounge_level.h): the legacy courtyard until a level file is loaded.
+inline Vec3 CabinetPosition(int i) { return lounge_level::Active().cabinets[i].position; }
+inline float CabinetFacing(int i) { return lounge_level::Active().cabinets[i].yaw; }
+inline Vec3 SeatPosition(int i, int slot) { return lounge_level::Active().seats[i * 2 + slot].position; }
+inline Vec3 BenchPosition(int i) { return lounge_level::Active().benches[i].position; }
+inline float BenchFacing(int i) { return lounge_level::Active().benches[i].yaw; }
 inline float DistanceSq(Vec3 a, Vec3 b) { return (a.x-b.x)*(a.x-b.x) + (a.z-b.z)*(a.z-b.z); }
 inline int NearestCabinet(Vec3 p) {
-    int nearest = -1; float distance = 2.5f * 2.5f;
+    const float reach = lounge_level::Active().cabinetRadius;
+    int nearest = -1; float distance = reach * reach;
     for (int i = 0; i < Cabinets; ++i)
         if (float d = DistanceSq(p, CabinetPosition(i)); d < distance) { distance = d; nearest = i; }
     return nearest;
 }
 inline int NearestBench(Vec3 p) {
-    int nearest = -1; float distance = 1.5f * 1.5f;
+    const float reach = lounge_level::Active().benchRadius;
+    int nearest = -1; float distance = reach * reach;
     for (int i = 0; i < 6; ++i)
         if (float d = DistanceSq(p, BenchPosition(i)); d < distance) { distance = d; nearest = i; }
     return nearest;
@@ -68,9 +65,28 @@ struct Local {
     float yaw = 0, cameraYaw = 0;
     int bench = -1;
     float emote = 0;
+    bool seated = false;          // on a cabinet seat
     bool operator==(const Local&) const = default;
 };
+// Leaving a cabinet seat or a bench: stand in front of it, on the floor there.
+inline Vec3 StandUp(Vec3 p, float facing, float distance) {
+    const auto& level = lounge_level::Active();
+    p = p + lounge_level::Forward(facing) * distance;
+    float ground = 0;
+    p.y = lounge_level::GroundHeight(level, p.x, p.z, p.y + level.stepUp, ground) ? ground : 0;
+    return p;
+}
+// A level file brings its own floor and blockers: on success p.y is the floor height there.
+inline bool WalkableNative(const lounge_level::LevelData& level, Vec3& p) {
+    float ground = 0;
+    if (!lounge_level::GroundHeight(level, p.x, p.z, p.y, ground)) return false;
+    const Vec3 q{p.x, ground, p.z};
+    if (lounge_level::Blocked(level, q)) return false;
+    p = q;
+    return true;
+}
 inline bool Walkable(Vec3 p) {
+    if (const auto& level = lounge_level::Active(); level.native) return WalkableNative(level, p);
     if (std::abs(p.x) > 27 || p.z < -31 || p.z > 21) return false;
     for (int i = 0; i < Cabinets; ++i) {
         Vec3 c = CabinetPosition(i);
@@ -88,10 +104,21 @@ inline void Move(Local& local, float x, float z, bool sprint, float dt) {
     float s = std::sin(local.cameraYaw), c = std::cos(local.cameraYaw);
     float dx = x*c + z*s, dz = -x*s + z*c;
     float step = (sprint ? 6.0f : 3.0f) * (std::min)(dt, .1f);
-    Vec3 p = local.position; p.x += dx * step;
-    if (Walkable(p)) local.position.x = p.x;
-    p = local.position; p.z += dz * step;
-    if (Walkable(p)) local.position.z = p.z;
+    if (const auto& level = lounge_level::Active(); level.native) {
+        // short pieces: a slow frame must not turn a ramp into a step too high to climb
+        const int pieces = int(std::ceil(step / .15f));
+        for (int i = 0; i < pieces; ++i) {
+            Vec3 p = local.position; p.x += dx * step / pieces;
+            if (WalkableNative(level, p)) local.position = p;
+            p = local.position; p.z += dz * step / pieces;
+            if (WalkableNative(level, p)) local.position = p;
+        }
+    } else {
+        Vec3 p = local.position; p.x += dx * step;
+        if (Walkable(p)) local.position.x = p.x;
+        p = local.position; p.z += dz * step;
+        if (Walkable(p)) local.position.z = p.z;
+    }
     local.yaw = std::atan2(dx, dz);
     local.emote = 0;
 }
@@ -101,11 +128,71 @@ struct View {
     Local local;
     std::array<Card, Cabinets> cards;
     std::string connection, chat;
+    // The native renderer draws the courtyard itself: the painter then draws panels and prompts only, over a
+    // transparent background. `local` stays at its default there (the avatar goes through PublishAvatar), so walking
+    // does not repaint; the prompt needs only what is near.
+    bool native = false;
+    int nearCabinet = -1, nearBench = -1;
     bool operator==(const View&) const = default;
 };
+// Cabinet light: red playing, purple queue, blue two seated, amber one seated, green empty; checked in that order.
+inline std::array<float, 3> CabinetColor(const Card& c) {
+    const int seated = int(!c.players[0].empty()) + int(!c.players[1].empty());
+    if (c.status == CabinetStatus::Playing) return {1.0f, .16f, .18f};
+    if (c.queue > 0) return {.65f, .25f, 1.0f};
+    if (seated == 2) return {.20f, .50f, 1.0f};
+    if (seated == 1) return {1.0f, .62f, .12f};
+    return {.15f, .85f, .40f};
+}
+// What the native renderer needs of the published view, with no heap data: copied each frame without allocating.
+constexpr int ScreenLines = 4, ScreenLineLength = 64;
+struct Native {
+    bool visible = false, grid = true;
+    float cabinetColor[Cabinets][3] = {};
+    char screen[ScreenLines][ScreenLineLength] = {};   // the featured screen: real runtime data only
+};
+inline Native NativeOf(const View& v) {
+    Native n;
+    n.visible = v.visible; n.grid = v.grid;
+    for (int i = 0; i < Cabinets; ++i) {
+        const auto color = CabinetColor(v.cards[i]);
+        for (int k = 0; k < 3; ++k) n.cabinetColor[i][k] = color[k];
+    }
+    auto put = [&](int line, const std::string& text) { std::snprintf(n.screen[line], ScreenLineLength, "%s", text.c_str()); };
+    char number[8];
+    if (const int f = Featured(v.cards); f >= 0) {
+        const Card& c = v.cards[f];
+        std::snprintf(number, sizeof(number), "%02d", f + 1);
+        put(0, std::string("FEATURED MATCH  /  CABINET ") + number);
+        put(1, (c.players[0].empty() ? "?" : c.players[0]) + "  VS  " + (c.players[1].empty() ? "?" : c.players[1]));
+        put(2, c.queue ? "NEXT UP: " + (c.next[0].empty() ? std::to_string(c.queue) + " QUEUED" : c.next[0]) : "NO QUEUE");
+    } else {
+        put(0, "NO ACTIVE MATCH");
+        if (v.connected) put(1, std::to_string(v.members) + (v.members == 1 ? " PLAYER IN THE LOUNGE" : " PLAYERS IN THE LOUNGE"));
+        else put(1, v.connection);
+    }
+    return n;
+}
+// Shared switches and measurements. Header-only so the standalone tests need no extra source.
+namespace state {
+inline std::atomic<bool> nativeWanted{true};     // the user's choice (display settings / TTT2_LOUNGE_RENDERER)
+inline std::atomic<bool> nativeReady{false};     // the presenter has the level loaded and can draw it
+inline std::atomic<bool> devOverlay{false};      // F3
+inline std::atomic<bool> pageUp{false};          // the lounge page is open: the presenter may load the level now
+inline std::atomic<float> updateMs{0};           // the game thread's lounge frame
+inline std::atomic<uint64_t> netSent{0}, netReceived{0};   // lounge message bytes
+inline std::mutex avatarMutex;
+inline Local avatar;
+}
+inline void PublishAvatar(const Local& local) { std::lock_guard lock(state::avatarMutex); state::avatar = local; }
+inline Local Avatar() { std::lock_guard lock(state::avatarMutex); return state::avatar; }
 void Publish(const View& view);
 // Paint runs only on the presenter thread. An unchanged serial means the caller can reuse its GPU texture.
 bool Paint(std::vector<uint32_t>& pixels, uint64_t& serial);
+// The native renderer's overlay: the same panels and text as premultiplied BGRA over a transparent background.
+bool PaintOverlay(std::vector<uint32_t>& pixels, uint64_t& serial);
+// The current view's renderer data. False when the lounge is not visible.
+bool CurrentNative(Native& out);
 bool Available();
 void SetAvailable(bool available);
 } // namespace lounge_view

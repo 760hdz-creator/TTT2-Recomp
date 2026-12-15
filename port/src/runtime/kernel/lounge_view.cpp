@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "lounge_view.h"
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <mutex>
@@ -10,6 +11,7 @@ namespace lounge_view {
 namespace {
 std::mutex mutex;
 View current;
+Native native;
 uint64_t generation = 1;
 std::atomic<bool> available{false};
 constexpr COLORREF Background = RGB(12, 18, 27), Panel = RGB(23, 32, 44), Border = RGB(55, 72, 88);
@@ -39,6 +41,7 @@ public:
     HGDIOBJ oldBitmap = nullptr, oldFont = nullptr;
     HFONT fonts[3]{};
     void* bits = nullptr;
+    COLORREF key = Background;      // the background: a key colour while the native overlay is painted
     Canvas() {
         dc = CreateCompatibleDC(nullptr);
         if (!dc) return;
@@ -222,24 +225,38 @@ public:
         }
         TextAt(24, 118, 680, "LOCAL BLOCKOUT / placeholder avatar / no live video", Muted);
     }
+    // Native mode: no painted courtyard, only the prompt for what is near.
+    void Prompts(const View& v) {
+        if (v.nearCabinet >= 0) {
+            Box(380, 528, 520, 74, Panel, Accent);
+            TextAt(396, 536, 488, Name(v.nearCabinet)+"  /  "+Label(v.cards[v.nearCabinet].status), Accent);
+            TextAt(396, 565, 488, "E / A: Sit / Ready   Q: Queue   X: Leave");
+        } else if (v.nearBench >= 0) {
+            Box(380, 556, 520, 44, Panel, Accent);
+            TextAt(396, 566, 488, "E / A: Sit on bench    Move: Stand", Accent);
+        }
+    }
     void Draw(const View& v) {
-        Box(0, 0, Width, Height, Background, Background);
+        Box(0, 0, Width, Height, key, key);
         TextAt(24, 20, 800, "FIGHTING LOUNGE", Text, 2);
         TextAt(24, 72, 850, "TEMPLE COURTYARD  /  " + v.connection, Muted);
         TextAt(1020, 28, 240, std::to_string(v.members)+" PLAYERS"+(v.host ? " / HOST" : ""), Accent);
-        if (v.grid) Grid(v); else Scene(v);
+        if (v.grid) Grid(v); else if (v.native) Prompts(v); else Scene(v);
         TextAt(24, 620, 1232, v.chat.empty() ? "C / RB: Lounge chat" : v.chat, Muted);
         TextAt(24, 656, 1232, v.grid ? "Arrows / D-pad: Select   Enter / A: Sit / Ready   X: Leave   C / RB: Chat   Tab / Y: Courtyard   Esc / B: Back"
             : "WASD / D-pad: Move   Shift: Run   Left / Right: Camera   E / A: Interact   G: Wave   Tab / Y: Cabinets   Esc / B: Back");
-        TextAt(24, 686, 1232, "Both seated players must press Ready. Cabinet state is shared; courtyard movement is local.", Muted);
+        TextAt(24, 686, 1232, v.native ? "Both seated players must press Ready. Cabinet state is shared; courtyard movement is local.   F3: metrics"
+            : "Both seated players must press Ready. Cabinet state is shared; courtyard movement is local.", Muted);
     }
 };
+Canvas& SharedCanvas() { static Canvas canvas; return canvas; }   // presenter thread only
 } // namespace
 
 void Publish(const View& view) {
     std::lock_guard lock(mutex);
     if (current == view) return;
     current = view;
+    native = NativeOf(view);
     ++generation;
 }
 bool Available() { return available.load(); }
@@ -254,14 +271,59 @@ bool Paint(std::vector<uint32_t>& pixels, uint64_t& serial) {
         if (next == serial && pixels.size() == Width*Height) return true;
         view = current;
     }
-    static Canvas canvas;
+    Canvas& canvas = SharedCanvas();
     if (!canvas.Good()) { SetAvailable(false); return false; }
+    canvas.key = Background;
     canvas.Draw(view);
     GdiFlush();
     const auto* source = static_cast<const uint32_t*>(canvas.bits);
     pixels.assign(source, source+Width*Height);
     for (auto& p : pixels) p |= 0xFF000000u;
     serial = next;
+    return true;
+}
+// The same drawing twice, on black and on white: where the two agree the pixel is opaque, where they differ by the
+// full range it is clear, and in between (text edges) the difference is the coverage. The black pass is already
+// the premultiplied colour.
+bool PaintOverlay(std::vector<uint32_t>& pixels, uint64_t& serial) {
+    View view;
+    uint64_t next;
+    {
+        std::lock_guard lock(mutex);
+        if (!current.visible) return false;
+        next = generation;
+        if (next == serial && pixels.size() == Width*Height) return true;
+        view = current;
+    }
+    Canvas& canvas = SharedCanvas();
+    if (!canvas.Good()) return false;
+    static std::vector<uint32_t> black;
+    canvas.key = RGB(0, 0, 0);
+    canvas.Draw(view);
+    GdiFlush();
+    const auto* source = static_cast<const uint32_t*>(canvas.bits);
+    black.assign(source, source+Width*Height);
+    canvas.key = RGB(255, 255, 255);
+    canvas.Draw(view);
+    GdiFlush();
+    canvas.key = Background;
+    pixels.resize(Width*Height);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        const uint32_t b = black[i], w = source[i];
+        const int db = int(w & 0xFF) - int(b & 0xFF), dg = int((w >> 8) & 0xFF) - int((b >> 8) & 0xFF), dr = int((w >> 16) & 0xFF) - int((b >> 16) & 0xFF);
+        // GDI blends text edges with its own gamma, so the channels disagree a little: take the most opaque reading
+        // and keep the colour within it (premultiplied).
+        const uint32_t alpha = uint32_t(255 - std::clamp((std::min)(db, (std::min)(dg, dr)), 0, 255));
+        const uint32_t blue = (std::min)(b & 0xFF, alpha), green = (std::min)((b >> 8) & 0xFF, alpha), red = (std::min)((b >> 16) & 0xFF, alpha);
+        pixels[i] = blue | (green << 8) | (red << 16) | (alpha << 24);
+    }
+    serial = next;
+    return true;
+}
+bool CurrentNative(Native& out) {
+    std::lock_guard lock(mutex);
+    if (!current.visible) return false;
+    out = native;
     return true;
 }
 } // namespace lounge_view

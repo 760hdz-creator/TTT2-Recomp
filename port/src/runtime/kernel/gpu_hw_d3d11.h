@@ -24,6 +24,7 @@
 #include "voice_chat.h"
 #include "toast.h"
 #include "lounge_view.h"
+#include "lounge_native.h"
 #include "AreaTex.h"                  // SMAA's lookup textures (third_party/smaa, MIT)
 #include "SearchTex.h"
 #include "log_utf8.h"
@@ -3284,6 +3285,8 @@ private:
     void DrawLounge(ID3D11RenderTargetView* rtv, const D3D11_VIEWPORT& vp, PostCB cb)
     {
         if (loungeFailed_) return;
+        // the native 3D courtyard draws itself and restores the context's state; anything else: the painted one below
+        if (lounge_native::Draw(device_.Get(), context_.Get(), rtv, vp)) { lounge_view::SetAvailable(true); return; }
         const uint64_t before = loungeSerial_;
         if (!lounge_view::Paint(loungePixels_, loungeSerial_)) return;
         if (!loungeTex_)
@@ -8131,6 +8134,7 @@ inline bool Guarded(const char* what, F&& f)
     {
         g_failed.store(true, std::memory_order_relaxed);
         lounge_view::SetAvailable(false);
+        lounge_native::DeviceLost();
         std::fprintf(stderr, "[gpu-hw] DISABLED after failure in %s: %s (device removed reason %08X)\n",
                      what, e.what(), (unsigned)Get().RemovedReason());
         return false;

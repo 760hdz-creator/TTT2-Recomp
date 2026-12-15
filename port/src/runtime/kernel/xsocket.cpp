@@ -20,6 +20,7 @@
 #include "xsocket_service.h"
 #include "title_server.h"
 #include "lounge.h"
+#include "lounge_view.h"
 #include "online_2v2.h"
 #include <algorithm>
 #include <atomic>
@@ -476,6 +477,7 @@ bool XSocketSendRematch(uint64_t peer, const void* data, size_t size)
 // lounge.cpp: a FIGHTING LOUNGE message.
 bool XSocketSendLounge(uint64_t peer, const void* data, size_t size)
 {
+    if (peer) lounge_view::state::netSent += size;           // the lounge's metrics overlay (F3)
     return peer && EnsureTransport() &&
            SendPacket(peer, net::Channel::Reliable, Op::Lounge, 0, false, 0, 0, 0, static_cast<const uint8_t*>(data), size);
 }
