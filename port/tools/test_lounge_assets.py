@@ -11,6 +11,7 @@ KERNEL = ROOT / "port/src/runtime/kernel"
 CHECKER = r'''
 #include "lounge_assets.cpp"
 #include "lounge_view.h"
+#include <filesystem>
 #include <cstdio>
 using namespace lounge_assets;
 using lounge_level::Vec3;
@@ -56,7 +57,7 @@ int main(int argc, char** argv) {
         }
     }
     CHECK(wound > 1000 && textured > 0);
-    // instances: right-handed bases are mirrored once (det > 0 in game space), cabinets are 20 x 4 parts on 4 meshes
+    // instances: right-handed bases are mirrored once (det > 0 in game space), cabinets are 20 x 68 parts
     int parts = 0, screens = 0, marquees = 0, featured = 0;
     for (size_t i = 0; i < scene.instances.size(); ++i) {
         const Instance& in = scene.instances[i];
@@ -65,7 +66,7 @@ int main(int argc, char** argv) {
         if (in.cabinet >= 0) ++parts;
         screens += in.part == Part::CabinetScreen; marquees += in.part == Part::CabinetMarquee; featured += in.part == Part::FeaturedScreen;
     }
-    CHECK(parts == 440 && screens == 20 && marquees == 20 && featured == 1);
+    CHECK(parts == 1360 && screens == 20 && marquees == 20 && featured == 1);
     CHECK(!scene.images.empty() && scene.images[0].bytes.size() > 100);
     // markers
     const auto& level = scene.level;
@@ -100,7 +101,8 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 3; ++k) CHECK(scene.images[m.albedo + k].bytes.size() > 1000 && scene.images[m.albedo + k].bytes[1] == 'P');
             for (const auto& other : scene.materials) if (other.surface == m.surface) CHECK(other.albedo == m.albedo);
         }
-        // the trees' cut-out cards (generate_trees.py): three pictures inside the level file, each a mask seen from both sides
+        // the cut-out cards of the trees (generate_trees.py) and of the grass (generate_grass.py): three pictures each inside
+        // the level file, each a mask seen from both sides
         int cards = 0;
         for (const auto& m : scene.materials) {
             if (m.image < 0) continue;
@@ -108,9 +110,55 @@ int main(int argc, char** argv) {
             CHECK(size_t(m.image) < scene.images.size() && !scene.images[size_t(m.image)].linear && m.surface.empty());
             CHECK(m.cutoff > .1f && m.cutoff < .9f && m.doubleSided && !m.blend);
         }
-        CHECK(cards == 3);
-        CHECK(sets >= 9 && scene.images.size() == 7 * 3 + 3);
-        CHECK(scene.level.lights.size() == 14);
+        CHECK(cards == 12);                                 // three of the trees, three of the grass, the floor medallion, the logo and four banner pictures
+        CHECK(sets >= 9 && scene.images.size() == 8 * 3 + 12);   // eight texture sets in use (the beds' grass is the eighth)
+        {   // game art: empty pictures in the file; the player's own come in and the cabinets' crests go
+            lounge_assets::Scene copy = scene;
+            CHECK(!lounge_assets::UseGameArt(copy, "no_such_folder") && copy.instances.size() == scene.instances.size());
+            int art = -1, crests = 0, arts = 0, banners = 0, cloths = 0, pictures = 0;
+            for (size_t i = 0; i < scene.materials.size(); ++i) {
+                const auto& m = scene.materials[i];
+                if (m.name == "M_game_art") art = m.image;
+                if (m.banner >= 0) { CHECK(m.banner < 4); (m.image >= 0 ? pictures : cloths) += 1; }
+            }
+            CHECK(art >= 0 && scene.images[size_t(art)].bytes.size() < 4000 && pictures == 4 && cloths == 4 && scene.bannerArt.empty());
+            for (const auto& instance : scene.instances) {
+                const auto& material = scene.materials[size_t(scene.meshes[size_t(instance.mesh)].material)];
+                crests += material.name == "M_crest"; arts += material.name == "M_game_art"; banners += material.banner >= 0;
+            }
+            CHECK(crests == 41 && arts == 41 && banners == 12);   // cabinet sides and the floor's middle;   // per banner a cloth and a picture on each face
+            const char* temp = std::getenv("TEMP");
+            const std::string folder = std::string(temp ? temp : ".") + "/ttt2_lounge_art_test";
+            { std::error_code ec; std::filesystem::create_directories(folder, ec); }
+            std::vector<uint8_t> picture(600, 7);
+            const uint8_t magic[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+            std::memcpy(picture.data(), magic, 8);
+            auto write = [&](const char* name) { if (FILE* f = std::fopen((folder + "/" + name).c_str(), "wb")) { std::fwrite(picture.data(), 1, picture.size(), f); std::fclose(f); } };
+            write("game_art_banner0.png"); write("game_art_banner1.png"); write("game_art_banner3.png");   // 2 is missing: two are read
+            CHECK(lounge_assets::UseGameArt(copy, folder));
+            CHECK(copy.bannerArt.size() == 2 && copy.images.size() == scene.images.size() + 2 && copy.images[size_t(copy.bannerArt[1])].bytes == picture);
+            CHECK(copy.images[size_t(art)].bytes == scene.images[size_t(art)].bytes && copy.instances.size() == scene.instances.size());
+            write("game_art.png");                           // the logo: the cabinets' crests go
+            lounge_assets::Scene both = scene;
+            CHECK(lounge_assets::UseGameArt(both, folder));
+            CHECK(both.images[size_t(art)].bytes == picture && both.instances.size() == scene.instances.size() - 41);
+            CHECK(both.triangles < scene.triangles && both.bannerArt.size() == 2);
+            picture[1] = 'X';                                // not a PNG: left alone
+            write("game_art.png"); write("game_art_banner0.png");
+            lounge_assets::Scene other = scene;
+            CHECK(!lounge_assets::UseGameArt(other, folder) && other.images[size_t(art)].bytes == scene.images[size_t(art)].bytes && other.bannerArt.empty());
+            for (const char* name : {"game_art.png", "game_art_banner0.png", "game_art_banner1.png", "game_art_banner3.png"}) std::remove((folder + "/" + name).c_str());
+            { std::error_code ec; std::filesystem::remove(folder, ec); }
+        }
+        CHECK(scene.level.lights.size() == 15);
+        CHECK(scene.level.mobs.size() == 4);                // the pool's mobs sit inside its blocker, facing its middle
+        for (const auto& mob : scene.level.mobs) {
+            const lounge_level::Vec3 to = lounge_level::Vec3{26.6f, mob.position.y, 4.0f} - mob.position, facing = lounge_level::Forward(mob.yaw);
+            CHECK(lounge_level::Dot(to, facing) > 1.2f && mob.position.y > 0 && mob.position.y < .3f);
+        }
+        { int water = 0, steam = 0, flame = 0;
+          for (const auto& m : scene.materials) { water += m.water > 0 && m.blend; steam += m.steam > 0 && m.blend && m.doubleSided; flame += m.flame > 0 && m.cutoff > 0; }
+          CHECK(water == 1 && steam == 1 && flame == 1); }
     }
     // collision through the game's own movement code
     lounge_level::SetActive(level);

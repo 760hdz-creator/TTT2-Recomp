@@ -826,6 +826,7 @@ static KeyboardPad ReadKeyboardPad()
 
 constexpr DWORD kXInputPads = 4, kKeyboardPad = kXInputPads + ps_pads::Slots, kHostPads = kKeyboardPad + 1;
 std::atomic<uint16_t> g_physicalButtons{0};
+std::atomic<uint64_t> g_physicalAnalog{0};          // the physical pads' left stick (x, y: 16 bits each) and triggers (8 bits each)
 
 struct PadPollState
 {
@@ -1168,11 +1169,19 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
 
     // The lounge owns WASD directly; expose pads before keyboard/script buttons are merged.
     uint16_t physicalButtons = 0;
+    int physicalX = 0, physicalY = 0, physicalLeft = 0, physicalRight = 0;
     for (DWORD i = 0; i < kKeyboardPad; ++i)
     {
         if (!polling.physicalConnected[i]) continue;
         const XINPUT_GAMEPAD& pad = sampled[i].Gamepad;
         physicalButtons |= pad.wButtons;
+        // the stick that is pushed furthest, the trigger that is pulled furthest
+        if (int(pad.sThumbLX) * pad.sThumbLX + int(pad.sThumbLY) * pad.sThumbLY > physicalX * physicalX + physicalY * physicalY)
+        {
+            physicalX = pad.sThumbLX; physicalY = pad.sThumbLY;
+        }
+        if (pad.bLeftTrigger > physicalLeft) physicalLeft = pad.bLeftTrigger;
+        if (pad.bRightTrigger > physicalRight) physicalRight = pad.bRightTrigger;
         if (pad.sThumbLY > 16000) physicalButtons |= 0x0001;
         if (pad.sThumbLY < -16000) physicalButtons |= 0x0002;
         if (pad.sThumbLX < -16000) physicalButtons |= 0x0004;
@@ -1182,6 +1191,8 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     // lounge so tests can drive it; the user's keyboard stays out.
     physicalButtons |= scriptButtons;
     g_physicalButtons.store(physicalButtons);
+    g_physicalAnalog.store(uint64_t(uint16_t(int16_t(physicalX))) | uint64_t(uint16_t(int16_t(physicalY))) << 16 |
+                           uint64_t(uint8_t(physicalLeft)) << 32 | uint64_t(uint8_t(physicalRight)) << 40);
 
     auto claimed = [&](int user) {
         for (DWORD j = 0; j < kHostPads; ++j)
@@ -1458,6 +1469,38 @@ uint16_t HostPhysicalControllerButtons()
 {
     EnsurePadThread();
     return g_physicalButtons.load();
+}
+
+void HostControllerAnalog(float& stickX, float& stickY, float& leftTrigger, float& rightTrigger)
+{
+    EnsurePadThread();
+    const uint64_t packed = g_physicalAnalog.load();
+    const float x = float(int16_t(uint16_t(packed))) / 32767.0f, y = float(int16_t(uint16_t(packed >> 16))) / 32767.0f;
+    const float size = std::sqrt(x * x + y * y), dead = .24f;
+    stickX = stickY = 0;
+    if (size > dead)
+    {
+        const float scaled = (std::min)((size - dead) / (1 - dead), 1.0f);
+        stickX = x / size * scaled; stickY = y / size * scaled;
+    }
+    leftTrigger = float(uint8_t(packed >> 32)) / 255.0f;
+    rightTrigger = float(uint8_t(packed >> 40)) / 255.0f;
+}
+
+float HostControllerRightStickX()
+{
+    EnsurePadThread();
+    float best = 0;
+    for (auto& pad : g_pads)
+    {
+        if (!pad.connected.load()) continue;
+        std::lock_guard lk(pad.m);
+        const int raw = pad.state.Gamepad.sThumbRX;
+        if (raw > -9000 && raw < 9000) continue;
+        const float v = float(raw > 0 ? raw - 9000 : raw + 9000) / (32767.0f - 9000.0f);
+        if (std::abs(v) > std::abs(best)) best = v;
+    }
+    return best < -1 ? -1.0f : best > 1 ? 1.0f : best;
 }
 
 // The system UI's view of the controllers (sys_ui.h): every connected pad's buttons (keyboard

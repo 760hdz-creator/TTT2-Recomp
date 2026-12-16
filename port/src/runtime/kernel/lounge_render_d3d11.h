@@ -33,6 +33,7 @@ struct Frame {
     int avatarCount = 0;
     char screen[ScreenLines][LineLength] = {};                     // the featured screen's text: real runtime data only
     ID3D11ShaderResourceView* hud = nullptr;                       // premultiplied overlay, stretched over the viewport
+    float hudBars = 1;                                // 0..1: the dark bands behind the overlay's top and bottom text
     bool devOverlay = false;
     bool shadows = true;                              // the sun's shadow map
     bool reflections = true;                          // the wet floor mirrors the scene (a second, half-size scene pass)

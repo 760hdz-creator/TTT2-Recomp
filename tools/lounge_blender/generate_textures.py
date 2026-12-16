@@ -18,7 +18,7 @@ from PIL import Image
 
 SIZE = 512
 # name -> metres per repeat; the generator and the Blender materials read this table
-SURFACES = {"flagstone": 4.0, "pavers": 3.2, "stone": 2.4, "plaster": 2.0, "wood": 1.2, "lacquer": 1.6, "roof": 1.6, "metal": 0.8}
+SURFACES = {"flagstone": 4.0, "pavers": 3.2, "stone": 2.4, "plaster": 2.0, "wood": 1.2, "lacquer": 1.6, "roof": 1.6, "metal": 0.8, "grass": 1.5}
 
 
 def noise(seed, beta=2.0, stretch=(1.0, 1.0)):
@@ -102,10 +102,12 @@ def build(name):
         shade = (0.55 + 0.40 * tone + 0.18 * (fine - 0.5) + 0.12 * (broad - 0.5)) * (0.45 + 0.55 * face)
         warm = np.array([1.0, 0.93, 0.86]) * tone[..., None] + np.array([0.86, 0.92, 1.0]) * (1 - tone[..., None])
         albedo = shade[..., None] * warm
-        rough = 0.50 + 0.14 * (1 - tone) + 0.2 * (1 - face) + 0.16 * (fine - 0.5)
+        rough = 0.62 + 0.14 * (1 - tone) + 0.2 * (1 - face) + 0.16 * (fine - 0.5)
         # water lies in the joints, on the low slabs and in broad hollows
         pool = np.clip((0.62 - (0.5 * broad + 0.3 * level + 0.2 * noise(15, 2.2))) * 5.0, 0.0, 1.0)
-        wet = np.clip(np.maximum(pool, (1 - face) * 0.9) + 0.18, 0.0, 1.0)         # the whole yard is damp after rain
+        # a few shallow puddles and damp joints; the faces of the slabs are dry
+        pool = np.clip((0.40 - (0.5 * broad + 0.3 * level + 0.2 * noise(15, 2.2))) * 5.0, 0.0, 1.0)
+        wet = np.clip(np.maximum(pool * 0.40, (1 - face) * 0.14), 0.0, 1.0)
         return albedo, height, 0.06, rough, 2.2, wet
     if name == "pavers":
         face, tone = cells(u, v, 4, 4, 0.028, seed=3)
@@ -146,6 +148,15 @@ def build(name):
         shade = 0.62 + 0.28 * ridge + 0.10 * lap + 0.08 * (fine - 0.5)
         albedo = shade[..., None] * np.array([0.95, 0.98, 1.0])
         return albedo, height, 0.05, 0.42 + 0.2 * (1 - ridge) + 0.1 * (fine - 0.5), 2.0
+    if name == "grass":
+        # a mown bed seen from above: short blades as fine streaks that run every way, clumps, a little bare earth
+        streak = sum(noise(41 + k, 1.2, stretch=s) for k, s in enumerate(((1.0, 0.07), (0.07, 1.0), (0.45, 0.2), (0.2, 0.45)))) / 4
+        clump, bare = noise(45, 2.4), np.clip((noise(46, 2.0) - 0.72) * 6.0, 0.0, 1.0)
+        height = 0.6 * streak + 0.3 * clump + 0.1 * fine - 0.25 * bare
+        shade = 0.62 + 0.55 * (streak - 0.5) + 0.36 * (clump - 0.5) + 0.12 * (fine - 0.5)
+        green = shade[..., None] * (np.array([0.86, 1.0, 0.80]) + (clump[..., None] - 0.5) * np.array([0.5, 0.0, -0.2]))
+        albedo = green * (1 - bare[..., None]) + np.array([0.75, 0.62, 0.50]) * (0.5 + 0.3 * fine[..., None]) * bare[..., None]
+        return albedo, height, 0.05, 0.66 + 0.2 * (streak - 0.5), 1.6
     if name == "metal":
         brushed = noise(31, 1.3, stretch=(1.0, 0.03))
         height = 0.7 * brushed + 0.3 * broad

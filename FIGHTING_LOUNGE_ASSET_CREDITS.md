@@ -23,12 +23,29 @@ shipped.
 ## Not shipped
 
 Trees. Trunks, branches and the three cut-out pictures (blossom sprays in two tones, a pine bough) are computed by
-`tools/lounge_blender/generate_trees.py`: original work, no outside file or picture.
+`tools/lounge_blender/generate_trees.py`: original work, no outside file or picture. The floor medallion is drawn the
+same way by `tools/lounge_blender/generate_floor_art.py`: original work, no outside file or picture. The hot pool
+(`tools/lounge_blender/generate_jacuzzi.py`) is original geometry; its water and steam are drawn by the shader. The
+mobs in it are fighter avatars, covered by the next paragraph.
+
+Grass and lanterns. The grass of the garden beds (`tools/lounge_blender/generate_grass.py`: three cut-out pictures of
+blades, seeding grass and small flowers, and the "grass" texture set of `generate_textures.py`) and the stone and
+paper lanterns (`generate_architecture.py`) are computed by those scripts: original work, no outside file or picture.
+
+Motions. The avatars' idle, walk, run, sitting and the sixteen emotes are formulas in
+`port/src/runtime/kernel/lounge_anim.h`: original work, no motion data of the game or of anyone else.
 
 Fighter models. The fighter avatars are built on each player's own PC from that player's installed copy of the
 game (`port/tools/lounge_re/avatars.py`) and stored under `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars\`. No model,
 texture or picture of a fighter is in the repository, the build or a release, and screenshots that show one must
 not be committed. The repository holds only the fighters' display names and the three-letter file codes.
+
+Game logo and banner portraits. The logo on the cabinets and the fighter portraits on the banners are handled the
+same way: `avatars.py --art` cuts them from the player's own installed copy into
+`%LOCALAPPDATA%\TTT2Recomp\lounge_avatars\game_art.png` and `game_art_banner0.png` .. `15`, and the lounge loads
+those files at run time. The level file holds empty pictures in their place and the lounge's own crest as the
+fallback. None of these pictures is in the repository, the build or a release, and screenshots that show one must not be
+committed.
 
 `references/lounge_blueprint_candidate.png` is a local layout reference. It carries a game logo and is not in the
 repository.

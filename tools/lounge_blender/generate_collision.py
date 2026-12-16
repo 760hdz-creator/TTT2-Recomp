@@ -98,6 +98,12 @@ def build():
     for i, (x, z) in enumerate(L.NORTH_BANNERS + L.SOUTH_BANNERS):
         y = L.STAGE_Y if i < 2 else 0
         block("COL_banner_%d" % i, coll, x - 0.15, x + 0.15, y, y + 6, z - 0.15, z + 0.15)
+    for i, (x, z, yaw) in enumerate(L.GARDEN_BENCHES):
+        block("COL_garden_bench_%d" % i, coll, x - 1.05, x + 1.05, 0, 1.0, z - 0.4, z + 0.4)
+    jx, jz = L.JACUZZI
+    reach = L.JACUZZI_R_OUT + 0.55
+    block("COL_pool", coll, jx - reach, jx + reach, 0, 1.4, jz - reach, jz + reach)
+    block("COL_pool_rack", coll, jx - 1.1, jx + 0.3, 0, 1.2, jz - L.JACUZZI_R_OUT - 1.25, jz - L.JACUZZI_R_OUT - 0.85)
     for i, (x, z) in enumerate(L.LANTERNS):
         block("COL_lantern_%d" % i, coll, x - 0.2, x + 0.2, 0, 2.9, z - 0.2, z + 0.2)
     for i, (x, z) in enumerate(L.SIDE_TREES):

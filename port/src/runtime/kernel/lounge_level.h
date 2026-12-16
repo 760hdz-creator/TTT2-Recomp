@@ -54,6 +54,7 @@ struct LevelData {
     Pose spawn, screen;
     float screenWidth = 8, screenHeight = 4.5f;
     std::vector<Marker> cameras, emitters, lights, labels;
+    std::vector<Pose> mobs;       // MOB_ markers: where a mob sits (on a pool's floor) and faces; lounge_mobs.h
     Marker sun{"SUN_default", {20, 40, -30}, {-.37f, -.74f, .56f}, {.55f, .65f, 1}, 1.6f};   // forward: the way the light travels
     std::vector<Box> blockers;
     std::vector<Surface> walk;

@@ -4,6 +4,8 @@ import math
 import bpy
 
 import common as c
+import generate_floor_art as F
+import generate_grass as G
 import generate_trees as T
 import layout as L
 
@@ -14,7 +16,7 @@ BLOSSOM, FOLIAGE, WARM = (0.93, 0.45, 0.62), (0.07, 0.17, 0.13), (1.0, 0.62, 0.2
 
 def materials():
     return {
-        "floor": c.material("M_floor", (0.13, 0.14, 0.19), roughness=0.55, surface="flagstone", reflect=True),
+        "floor": c.material("M_floor", (0.13, 0.14, 0.19), roughness=0.8, surface="flagstone", reflect=True),
         "stone": c.material("M_stone", STONE, roughness=0.85, surface="stone"),
         "stone_dark": c.material("M_stone_dark", STONE_DARK, roughness=0.9, surface="plaster"),
         "lacquer": c.material("M_lacquer", LACQUER, roughness=0.35, surface="lacquer"),
@@ -26,10 +28,13 @@ def materials():
         "neon_cyan": c.material("M_neon_cyan", (0.02, 0.15, 0.2), emissive=(0.1, 0.85, 1.0), strength=3.5),
         "panel": c.material("M_bank_panel", (0.06, 0.065, 0.09), roughness=0.35, metallic=0.6, surface="metal", tile=1.6),
         "paper": c.material("M_paper_lantern", (0.9, 0.4, 0.2), emissive=(1.0, 0.42, 0.14), strength=4.0),
+        "paper_rib": c.material("M_paper_rib", (0.55, 0.16, 0.06), emissive=(1.0, 0.30, 0.08), strength=1.1, roughness=0.7),
+        "lantern_cap": c.material("M_lantern_cap", (0.035, 0.03, 0.035), roughness=0.4, surface="lacquer"),
+        "lantern_frame": c.material("M_lantern_frame", (0.10, 0.06, 0.045), roughness=0.6, surface="wood", tile=0.6),
         "blossom_deep": c.material("M_blossom_deep", (0.80, 0.26, 0.48), emissive=(1.0, 0.25, 0.5), strength=0.18, roughness=0.9),
         "petal": c.material("M_petal", (0.95, 0.5, 0.66), emissive=(1.0, 0.35, 0.55), strength=0.25, roughness=0.8),
         "pine": c.material("M_pine", (0.035, 0.10, 0.085), roughness=0.95),
-        "foliage": c.material("M_foliage", FOLIAGE, roughness=0.95),
+        "foliage": c.material("M_foliage", (0.11, 0.25, 0.14), roughness=0.95, surface="grass"),
         "banner": c.material("M_banner", (0.58, 0.035, 0.055), emissive=(1.0, 0.05, 0.08), strength=0.12, roughness=0.8),
         "lantern": c.material("M_lantern", (0.9, 0.5, 0.25), emissive=WARM, strength=3.0),
         "fire": c.material("M_fire", (1.0, 0.45, 0.1), emissive=(1.0, 0.42, 0.1), strength=7.0),
@@ -41,20 +46,101 @@ tree, pine = T.tree, T.pine                                   # generate_trees.p
 
 
 def lantern(coll, m, name, x, y, z):
-    c.place(name + ".post", c.cylinder_mesh("lantern_post", m["stone_dark"], 0.11, 2.1, 8), (x, y, z), coll=coll)
-    c.place(name + ".lamp", c.box_mesh("lantern_lamp", m["lantern"], 0.46, 0.56, 0.46), (x, y + 2.1, z), coll=coll)
-    c.place(name + ".cap", c.roof_mesh("lantern_cap", m["roof"], 0.9, 0.9, 0.3, 0.06), (x, y + 2.66, z), coll=coll)
-    c.marker("LIGHT_" + name, (x, y + 2.4, z), coll=c.collection("markers"), color=WARM, intensity=18.0, radius=9.0)
+    """A stone lantern of six sides: a stepped foot, a post with two collars, a flared platform, a fire box of paper
+    panels in a wooden frame, a roof that turns up at its edge and a jewel on top. 3.2 m tall."""
+    turn = math.pi / 6                                        # a flat side towards the walk
+
+    def stone(bm):
+        c.lathe(bm, [(0.46, 0.0), (0.46, 0.10), (0.42, 0.14)], 6, turn=turn)
+        c.lathe(bm, [(0.34, 0.14), (0.34, 0.22), (0.24, 0.27)], 6, turn=turn)
+        c.lathe(bm, [(0.150, 0.27), (0.135, 0.60), (0.125, 1.20), (0.115, 1.74)], 12)
+        for at in (0.58, 1.18):                                # collars
+            c.lathe(bm, [(0.150, at), (0.175, at + 0.03), (0.175, at + 0.07), (0.145, at + 0.10)], 12)
+        c.lathe(bm, [(0.15, 1.74), (0.22, 1.80), (0.38, 1.93), (0.40, 1.96), (0.40, 2.02)], 6, turn=turn)
+        # the roof: thin at the edge, which turns up, then steep to the neck
+        c.lathe(bm, [(0.22, 2.50), (0.60, 2.545), (0.66, 2.60), (0.64, 2.625), (0.44, 2.64), (0.25, 2.74), (0.13, 2.88), (0.09, 2.93)], 6, turn=turn)
+        c.lathe(bm, [(0.06, 2.93), (0.115, 2.99), (0.125, 3.05), (0.085, 3.13), (0.0, 3.22)], 8)
+
+    def frame(bm):
+        c.lathe(bm, [(0.30, 2.02), (0.30, 2.07)], 6, turn=turn)
+        c.lathe(bm, [(0.30, 2.45), (0.30, 2.50)], 6, turn=turn)
+        for k in range(6):                                     # a post at every corner, two bars across every panel
+            a = turn + math.tau * k / 6
+            c.lathe(bm, [(0.032, 2.07), (0.032, 2.45)], 4, at=(0.272 * math.cos(a), 0, 0.272 * math.sin(a)), turn=a + math.pi / 4)
+            b = a + math.pi / 6
+            for height in (2.19, 2.32):
+                mx, mz = 0.2115 * math.cos(b), 0.2115 * math.sin(b)
+                ax, az = -math.sin(b) * 0.115, math.cos(b) * 0.115
+                ring = [(mx - ax, height, mz - az), (mx + ax, height, mz + az), (mx + ax, height + 0.022, mz + az), (mx - ax, height + 0.022, mz - az)]
+                out = (0.012 * math.cos(b), 0.012 * math.sin(b))
+                front = [bm.verts.new(c.B(px + out[0], py, pz + out[1])) for px, py, pz in ring]
+                back = [bm.verts.new(c.B(px - out[0], py, pz - out[1])) for px, py, pz in ring]
+                bm.faces.new(front)
+                bm.faces.new(back[::-1])
+                for i in range(4):
+                    j = (i + 1) % 4
+                    bm.faces.new([front[j], front[i], back[i], back[j]])
+
+    c.place(name + ".stone", c.built_mesh("lantern_stone", m["stone_dark"], stone), (x, y, z), coll=coll)
+    c.place(name + ".frame", c.built_mesh("lantern_frame", m["lantern_frame"], frame), (x, y, z), coll=coll)
+    c.place(name + ".lamp", c.built_mesh("lantern_lamp", m["lantern"], lambda bm: c.lathe(bm, [(0.235, 2.07), (0.235, 2.45)], 6, turn=turn)),
+            (x, y, z), coll=coll)
+    c.marker("LIGHT_" + name, (x, y + 2.3, z), coll=c.collection("markers"), color=WARM, intensity=18.0, radius=9.0)
 
 
-def banner(coll, m, name, x, y, z, height, cloth_w, cloth_h):
+def paper_lantern(coll, m, name, tag, radius, height, x, y, z):
+    """A hanging paper lantern: a ribbed barrel of lit paper between two dark caps with gilt rims, on a cord, a
+    tassel under it. (x, y, z): the middle of the barrel's bottom, as the plain cylinder it replaces."""
+    r, h = radius, height
+    barrel = [(0.58, 0.0), (0.80, 0.09), (0.94, 0.22), (1.0, 0.38), (1.0, 0.62), (0.94, 0.78), (0.80, 0.91), (0.58, 1.0)]
+
+    def across(t):                                             # the barrel's radius at t of its height
+        for (r0, t0), (r1, t1) in zip(barrel, barrel[1:]):
+            if t <= t1:
+                return r * (r0 + (r1 - r0) * (t - t0) / (t1 - t0))
+        return r * barrel[-1][0]
+
+    def ribs(bm):
+        for k in range(1, 8):
+            t = k / 8
+            at = across(t)
+            c.lathe(bm, [(at, t * h - 0.011), (at + 0.011, t * h), (at, t * h + 0.011)], 12)
+
+    def caps(bm):
+        c.lathe(bm, [(0.50 * r, -0.05), (0.62 * r, -0.04), (0.62 * r, 0.012)], 12)
+        c.lathe(bm, [(0.62 * r, h - 0.012), (0.62 * r, h + 0.04), (0.50 * r, h + 0.05)], 12)
+        c.lathe(bm, [(0.008, h + 0.05), (0.008, h + 0.34)], 4)                       # the cord
+        c.lathe(bm, [(0.0, -0.20), (0.022, -0.17), (0.014, -0.05)], 6)               # the tassel's knot
+
+    def trim(bm):
+        c.lathe(bm, [(0.64 * r, -0.012), (0.66 * r, 0.0), (0.64 * r, 0.012)], 12)
+        c.lathe(bm, [(0.64 * r, h - 0.012), (0.66 * r, h), (0.64 * r, h + 0.012)], 12)
+        c.lathe(bm, [(0.004, -0.42), (0.030, -0.38), (0.024, -0.20)], 6)             # the tassel
+
+    for part, mat, build in (("paper", m["paper"], lambda bm: c.lathe(bm, [(a * r, t * h) for a, t in barrel], 12)),
+                             ("ribs", m["paper_rib"], ribs), ("caps", m["lantern_cap"], caps), ("trim", m["gold"], trim)):
+        c.place("%s.%s" % (name, part) if part != "paper" else name, c.built_mesh("%s_%s" % (tag, part), mat, build), (x, y, z), coll=coll)
+
+
+def banner(coll, m, name, x, y, z, height, cloth_w, number):
+    """A banner as long as its picture (twice as tall as wide) with a margin. Its cloth and picture carry `banner`:
+    with the player's pictures the game shows them in turn and colours the cloth to match (lounge_assets.h)."""
+    wide = cloth_w * 0.9
+    cloth_h = wide * 2 + 0.5
+    cloth = c.material("M_banner_cloth%d" % number, (0.58, 0.035, 0.055), emissive=(1.0, 0.05, 0.08), strength=0.12, roughness=0.8)
+    cloth["banner"] = float(number + 1)
+    art = c.art_material("banner%d" % number)
+    art["banner"] = float(number + 1)
     c.place(name + ".post", c.cylinder_mesh("banner_post_%.1f" % height, m["wood"], 0.12, height, 8), (x, y, z), coll=coll)
     c.place(name + ".arm", c.box_mesh("banner_arm_%.1f" % cloth_w, m["gold"], cloth_w + 0.3, 0.1, 0.1), (x, y + height - 0.35, z - 0.15), coll=coll)
-    c.place(name + ".cloth", c.box_mesh("banner_cloth_%.1f" % cloth_h, m["banner"], cloth_w, cloth_h, 0.05),
+    c.place(name + ".cloth", c.box_mesh("banner_cloth_%d" % number, cloth, cloth_w, cloth_h, 0.05),
             (x, y + height - 0.4 - cloth_h, z - 0.15), coll=coll)
     # an own crest (diamond and bars), no script and nothing from a game
-    c.place(name + ".crest", c.emblem_mesh("banner_crest_%.1f" % cloth_w, m["gold"], cloth_w * 0.62, 0.09),
-            (x, y + height - 0.4 - cloth_h * 0.42, z - 0.15), coll=coll)
+    at = y + height - 0.4 - cloth_h * 0.5
+    c.place(name + ".crest", c.emblem_mesh("banner_crest_%.1f" % cloth_w, m["gold"], cloth_w * 0.62, 0.09), (x, at, z - 0.15), coll=coll)
+    # the picture on each face, over the crest (seen only when the game has the player's pictures)
+    for face, (dz, yaw) in enumerate(((0.052, 0.0), (-0.052, math.pi))):
+        c.place(name + ".art%d" % face, c.art_mesh("banner_art_%d" % number, art, wide, wide * 2), (x, at, z - 0.15 + dz), yaw, coll=coll)
     c.place(name + ".weight", c.box_mesh("banner_weight_%.1f" % cloth_w, m["gold"], cloth_w + 0.12, 0.09, 0.1),
             (x, y + height - 0.44 - cloth_h, z - 0.15), coll=coll)
 
@@ -72,13 +158,13 @@ def pavilion(coll, m, name, cx, zc, back):
     c.place(name + ".neon_cyan", c.box_mesh("bank_neon_c", m["neon_cyan"], 15.8, 0.05, 0.05), (cx, 3.44, front - back * 0.16), coll=coll)
     c.place(name + ".neon_floor", c.box_mesh("bank_neon_floor", m["neon_red"], 15.6, 0.04, 0.08), (cx, 0.0, front - back * 0.5), coll=coll)
     for i, dx in enumerate((-6.0, -3.0, 0.0, 3.0, 6.0)):
-        c.place("%s.paper%d" % (name, i), c.cylinder_mesh("paper_lantern", m["paper"], 0.17, 0.42, 10), (cx + dx, 2.5, front - back * 0.05), coll=coll)
+        paper_lantern(coll, m, "%s.paper%d" % (name, i), "paper_lantern", 0.19, 0.44, cx + dx, 2.5, front - back * 0.05)
     # light under the roof, where the sun does not reach. "fill" in the name: no fixture, so the game draws no glow
     c.marker("LIGHT_fill_" + name, (cx, 2.75, zc - back * 1.2), coll=c.collection("markers"), color=(1.0, 0.82, 0.62), intensity=16.0, radius=12.0)
 
 
 def build():
-    m = T.materials(materials())
+    m = G.materials(T.materials(materials()))
     coll = c.collection("architecture")
     mark = c.collection("markers")
 
@@ -95,6 +181,7 @@ def build():
     c.place("medallion.disc", c.cylinder_mesh("medallion_disc", m["stone_dark"], L.MEDALLION_R, 0.035, 64), (0, 0, 0), coll=coll)
     c.place("medallion.inner", c.cylinder_mesh("medallion_inner", m["gold"], 4.3, 0.045, 48), (0, 0, 0), coll=coll)
     c.place("medallion.core", c.cylinder_mesh("medallion_core", m["stone"], 4.1, 0.055, 48), (0, 0, 0), coll=coll)
+    F.build(coll, 4.0, 0.062)
 
     # outer walls
     depth = L.WALL_NORTH - L.WALL_SOUTH
@@ -117,8 +204,7 @@ def build():
     for side in (-1, 1):                                      # the terrace's bulge leaves the straight edge free outside the steps
         c.place("stage.neon%+d" % side, c.box_mesh("stage_neon", m["neon_red"], 5.6, 0.05, 0.05), (side * 12.6, L.STAGE_Y - 0.2, L.STAGE_Z0 - 0.04), coll=coll)
     for i in range(9):
-        c.place("temple.paper%d" % i, c.cylinder_mesh("paper_lantern_big", m["paper"], 0.26, 0.6, 10),
-                (-12.0 + 3.0 * i, L.STAGE_Y + L.TEMPLE_H - 0.9, L.TEMPLE_Z0 - 0.75), coll=coll)
+        paper_lantern(coll, m, "temple.paper%d" % i, "paper_lantern_big", 0.28, 0.62, -12.0 + 3.0 * i, L.STAGE_Y + L.TEMPLE_H - 0.9, L.TEMPLE_Z0 - 0.75)
     c.place("terrace", c.cylinder_mesh("terrace", m["stone"], L.STEP_R_IN, L.STAGE_Y, 64), (0, 0, L.STEP_CENTER_Z), coll=coll)
     tread = (L.STEP_R_OUT - L.STEP_R_IN) / L.STEP_COUNT
     for k in range(L.STEP_COUNT):
@@ -140,8 +226,7 @@ def build():
     c.place("temple.crown.roof", c.roof_mesh("temple_crown_roof", m["roof"], 9.6, 5.0, 1.3, 0.22), (0, top + 3.3, tz - 0.15), coll=coll)
     c.place("temple.ridge", c.box_mesh("temple_ridge", m["gold"], 4.4, 0.16, 0.2), (0, top + 3.3 + 0.22 + 1.3 - 0.06, tz - 0.15), coll=coll)
     for side in (-1, 1):
-        c.place("temple.corner%+d" % side, c.cylinder_mesh("paper_lantern_big", m["paper"], 0.26, 0.6, 10),
-                (side * 14.9, L.STAGE_Y + L.TEMPLE_H - 0.5, tz - 0.6 - 5.3), coll=coll)
+        paper_lantern(coll, m, "temple.corner%+d" % side, "paper_lantern_big", 0.28, 0.62, side * 14.9, L.STAGE_Y + L.TEMPLE_H - 0.5, tz - 0.6 - 5.3)
     for i, x in enumerate((-11.6, -7.3, 7.3, 11.6)):
         c.place("temple.column%d" % i, c.cylinder_mesh("temple_column", m["lacquer"], 0.38, L.TEMPLE_H, 12), (x, L.STAGE_Y, L.TEMPLE_Z0 - 0.45), coll=coll)
     sx, sy, sz = L.SCREEN
@@ -155,7 +240,13 @@ def build():
         name = "brazier_%s" % "LR"[i]
         c.place(name + ".base", c.box_mesh("brazier_base", m["stone_dark"], 0.9, 1.0, 0.9), (x, L.STAGE_Y, z), coll=coll)
         c.place(name + ".bowl", c.cylinder_mesh("brazier_bowl", m["gold"], 0.45, 0.4, 12, 0.7), (x, L.STAGE_Y + 1.0, z), coll=coll)
-        c.place(name + ".fire", c.sphere_mesh("brazier_fire", m["fire"], 0.42, 1.25), (x, L.STAGE_Y + 1.65, z), coll=coll)
+        # glowing coals in the bowl and the fire over them: three crossed cards the game draws a moving flame on
+        c.place(name + ".fire", c.sphere_mesh("brazier_fire", m["fire"], 0.42, 1.25), (x, L.STAGE_Y + 1.36, z), coll=coll, scale=(0.95, 0.22, 0.95))
+        flame = c.material("M_flame", (1.0, 0.45, 0.1), emissive=(1.0, 0.42, 0.1), strength=4.0)
+        flame["flame"] = 1.0
+        flame.use_backface_culling = False
+        for k in range(3):
+            c.place("%s.flame%d" % (name, k), c.art_mesh("brazier_flame", flame, 1.25, 1.9), (x, L.STAGE_Y + 1.38 + 0.95, z), k * math.pi / 3, coll=coll)
         c.marker("FX_ember_" + "LR"[i], (x, L.STAGE_Y + 1.7, z), coll=mark, rate=24.0, radius=0.5)
         c.marker("LIGHT_" + name, (x, L.STAGE_Y + 2.0, z), coll=mark, color=(1.0, 0.45, 0.15), intensity=60.0, radius=16.0)
     for i, (x, z) in enumerate(L.LIONS):
@@ -171,9 +262,9 @@ def build():
             c.place("%s.paw%d" % (name, k), c.sphere_mesh("lion_head", m["stone"], 0.4), (x + dx, L.STAGE_Y + 1.08, z - 0.6), coll=coll, scale=(0.42, 0.3, 0.55))
             c.place("%s.ear%d" % (name, k), c.sphere_mesh("lion_head", m["stone"], 0.4), (x + dx, L.STAGE_Y + 2.84, z - 0.22), coll=coll, scale=(0.28, 0.3, 0.2))
     for i, (x, z) in enumerate(L.NORTH_BANNERS):
-        banner(coll, m, "banner_north_%s" % "LR"[i], x, L.STAGE_Y, z, 7.6, 1.6, 5.4)
+        banner(coll, m, "banner_north_%s" % "LR"[i], x, L.STAGE_Y, z, 6.2, 1.6, i)
     for i, (x, z) in enumerate(L.SOUTH_BANNERS):
-        banner(coll, m, "banner_south_%s" % "LR"[i], x, 0, z, 5.6, 1.4, 3.8)
+        banner(coll, m, "banner_south_%s" % "LR"[i], x, 0, z, 5.2, 1.4, 2 + i)
     for i, (x, z) in enumerate(L.LANTERNS):
         lantern(coll, m, "lantern_%d" % i, x, 0, z)
 
@@ -182,11 +273,13 @@ def build():
         c.place("island%d.wall" % i, c.cylinder_mesh("island_wall", m["stone_dark"], L.ISLAND_R, 0.5, 24), (x, 0, z), coll=coll)
         c.place("island%d.soil" % i, c.cylinder_mesh("island_soil", m["foliage"], L.ISLAND_R - 0.3, 0.58, 24), (x, 0, z), coll=coll)
         tree(coll, m, "island%d" % i, x, 0.55, z, 2.8, 1.9)
+        G.cover_disc(coll, m, "island%d.grass" % i, "island", x, 0.58, z, L.ISLAND_R - 0.3, 31)
 
     for i, (x, z) in enumerate(L.SIDE_TREES):
         c.place("ring%d.wall" % i, c.cylinder_mesh("ring_wall", m["stone_dark"], 1.1, 0.4, 16), (x, 0, z), coll=coll)
         c.place("ring%d.soil" % i, c.cylinder_mesh("ring_soil", m["foliage"], 0.9, 0.46, 16), (x, 0, z), coll=coll)
         tree(coll, m, "side%d" % i, x, 0.44, z, 2.9, 1.7)
+        G.cover_disc(coll, m, "ring%d.grass" % i, "ring", x, 0.46, z, 0.9, 32)
     # petals on the ground under every tree and drifted across the yard
     petals = c.scatter_mesh("petal_patch", m["petal"], 150, 5.6, 11)
     drift = c.scatter_mesh("petal_drift", m["petal"], 60, 4.0, 12)
@@ -209,6 +302,8 @@ def build():
     for side in (-1, 1):
         c.place("bed.north%+d" % side, bed_n, (side * 24.1, 0, 18.5), coll=coll)
         c.place("bed.south%+d" % side, bed_s, (side * 20.4, 0, -17.0), coll=coll)
+        G.cover_box(coll, m, "bed.north%+d.grass" % side, "bed_north", side * 24.1, 0.6, 18.5, 15.0, 10.3, 33)
+        G.cover_box(coll, m, "bed.south%+d.grass" % side, "bed_south", side * 20.4, 0.5, -17.0, 22.5, 5.3, 34)
         tree(coll, m, "garden_n%+d_a" % side, side * 21.0, 0.6, 18.0, 3.4, 2.2)
         tree(coll, m, "garden_n%+d_b" % side, side * 27.5, 0.6, 20.0, 2.6, 1.7)
         tree(coll, m, "garden_s%+d" % side, side * 26.0, 0.5, -17.2, 2.4, 1.5)
@@ -221,6 +316,22 @@ def build():
         zc = (L.BENCH_Z[0] + L.BENCH_Z[-1]) / 2
         c.place("bench%+d.seat" % side, c.box_mesh("bench_seat", m["wood"], 0.7, 0.45, 4.4), (side * (L.BENCH_X + 0.1), 0, zc), coll=coll)
         c.place("bench%+d.back" % side, c.box_mesh("bench_back", m["wood"], 0.12, 0.55, 4.4), (side * (L.BENCH_X + 0.5), 0.45, zc), coll=coll)
+
+    # garden benches (to look at: the seats of the lounge are the two long benches above): slats on iron ends
+    iron = c.material("M_bench_iron", (0.03, 0.03, 0.04), roughness=0.5, metallic=0.8, surface="metal")
+    slats = c.boxes_mesh("garden_bench_slats", m["wood"],
+                         [(2.0, 0.035, 0.11, 0, 0.44, dz) for dz in (-0.14, 0.0, 0.14, 0.28)]
+                         + [(2.0, 0.11, 0.035, 0, 0.58 + 0.16 * k, -0.24 - 0.03 * k) for k in range(3)])
+    ends = c.boxes_mesh("garden_bench_ends", iron,
+                        [(0.06, 0.44, 0.06, sx * 0.86, 0, dz) for sx in (-1, 1) for dz in (-0.2, 0.3)]
+                        + [(0.06, 0.05, 0.62, sx * 0.86, 0.40, 0.05) for sx in (-1, 1)]
+                        + [(0.06, 0.62, 0.05, sx * 0.86, 0.44, -0.27) for sx in (-1, 1)]
+                        + [(0.07, 0.04, 0.5, sx * 0.97, 0.66, 0.02) for sx in (-1, 1)]
+                        + [(0.05, 0.24, 0.05, sx * 0.97, 0.44, 0.24) for sx in (-1, 1)]
+                        + [(1.72, 0.04, 0.04, 0, 0.2, 0.05)])
+    for i, (x, z, yaw) in enumerate(L.GARDEN_BENCHES):
+        c.place("garden_bench%d.slats" % i, slats, (x, 0, z), yaw, coll=coll)
+        c.place("garden_bench%d.ends" % i, ends, (x, 0, z), yaw, coll=coll)
 
     # south gate and the stairs out
     for side in (-1, 1):

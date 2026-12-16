@@ -28,6 +28,14 @@ struct Material {
     std::string surface;
     float tile = 1;               // metres to a repeat
     float reflect = 0;            // extras "reflect": a level floor at y = 0 that mirrors the scene where it is wet
+    float glow = 0;               // extras "glow": how much of its own colour it gives off (a lit picture)
+    // extras "banner" (1-4, here 0-3; -1 none): a banner's picture (it has an image) or its cloth. With Scene::bannerArt
+    // the renderer shows those pictures on it in turn, and gives the cloth the colour of the picture's frame.
+    int banner = -1;
+    // extras "water": a pool's surface (ripples, bubbles, the sky in it); "steam": an upright card of drifting steam.
+    // Both are drawn by the renderer from the frame's time, blended, with no texture.
+    float water = 0, steam = 0;
+    float flame = 0;              // extras "flame": an upright card the renderer draws a moving flame on (two-sided, cut out)
     int albedo = -1, normal = -1, orm = -1;
     bool blend = false, doubleSided = false;
     float cutoff = 0;             // alpha test (glTF MASK): pixels below it are not drawn
@@ -72,6 +80,7 @@ struct Scene {
     std::vector<Mesh> meshes;
     std::vector<Material> materials;
     std::vector<Image> images;
+    std::vector<int> bannerArt;                      // UseGameArt: the images that are banner pictures
     std::vector<Instance> instances;                 // sorted by mesh, so equal meshes are neighbours
     lounge_level::LevelData level;
     size_t triangles = 0;                            // over all instances
@@ -81,4 +90,11 @@ struct Scene {
 // (exactly 20 CAB_, 40 SEAT_, 6 BENCH_, 1 SPAWN_ and 1 SCREEN_).
 // level = false: a model with no markers (a fighter avatar), every check of the level's markers is skipped.
 bool LoadGlb(const std::string& path, Scene& scene, std::string& error, bool level = true);
+// The level's game art. Material "M_game_art" (the sides of the cabinets) has an empty picture in the level file:
+// where `folder` holds game_art.png that file is put in its place and the cabinets' own crests ("M_crest") are taken
+// out. The banners' pictures: game_art_banner0.png, 1, ... (as many as are there, at most 32) are added to the
+// scene's images and listed in Scene::bannerArt; the renderer shows them in turn on the materials that carry `banner`.
+// The files are PNGs that port/tools/lounge_re/avatars.py --art cuts from the player's own install; never shipped.
+// True when any was put in; what has no file stays as it was. Call before the images are decoded.
+bool UseGameArt(Scene& scene, const std::string& folder);
 } // namespace lounge_assets

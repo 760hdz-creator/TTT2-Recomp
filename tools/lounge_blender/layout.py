@@ -36,8 +36,16 @@ ISLAND_R = 2.9
 BENCH_X, BENCH_Z, BENCH_Y = 25.0, (-3.5, -2.0, -0.6), 0.5
 BRAZIERS = [(-9.2, 15.3), (9.2, 15.3)]
 LIONS = [(-14.9, 14.7), (14.9, 14.7)]
-NORTH_BANNERS = [(-11.8, 16.8), (11.8, 16.8)]
+NORTH_BANNERS = [(-13.7, 16.5), (13.7, 16.5)]     # clear of the temple (half width 12.0) and its corner columns
 SOUTH_BANNERS = [(-7.3, -10.5), (7.3, -10.5)]
+# The hot pool on the east side, between the long bench and the north-east cabinets: its middle, the wall's inner and
+# outer radius and height, the water's and the floor's height, and where the mobs sit (generate_jacuzzi.py).
+JACUZZI = (26.6, 4.0)
+JACUZZI_R_IN, JACUZZI_R_OUT, JACUZZI_WALL, JACUZZI_WATER, JACUZZI_FLOOR = 1.75, 2.05, 0.64, 0.47, 0.08
+JACUZZI_SEAT_R, JACUZZI_MOBS = 1.36, 4
+# garden benches (x, z, yaw: 0 faces north, pi south), 2 m long: by each island, before the south beds, under the stage
+GARDEN_BENCHES = [(s * x, z, yaw) for s in (-1, 1) for x, z, yaw in
+                  ((13.2, 1.7, 0.0), (13.2, -5.9, math.pi), (12.6, -13.7, 0.0), (12.9, 11.9, math.pi))]
 # blossom trees in stone rings behind the benches, pines in the garden beds (x, z, height)
 SIDE_TREES = [(-30.9, 3.0), (30.9, 3.0), (-30.9, -7.2), (30.9, -7.2)]      # against the wall: clear of the walk to cabinets 01, 06, 15, 20
 PINES = [(30.3, 22.4, 9.5), (24.3, 22.8, 11.0), (17.9, 22.2, 8.5), (30.8, -18.4, 7.5), (11.6, -18.6, 6.5)]      # mirrored in x

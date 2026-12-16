@@ -32,6 +32,44 @@ int main() {
     CHECK(Status(false, 2, true, false) == CabinetStatus::Waiting);
     CHECK(Status(false, 2, true, true) == CabinetStatus::Ready);
     CHECK(Status(true, 2, true, true) == CabinetStatus::Playing);
+    {   // the other players' poses (lounge_pose.h): the wire form, and the picture going after a pose
+        lounge_pose::Pose p; p.position = {-21.37f, .42f, 16.05f}; p.yaw = 2.5f; p.seated = true; p.waving = true;
+        p.fighter = lounge_fighters::Pack("jin");
+        uint8_t wire[lounge_pose::WireSize]; lounge_pose::Write(p, wire);
+        lounge_pose::Pose q;
+        CHECK(!lounge_pose::Read(wire, lounge_pose::WireSize - 1, q) && lounge_pose::Read(wire, sizeof(wire), q));
+        CHECK(std::abs(q.position.x - p.position.x) < .006f && std::abs(q.position.y - p.position.y) < .006f && std::abs(q.position.z - p.position.z) < .006f);
+        CHECK(std::abs(q.yaw - p.yaw) < .001f && q.seated && q.waving && q.fighter == p.fighter);
+        // the emote rides in the flags' upper bits: a build without the wheel sends none and reads a wave
+        CHECK(q.emote == 0);
+        p.emote = lounge_anim::Dance; lounge_pose::Write(p, wire); CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.emote == lounge_anim::Dance && q.waving && q.seated);
+        CHECK((wire[8] & 3) == 3 && lounge_pose::Differs(p, lounge_pose::Pose{p.position, p.yaw, true, true, 0, p.fighter}));
+        p.waving = false; lounge_pose::Write(p, wire); CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.emote == 0 && !q.waving);
+        wire[8] = uint8_t(2 | (31 << 2)); CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.waving && q.emote == 0);      // an emote this build does not know
+        p.waving = true; p.emote = 0; lounge_pose::Write(p, wire); CHECK(lounge_pose::Read(wire, sizeof(wire), q));
+        CHECK(!lounge_pose::Differs(p, q));
+        lounge_pose::Pose far = p; far.position.x = 1e9f; far.yaw = NAN; far.fighter = 0x00FFFFFF;   // nonsense in: clamped, no fighter
+        lounge_pose::Write(far, wire); CHECK(lounge_pose::Read(wire, sizeof(wire), q));
+        CHECK(std::abs(q.position.x - 327.67f) < .01f && q.yaw == 0 && q.fighter == 0);
+        lounge_pose::Pose moved = p; moved.position.x += .05f; CHECK(lounge_pose::Differs(p, moved));
+        moved = p; moved.fighter = 0; CHECK(lounge_pose::Differs(p, moved));
+        CHECK(std::abs(lounge_pose::WrapAngle(3.5f) - (3.5f - 2 * lounge_pose::kPi)) < 1e-5f);
+        lounge_pose::Shown s; lounge_pose::Pose a; a.position = {1, 0, 1};
+        lounge_pose::Step(s, a, .016f);
+        CHECK(s.position.x == 1 && s.position.z == 1 && !s.fresh);                     // the first pose: at once
+        a.position = {2, 0, 1}; a.yaw = 1.57f;
+        lounge_pose::Step(s, a, .016f);
+        CHECK(s.position.x > 1 && s.position.x < 1.3f && s.yaw > 0 && s.yaw < .5f);   // then after it, not on it
+        for (int i = 0; i < 120; ++i) lounge_pose::Step(s, a, .016f);
+        CHECK(std::abs(s.position.x - 2) < .01f && std::abs(s.yaw - 1.57f) < .01f && s.speed < .3f);
+        a.position = {2.5f, 0, 1};                                                    // walking: a speed, and the walk cycle runs
+        for (int i = 0; i < 30; ++i) { a.position.x += 3.0f * .016f; lounge_pose::Step(s, a, .016f); }
+        CHECK(s.speed > 2 && s.speed < 4 && s.anim.move > .5f);
+        a.position = {20, 0, 1}; lounge_pose::Step(s, a, .016f);
+        CHECK(s.position.x == 20);                                                    // a far jump: at once
+        a.position = {20.5f, .5f, 1}; a.seated = true; lounge_pose::Step(s, a, .016f);
+        CHECK(s.position.x == 20.5f && s.position.y == .5f);                          // a seat: at once
+    }
     std::array<Card, 20> cards{};
     CHECK(Featured(cards) == -1);
     cards[2].status = CabinetStatus::Playing; cards[2].queue = 1;
@@ -44,11 +82,11 @@ int main() {
     Local local;
     CHECK(local.position.z == -28 && NearestCabinet(local.position) == -1);
     Move(local, 1, 1, false, 0.1f);
-    CHECK(std::abs(std::hypot(local.position.x, local.position.z + 28) - 0.3f) < 0.0001f);
+    CHECK(std::abs(std::hypot(local.position.x, local.position.z + 28) - lounge_anim::kWalkSpeed * .1f) < 0.0001f);
     local = {}; Move(local, 0, 1, true, 0.1f);
-    CHECK(std::abs(local.position.z + 27.4f) < 0.0001f);
+    CHECK(std::abs(local.position.z + 28 - lounge_anim::kRunSpeed * .1f) < 0.0001f);
     local = {}; Move(local, 0, 1, true, 10.0f);
-    CHECK(local.position.z <= -27.4f); // stalled frames cannot teleport
+    CHECK(local.position.z <= -28 + lounge_anim::kRunSpeed * .1f + .0001f); // stalled frames cannot teleport
     local = {}; Move(local, 0, 1, true, -1.0f);
     CHECK(local.position.z == -28);
     local.position = {-22, 0, 8};
@@ -348,6 +386,41 @@ int main() {
         Pose(k, pose, m);
         CHECK(finite() && at(TeR).y > 1.6f && at(TeL).y < 1.05f);                                // the right hand up
         CHECK(Length(Point(m[Finger3], k.tip[Finger3]) - at(TeR)) > open);                       // and open
+        // every emote of the wheel, at several moments and half laid on: whole legs, finite, the feet not under the floor
+        CHECK(WheelPages * WheelSlices >= Emotes - 1 && kEmotes[Wave].seconds > 1 && std::string(kEmotes[Dance].name) == "Dance");
+        for (int emote = Wave; emote < Emotes; ++emote)
+            for (float moment : {0.0f, .3f, .9f, 2.0f})
+                for (float weight : {.5f, 1.0f}) {
+                    pose = {}; pose.wave = weight; pose.emote = emote; pose.emoteTime = moment; pose.time = moment;
+                    Pose(k, pose, m);
+                    CHECK(finite() && legsWhole() && at(TsumaR).y > -.03f && at(TsumaL).y > -.03f && at(Atama).y > 1.0f);
+                }
+        {   // an emote's time starts when it is asked for, and again when another one is; a seat stops it; a bool is the wave
+            State e;
+            for (int i = 0; i < 30; ++i) Advance(e, 1 / 60.0f, 0, false, int(Dance));
+            CHECK(e.emote == Dance && std::abs(e.emoteTime - .5f) < .01f && e.wave > .9f);
+            Advance(e, 1 / 60.0f, 0, false, int(Bow));
+            CHECK(e.emote == Bow && e.emoteTime < .02f);
+            for (int i = 0; i < 120; ++i) Advance(e, 1 / 60.0f, 0, true, int(Bow));
+            CHECK(e.wave < .01f && e.emote == Bow);
+            Advance(e, 1 / 60.0f, 0, false, true);
+            CHECK(e.emote == Wave && e.emoteTime < .02f);
+            Advance(e, 1 / 60.0f, 0, false, 99);
+            CHECK(!e.emoting && e.emote == Wave);
+        }
+        {   // a slow walk takes shorter steps; from the full walk up the cycle is Cycle()
+            CHECK(StrideAt(kWalkSpeed) == 1 && StrideAt(9) == 1 && StrideAt(.8f) < .8f && StrideAt(0) > .5f && kRunFrom > kWalkSpeed && kRunFrom < kRunSpeed);
+            State slow; slow.move = 1;
+            for (int i = 0; i < 240; ++i) Advance(slow, 1 / 60.0f, .8f, false, false);
+            CHECK(std::abs(slow.stride - StrideAt(.8f)) < 1e-3f && slow.move > .95f);
+        }
+        {   // the angles of a rotation give the rotation back
+            float a[3];
+            for (const Mat& r : {Euler(20, -35, 70), Euler(-110, 10, -40), Arc({1, 0, 0}, Unit({.2f, .9f, .3f})), Euler(40, 90, 0)}) {
+                EulerOf(r, a);
+                CHECK(near(Direction(Euler(a[0], a[1], a[2]), {.3f, -.5f, .8f}), Direction(r, {.3f, -.5f, .8f})));
+            }
+        }
     }
     std::printf("PASS %d lounge layout/status/movement checks\n", checks);
 }
@@ -374,6 +447,26 @@ int main(int argc, char** argv) {
     CHECK((pixels[100] >> 24) == 255);
     const auto grid = pixels;
     if (argc > 1) std::ofstream(std::string(argv[1])+"/grid.bgra", std::ios::binary).write(reinterpret_cast<const char*>(pixels.data()), pixels.size()*4);
+    {   // the hints follow the controller in use: Xbox letters, PlayStation shapes, keyboard key caps
+        view.cards[0].mine = 0; Publish(view); CHECK(Paint(pixels, serial));
+        const auto xbox = pixels;
+        view.prompts = 2; Publish(view); CHECK(Paint(pixels, serial) && pixels != xbox);
+        const auto ps = pixels;
+        if (argc > 1) std::ofstream(std::string(argv[1])+"/grid_ps.bgra", std::ios::binary).write(reinterpret_cast<const char*>(pixels.data()), pixels.size()*4);
+        view.prompts = 3; Publish(view); CHECK(Paint(pixels, serial) && pixels != xbox && pixels != ps);
+        if (argc > 1) std::ofstream(std::string(argv[1])+"/grid_kb.bgra", std::ios::binary).write(reinterpret_cast<const char*>(pixels.data()), pixels.size()*4);
+        size_t differ = 0, outside = 0;                    // only the hint glyphs and labels change: the cabinet cards do not
+        for (int y = 0; y < Height; ++y) for (int x = 0; x < Width; ++x)
+            if (pixels[y * Width + x] != xbox[y * Width + x]) { ++differ; outside += x < 900 && y < 600; }
+        CHECK(differ > 300 && outside == 0);
+        const auto keep = pixels;
+        view.keepFighters = false; Publish(view); CHECK(Paint(pixels, serial) && pixels != keep);   // "pick fighters" shows
+        view.keepFighters = true; view.cards[0].last = "A WON / NEXT MATCH SOON"; Publish(view);
+        CHECK(Again(view.cards[0]) && Paint(pixels, serial) && pixels != keep);                     // the next match is announced
+        view.cards[0].status = CabinetStatus::Playing; CHECK(!Again(view.cards[0]));
+        view.cards[0].status = CabinetStatus::Waiting; view.cards[0].mine = -1; CHECK(!Again(view.cards[0]));
+        view.cards[0].last.clear(); view.prompts = 0; Publish(view); CHECK(Paint(pixels, serial));
+    }
     const auto old = serial;
     Publish(view);
     CHECK(Paint(pixels, serial) && serial == old); // unchanged view keeps cached texture
@@ -415,6 +508,27 @@ int main(int argc, char** argv) {
     CHECK(PaintOverlay(overlay, overlaySerial) && overlaySerial != overlayOld);
     CHECK((overlay[540 * Width + 640] >> 24) == 255 && (overlay[300 * Width + 640] >> 24) == 0);    // the prompt box; the courtyard shows through
     if (argc > 1) std::ofstream(std::string(argv[1])+"/overlay.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
+    {   // the courtyard keeps the picture open: no title, only the player count, the prompt and a row of outlined keys
+        auto opaque = [&](int x0, int y0, int x1, int y1) { int n = 0; for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) n += (overlay[y * Width + x] >> 24) == 255; return n; };
+        CHECK(opaque(0, 0, 700, 110) == 0 && opaque(900, 10, 1270, 60) > 500 && opaque(0, 680, 900, 712) > 300);
+        // the emote wheel: eight slices round a hub, in place of the prompt; a slice lights up; the second page differs
+        View wheel = view; wheel.wheel = true; wheel.wheelSel = -1;
+        Publish(wheel);
+        CHECK(PaintOverlay(overlay, overlaySerial) && (overlay[318 * Width + 640] >> 24) == 255 && (overlay[150 * Width + 640] >> 24) == 255);
+        CHECK(opaque(0, 0, 300, 110) == 0 && (overlay[318 * Width + 150] >> 24) == 0);
+        const auto plain = overlay;
+        wheel.wheelSel = 2; Publish(wheel);
+        CHECK(PaintOverlay(overlay, overlaySerial) && overlay != plain);
+        if (argc > 1) std::ofstream(std::string(argv[1])+"/wheel.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
+        const auto first = overlay;
+        wheel.wheelPage = 1; Publish(wheel);
+        CHECK(PaintOverlay(overlay, overlaySerial) && overlay != first);
+        wheel.prompts = 3; Publish(wheel);
+        CHECK(PaintOverlay(overlay, overlaySerial));
+        if (argc > 1) std::ofstream(std::string(argv[1])+"/wheel_kb.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
+        Publish(view);
+        CHECK(PaintOverlay(overlay, overlaySerial));
+    }
     CHECK(CurrentNative(native) && native.visible && !native.grid);
     CHECK(native.cabinetColor[0][0] == 1.0f && native.cabinetColor[0][1] == .62f);                  // one seated: amber
     CHECK(native.cabinetColor[1][2] == 1.0f && native.cabinetColor[2][0] == .65f);                  // two seated: blue; queue: purple
@@ -442,6 +556,7 @@ int main(int argc, char** argv) {
 '''
 
 HOST = r'''
+#include "lounge_pose.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -516,6 +631,77 @@ int main() {
     action(3,0,Ready); action(4,0,Ready); CHECK(g.cab[0].state == Playing && g.cab[0].match == 4);
     UnseatLocked(4); std::erase_if(g.members, [](const Member& m) { return m.peer == 4; });
     CHECK(g.cab[0].seat[1] == 4);
+    {   // two players alone at a cabinet keep playing until one leaves it; with a queue the cabinet rotates as before
+        auto pose = [&](uint64_t peer, int64_t at) { for (Member& m : g.members) if (m.peer == peer) m.poseMs = at; };
+        auto leave = [&](uint64_t peer, int cab) { Writer w(Act); w.U8(uint8_t(cab)); w.U8(Leave); std::vector<Out> out;
+            Reader r(w.b.data()+2, w.b.size()-2); HostHandleLocked(peer, Act, r, out); };
+        auto res = [&](uint64_t peer, uint32_t match, uint64_t winner) { Writer w(Result); w.U8(5); w.U32(match); w.U64(winner); std::vector<Out> o;
+            Reader r(w.b.data()+2, w.b.size()-2); HostHandleLocked(peer, Result, r, o); };
+        g.members.push_back({7, "SEVEN", NowMs()}); g.members.push_back({8, "EIGHT", NowMs()});
+        action(7,5,Sit); action(8,5,Sit); action(7,5,Ready); action(8,5,Ready);
+        Cabinet& c = g.cab[5];
+        CHECK(c.state == Playing && c.match == 1 && !c.againMs);
+        res(7, 1, 7); res(8, 1, 7);
+        CHECK(c.state == Open && c.seat[0] == 7 && c.seat[1] == 8 && c.againMs && c.last == "SEVEN WON / NEXT MATCH SOON");
+        std::vector<Out> out;
+        const int64_t t0 = c.againMs;
+        CHECK(!AgainLocked(t0 + 60000, out) && c.state == Open);                 // nobody back yet: it waits
+        pose(7, t0 + 100);
+        CHECK(!AgainLocked(t0 + 60000, out) && c.state == Open && !c.againBothMs);   // one back: it waits
+        pose(8, t0 + 200);
+        CHECK(!AgainLocked(t0 + 1000, out) && c.againBothMs == t0 + 1000);       // both back: the time to press X runs
+        CHECK(!AgainLocked(t0 + 1000 + kAgainMs - 1, out) && c.state == Open);
+        CHECK(AgainLocked(t0 + 1000 + kAgainMs, out) && c.state == Playing && c.match == 2 && !c.againMs);
+        CHECK(c.last == "SEVEN WON" && out.size() == 2);                         // a Start to each of the two
+        res(7, 2, 8); res(8, 2, 8);
+        CHECK(c.state == Open && c.againMs && c.last == "EIGHT WON / NEXT MATCH SOON");
+        pose(7, c.againMs + 1); pose(8, c.againMs + 1);
+        leave(8, 5);                                                             // one gets off: it ends
+        CHECK(c.seat[1] == 0);
+        CHECK(AgainLocked(c.againMs + 5, out) && !c.againMs && c.state == Open && c.last == "EIGHT WON");
+        CHECK(!AgainLocked(NowMs() + 100000, out) && c.state == Open && c.match == 2);
+        // a pressed Ready starts it sooner, and the plan is off
+        action(8,5,Sit); action(7,5,Ready); action(8,5,Ready);
+        CHECK(c.state == Playing && c.match == 3);
+        res(7, 3, 7); res(8, 3, 7);
+        CHECK(c.againMs);
+        action(7,5,Ready); action(8,5,Ready);
+        CHECK(c.state == Playing && c.match == 4 && !c.againMs);
+        // a player who does not come back: given up, both still seated
+        res(7, 4, 7); res(8, 4, 7);
+        const int64_t t1 = c.againMs;
+        pose(7, t1 + 1); pose(8, 0);
+        CHECK(!AgainLocked(t1 + kAgainGiveUpMs, out) && c.againMs);
+        CHECK(AgainLocked(t1 + kAgainGiveUpMs + 1, out) && !c.againMs && c.state == Open && c.seat[0] == 7 && c.seat[1] == 8);
+        // with a queue: the winner stays, the loser goes to the back, no next match planned
+        g.members.push_back({9, "NINE", NowMs()});
+        action(7,5,Ready); action(8,5,Ready); action(9,5,Sit);
+        CHECK(c.state == Playing && c.queue == std::vector<uint64_t>({9}));
+        res(7, 5, 7); res(8, 5, 7);
+        CHECK(c.state == Open && !c.againMs && c.seat[0] == 7 && c.seat[1] == 9 && c.queue == std::vector<uint64_t>({8}) && c.last == "SEVEN WON");
+        leave(7, 5); leave(9, 5); leave(8, 5);
+        std::erase_if(g.members, [](const Member& m) { return m.peer >= 7; });
+    }
+    {   // a pose (picture only): kept for its member, no seat or queue touched, nothing from a stranger
+        lounge_pose::Pose p; p.position = {3, 0, -4}; p.yaw = 1; p.fighter = lounge_fighters::Pack("jin");
+        uint8_t wire[lounge_pose::WireSize]; lounge_pose::Write(p, wire);
+        Writer w(PoseMsg); for (uint8_t b : wire) w.U8(b);
+        const Cabinet before = g.cab[0];
+        std::vector<Out> out;
+        { Reader r(w.b.data()+2, w.b.size()-2); HostHandleLocked(3, PoseMsg, r, out); }
+        CHECK(out.empty() && g.posesDirty && MemberOf(3)->poseMs != 0 && MemberOf(3)->pose.fighter == p.fighter);
+        CHECK(std::abs(MemberOf(3)->pose.position.x - 3) < .01f && std::abs(MemberOf(3)->pose.position.z + 4) < .01f);
+        CHECK(g.cab[0].seat[0] == before.seat[0] && g.cab[0].seat[1] == before.seat[1] && g.cab[0].queue == before.queue && g.cab[0].state == before.state);
+        g.posesDirty = false;
+        { Reader r(w.b.data()+2, w.b.size()-2); HostHandleLocked(99, PoseMsg, r, out); }
+        CHECK(!g.posesDirty && !MemberOf(99));
+        { Reader r(w.b.data()+2, 5); HostHandleLocked(1, PoseMsg, r, out); }          // cut short: dropped
+        CHECK(!g.posesDirty && MemberOf(1) && MemberOf(1)->poseMs == 0);
+        // a snapshot keeps the poses
+        Writer snap = SnapshotLocked();
+        { Reader r(snap.b.data()+2, snap.b.size()-2); CHECK(ApplySnapshotLocked(r)); }
+        CHECK(MemberOf(3)->poseMs != 0 && MemberOf(3)->pose.fighter == p.fighter);
+    }
     result(3, 4, kNeverStarted);
     CHECK(g.cab[0].state == Open && g.cab[0].seat[0] == 3 && g.cab[0].seat[1] == 1 && g.cab[0].queue == std::vector<uint64_t>({2}));
     std::printf("PASS %d live lounge readiness/queue/rotation/request checks\n", checks);
@@ -554,6 +740,8 @@ void Enter() {}
 void TypeChat() { ++chats; ui.typing = true; }
 uint16_t HostControllerButtons() { return physical | (keys['W'] ? 0x0200 : 0) | (keys['S'] ? 0x2000 : 0) | (keys['A'] ? 0x1000 : 0) | (keys['X'] ? 0x8000 : 0); }
 uint16_t HostPhysicalControllerButtons() { return physical; }
+float HostControllerRightStickX() { return 0; }
+void HostControllerAnalog(float& x, float& y, float& l, float& r) { x = y = l = r = 0; }
 bool lounge_view::Available() { return true; }
 void lounge_view::Publish(const lounge_view::View&) {}
 HWND Foreground() { return reinterpret_cast<HWND>(1); }
@@ -712,7 +900,7 @@ def main():
             result.check_returncode()
         if args.capture and args.paint:
             from PIL import Image
-            for name in ("grid", "courtyard", "overlay", "fighters"):
+            for name in ("grid", "grid_ps", "grid_kb", "courtyard", "overlay", "fighters", "wheel", "wheel_kb"):
                 raw = (Path(folder) / (name + ".bgra")).read_bytes()
                 Image.frombytes("RGBA", (1280, 720), raw, "raw", "BGRA").save(args.work_dir / ("lounge-" + name + ".png"))
 

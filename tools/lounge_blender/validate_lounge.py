@@ -158,7 +158,7 @@ def main():
     markers = {}
     for index, node in enumerate(nodes):
         name = node.get("name", "")
-        if "mesh" not in node and name.split("_")[0] in ("SPAWN", "CAB", "SEAT", "BENCH", "SCREEN", "CAM", "FX", "COL", "WALK", "LIGHT", "SUN", "LABEL"):
+        if "mesh" not in node and name.split("_")[0] in ("SPAWN", "CAB", "SEAT", "BENCH", "SCREEN", "CAM", "FX", "COL", "WALK", "LIGHT", "SUN", "LABEL", "MOB"):
             check(name not in markers, "duplicate marker " + name)
             markers[name] = game(glb.world[index])
 
@@ -262,9 +262,9 @@ def main():
           "world bounds %s .. %s are outside the courtyard" % (np.round(low, 2), np.round(high, 2)))
     check(triangles < 1_500_000 and draws < 300, "over budget: %d triangles, %d instanced draws" % (triangles, draws))
     parts = [n["name"] for n in nodes if "mesh" in n and n.get("name", "").startswith("cab")]
-    # body, deck, screen, marquee, four neon strips, two cheeks, bezel, grille, two sticks with balls, six buttons
-    check(len(parts) == 440 and len({n["mesh"] for n in nodes if n.get("name", "").startswith("cab") and "mesh" in n}) == 13,
-          "cabinets must be 20 x 22 parts sharing 13 meshes (linked duplicates)")
+    # generate_cabinets.py: 36 parts of the case and 16 of each of the two sets of controls, on 36 meshes
+    check(len(parts) == 1360 and len({n["mesh"] for n in nodes if n.get("name", "").startswith("cab") and "mesh" in n}) == 36,
+          "cabinets must be 20 x 68 parts sharing 36 meshes (linked duplicates)")
 
     # collision and reachability
     level = Level()

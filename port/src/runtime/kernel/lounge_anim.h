@@ -1,5 +1,6 @@
 // Motion of a fighter avatar in the lounge: the skeleton's main joints turned by formulas of time (idle, walk, run,
-// sit, wave), blended by a small state that follows what the avatar does. No motion data of the game is used.
+// sit, and the emotes of the emote wheel), blended by a small state that follows what the avatar does. No motion
+// data of the game is used.
 // Portable, no allocation; the renderer skins with the matrices Pose() fills.
 //
 // Avatar space: metres, X to the fighter's right, Y up, Z the way the fighter faces; the bind pose is a T pose
@@ -60,6 +61,15 @@ inline bool Valid(const Skeleton& s) {
     return true;
 }
 
+// The emotes of the wheel (lounge.cpp), in its order: two pages of eight. `seconds`: how long one plays; walking
+// ends it sooner. The number goes over the network (lounge_pose.h), so the order is kept and new ones go last.
+enum Emote { NoEmote, Wave, Bow, Cheer, Clap, Laugh, Dance, ThumbsUp, PointAt, Shrug, Taunt, Salute, Flex, Facepalm, Cry, Nod, ShakeHead, Emotes };
+struct EmoteInfo { const char* name; float seconds; };
+inline constexpr EmoteInfo kEmotes[Emotes] = {{"", 0}, {"Wave", 2.8f}, {"Bow", 2.6f}, {"Cheer", 2.8f}, {"Clap", 3.6f}, {"Laugh", 3.4f},
+    {"Dance", 12.0f}, {"Thumbs up", 2.4f}, {"Point", 2.4f}, {"Shrug", 2.2f}, {"Come on", 2.8f}, {"Salute", 2.4f}, {"Flex", 3.2f},
+    {"Facepalm", 3.2f}, {"Cry", 4.2f}, {"Yes", 1.9f}, {"No", 2.0f}};
+constexpr int WheelSlices = 8, WheelPages = (Emotes - 1 + WheelSlices - 1) / WheelSlices;
+
 // What the avatar is doing, as blend weights that Advance() moves a little each frame.
 constexpr int FloorSamples = 5;
 constexpr float kFloorStep = .3f;                             // metres between the floor samples
@@ -67,22 +77,38 @@ struct State {
     float phase = 0;        // place in the step cycle, 0..1
     float move = 0;         // 0 standing, 1 walking, 2 running
     float sit = 0;          // 0..1
-    float wave = 0;         // 0..1
+    float wave = 0;         // 0..1: how much of the emote shows
+    int emote = Wave;       // which emote that is
+    float emoteTime = 0;    // seconds since it began
+    bool emoting = false;   // it is wanted now (Advance: a new one starts its time at 0)
+    float stride = 1;       // the step cycle's length against Cycle(move): a slow walk takes shorter steps
+    float soak = 0;         // 0..1, with sit: sitting on a pool's floor, legs out ahead, arms along the rim (a mob)
     float time = 0;         // seconds, for breathing and the wave
     // the floor's height above the avatar's own origin at z = -2, -1, 0, 1, 2 steps of kFloorStep along its facing
     float floor[FloorSamples] = {};
 };
-constexpr float kWalkCycle = 1.7f, kRunCycle = 3.2f;          // metres covered by one step cycle (two steps)
+constexpr float kWalkSpeed = 2.1f, kRunSpeed = 5.6f;          // metres a second: the lounge's walk and run (lounge_view.h Move)
+constexpr float kRunFrom = 3.6f;                              // from this speed the avatar runs
+constexpr float kWalkCycle = 1.78f, kRunCycle = 3.4f;         // metres covered by one step cycle (two steps) at those speeds
 inline float Cycle(float move) { return move <= 1 ? kWalkCycle : kWalkCycle + (kRunCycle - kWalkCycle) * (std::min)(move - 1, 1.0f); }
-inline void Advance(State& s, float dt, float speed, bool seated, bool waving) {
+// A slow walk takes shorter steps, not only slower ones: the cycle's length against Cycle(), 1 from the full walk up.
+inline float StrideAt(float speed) { return std::clamp((.9f + .42f * speed) / kWalkCycle, .56f, 1.0f); }
+// `emote`: an Emote, 0 for none (a bool works: true is the wave).
+inline void Advance(State& s, float dt, float speed, bool seated, int emote) {
     if (!std::isfinite(dt) || dt <= 0) return;
     dt = (std::min)(dt, .1f);
     if (!std::isfinite(speed) || speed < 0) speed = 0;
-    const float target = seated || speed < .4f ? 0.0f : speed < 4.5f ? 1.0f : 2.0f;
+    const float target = seated || speed < .25f ? 0.0f : speed < kRunFrom ? 1.0f : 2.0f;
     s.move += (target - s.move) * (1 - std::exp(-9 * dt));
-    s.sit += ((seated ? 1.0f : 0.0f) - s.sit) * (1 - std::exp(-7 * dt));
-    s.wave += ((waving && !seated ? 1.0f : 0.0f) - s.wave) * (1 - std::exp(-10 * dt));
-    s.phase += speed * dt / Cycle(s.move);
+    s.sit += ((seated ? 1.0f : 0.0f) - s.sit) * (1 - std::exp(-5 * dt));
+    const bool wanted = emote > NoEmote && emote < Emotes && !seated;
+    if (wanted && (!s.emoting || emote != s.emote)) { s.emote = emote; s.emoteTime = 0; }
+    s.emoting = wanted;
+    s.wave += ((wanted ? 1.0f : 0.0f) - s.wave) * (1 - std::exp(-(wanted ? 8.0f : 6.0f) * dt));
+    s.emoteTime += dt;
+    if (s.emoteTime > 3600) s.emoteTime -= 3000;
+    s.stride += (StrideAt(speed) - s.stride) * (1 - std::exp(-8 * dt));
+    s.phase += speed * dt / (Cycle(s.move) * s.stride);
     s.phase -= std::floor(s.phase);
     s.time += dt;
     if (s.time > 3600) s.time -= 3600;
@@ -166,14 +192,25 @@ inline Mat Arc(Vec3 a, Vec3 b) {
 
 // Joint angles (degrees about X, Y, Z) and the body's height offset as a fraction of the hip height. The leg
 // angles are only where the feet go when the avatar does not step (standing, sitting): Pose() solves the legs.
+// hipX / hipZ move the hips to the right / ahead (fractions of the hip height too) and leave the feet where they are:
+// the weight goes from one foot to the other. curl: degrees a knuckle of each hand's fingers (right, left).
 struct Angles {
     float a[MainJoints][3] = {};
-    float rise = 0;
+    float rise = 0, hipX = 0, hipZ = 0;
+    float curl[2] = {18, 18};
+    float thumb[2] = {.4f, .4f};  // how much of the curl the thumb takes
+    float point[2] = {0, 0};      // 0..1: the first finger stays straight
 };
 inline void Blend(Angles& into, const Angles& other, float weight) {
     for (int j = 0; j < MainJoints; ++j)
         for (int k = 0; k < 3; ++k) into.a[j][k] += (other.a[j][k] - into.a[j][k]) * weight;
     into.rise += (other.rise - into.rise) * weight;
+    into.hipX += (other.hipX - into.hipX) * weight; into.hipZ += (other.hipZ - into.hipZ) * weight;
+    for (int i = 0; i < 2; ++i) {
+        into.curl[i] += (other.curl[i] - into.curl[i]) * weight;
+        into.thumb[i] += (other.thumb[i] - into.thumb[i]) * weight;
+        into.point[i] += (other.point[i] - into.point[i]) * weight;
+    }
 }
 // Arms down from the T pose (`lower`), swung forward (`forward`, each side) and bent at the elbow.
 inline void Arms(Angles& p, float lower, float forwardR, float forwardL, float elbowR, float elbowL) {
@@ -184,11 +221,16 @@ inline void Arms(Angles& p, float lower, float forwardR, float forwardL, float e
 inline Angles Idle(float t) {
     Angles p;
     const float breath = std::sin(t * 1.6f);
-    Arms(p, 76, 3 + breath, 3 + breath, 14 + breath, 14 + breath);
-    p.a[Mune1][0] = breath;
+    // the weight drifts from one foot to the other and back; the hips tilt with it and the spine stays upright
+    const float shift = std::sin(t * .37f) + .35f * std::sin(t * .83f + 1.3f);
+    Arms(p, 77, 3 + breath + 1.5f * shift, 3 + breath - 1.5f * shift, 16 + 1.5f * breath, 14 + 1.5f * breath);
+    p.hipX = .016f * shift;
+    p.a[Koshi][2] = 1.6f * shift; p.a[Mune1][2] = -1.9f * shift; p.a[Mune2][2] = .6f * shift;
+    p.a[Mune1][0] = 1 + breath;
     p.a[SakoR][2] = 1.5f * breath; p.a[SakoL][2] = -1.5f * breath;
     p.a[Mune2][1] = 2 * std::sin(t * .45f);
-    p.a[Atama][1] = 5 * std::sin(t * .31f + 1); p.a[Atama][0] = 1.5f * std::sin(t * .53f);
+    p.a[Kubi][1] = 3 * std::sin(t * .23f + .4f);
+    p.a[Atama][1] = 5 * std::sin(t * .31f + 1) + 3 * std::sin(t * .13f); p.a[Atama][0] = 1.5f * std::sin(t * .53f); p.a[Atama][2] = -.5f * shift;
     return p;
 }
 // The body above the legs in a step cycle. The right foot lands at phase 0 and is behind half a cycle later; an
@@ -196,29 +238,282 @@ inline Angles Idle(float t) {
 inline Angles Walk(float phase) {
     Angles p;
     const float s = std::cos(phase * 6.2831853f + .9f);       // + while the right leg is ahead
-    Arms(p, 76, 2 - 20 * s, 2 + 20 * s, 20 + 10 * (std::max)(0.0f, -s), 20 + 10 * (std::max)(0.0f, s));
-    p.a[Mune1][0] = 3; p.a[Mune1][1] = 5 * s;
-    p.a[Koshi][1] = -4 * s;
-    p.a[Atama][1] = -3 * s;
+    const float over = std::cos((phase - .28f) * 6.2831853f); // + while the right foot carries the body
+    // an arm bends more as it comes forward and hangs almost straight behind
+    Arms(p, 78, 3 - 23 * s, 3 + 23 * s, 16 + 16 * (std::max)(0.0f, -s), 16 + 16 * (std::max)(0.0f, s));
+    p.hipX = .022f * over;                                    // over the foot that stands
+    p.a[Koshi][1] = -5 * s; p.a[Koshi][2] = 2.6f * over;      // the hip of the swinging leg drops a little
+    p.a[Mune1][0] = 3; p.a[Mune1][1] = 3 * s; p.a[Mune1][2] = -2.2f * over;
+    p.a[Mune2][1] = 5 * s; p.a[Mune2][2] = -.8f * over;
+    p.a[SakoR][1] = 3 * s; p.a[SakoL][1] = 3 * s;
+    p.a[Kubi][1] = -3 * s;
+    p.a[Atama][1] = -3 * s; p.a[Atama][2] = .6f * over; p.a[Atama][0] = -1;
+    p.curl[0] = p.curl[1] = 24;
     return p;
 }
 inline Angles Run(float phase) {
     Angles p;
     const float s = std::cos(phase * 6.2831853f + .9f);
-    Arms(p, 72, -34 * s, 34 * s, 80, 80);
-    p.a[Mune1][0] = 10; p.a[Mune1][1] = 8 * s;
-    p.a[Koshi][1] = -6 * s;
-    p.a[Atama][0] = -6; p.a[Atama][1] = -4 * s;
+    const float over = std::cos((phase - .2f) * 6.2831853f);
+    // the arms drive: the elbow closes as the hand comes up in front and opens as it goes back past the hip
+    Arms(p, 74, -40 * s - 6, 40 * s - 6, 92 + 16 * (std::max)(0.0f, -s) - 22 * (std::max)(0.0f, s), 92 + 16 * (std::max)(0.0f, s) - 22 * (std::max)(0.0f, -s));
+    p.hipX = .012f * over;
+    p.a[Koshi][1] = -8 * s; p.a[Koshi][2] = 2 * over;
+    p.a[Mune1][0] = 13; p.a[Mune1][1] = 5 * s; p.a[Mune1][2] = -1.5f * over;
+    p.a[Mune2][0] = 3; p.a[Mune2][1] = 8 * s;
+    p.a[SakoR][1] = 6 * s; p.a[SakoL][1] = 6 * s;
+    p.a[Kubi][0] = -5; p.a[Kubi][1] = -5 * s;
+    p.a[Atama][0] = -7; p.a[Atama][1] = -5 * s;
+    p.curl[0] = p.curl[1] = 55;
     return p;
 }
+// On a seat: a little slack in the back, the knees apart, one foot further out, the hands on the thighs. Now and
+// then the weight shifts and the head looks around.
 inline Angles Sit(float t) {
     Angles p = Idle(t);
-    Arms(p, 58, 38, 38, 62, 62);
-    for (int momo : {int(MomoR), int(MomoL)}) { p.a[momo][0] = -84; p.a[momo + 1][0] = 84; }
-    p.a[MomoR][2] = 6; p.a[MomoL][2] = -6;
-    p.a[Mune1][0] += 4;
+    const float shift = std::sin(t * .29f) + .4f * std::sin(t * .71f + 2);
+    Arms(p, 57, 36 + shift, 41 - shift, 60, 66);
+    p.hipX = 0;
+    p.a[MomoR][0] = -86; p.a[HizaR][0] = 80; p.a[MomoL][0] = -82; p.a[HizaL][0] = 90;
+    p.a[MomoR][2] = 9; p.a[MomoL][2] = -9;
+    p.a[Koshi][2] = 0; p.a[Koshi][0] = -4;
+    p.a[Mune1][0] = 7 + std::sin(t * 1.6f); p.a[Mune1][2] = 1.5f * shift; p.a[Mune2][0] = 4; p.a[Mune2][2] = -1.0f * shift;
+    p.a[Kubi][0] = -4;
+    p.a[Atama][0] = -3 + 1.5f * std::sin(t * .53f);
+    p.curl[0] = p.curl[1] = 24;
     p.rise = -.94f;                                           // the seat's top is where the avatar stands
     return p;
+}
+// Sitting on the floor of a pool: the legs out ahead and a little apart, leaning back, the arms out along the rim.
+inline Angles Soak(float t) {
+    Angles p = Idle(t);
+    Arms(p, 7, -12, -12, 10, 10);
+    for (int momo : {int(MomoR), int(MomoL)}) { p.a[momo][0] = -80; p.a[momo + 1][0] = 18; }
+    p.a[MomoR][2] = 9; p.a[MomoL][2] = -9;
+    p.a[Koshi][0] = 0; p.a[Mune2][0] = 0; p.a[Kubi][0] = 0;
+    p.a[Mune1][0] = -6 + std::sin(t * 1.6f); p.a[Mune1][2] = 0; p.a[Mune2][2] = 0;
+    p.a[Atama][0] = 6.5f + 1.5f * std::sin(t * .53f);
+    p.curl[0] = p.curl[1] = 24;
+    p.rise = -.94f;
+    return p;
+}
+
+// ---- the emotes. An arm is given by where its two bones point, in the avatar's own space (x right, y up,
+// z ahead): easier to read than joint angles, and two poses blend along the shorter way.
+inline Vec3 Unit(Vec3 v) { const float l = Length(v); return l > 1e-6f ? v * (1 / l) : Vec3{0, -1, 0}; }
+// The angles (degrees about X, Y, Z, as Euler() takes them) of a rotation.
+inline void EulerOf(const Mat& r, float out[3]) {
+    const float k = 57.29578f, sy = std::clamp(r.m[2], -1.0f, 1.0f);
+    out[1] = std::asin(sy) * k;
+    if (std::abs(sy) < .9999f) { out[0] = std::atan2(-r.m[6], r.m[10]) * k; out[2] = std::atan2(-r.m[1], r.m[0]) * k; }
+    else { out[0] = std::atan2(r.m[9], r.m[5]) * k; out[2] = 0; }
+}
+struct ArmPose {
+    bool set = false;
+    Vec3 upper{0, -1, 0}, fore{0, -1, 0};
+    float twist = 0;        // degrees the forearm and the hand turn about the forearm: -90 turns a raised palm ahead
+    float hand = 0;         // degrees the hand bends at the wrist
+};
+struct EmotePose {
+    Angles body;            // the spine, the head, the hips and the hands; laid over the pose below (Lay)
+    ArmPose arm[2];         // right, left
+};
+inline float Smooth(float a, float b, float t) { const float u = std::clamp((t - a) / (b - a), 0.0f, 1.0f); return u * u * (3 - 2 * u); }
+// 0 -> 1 from `in0` to `in1`, 1 -> 0 from `out0` to `out1`.
+inline float Hold(float t, float in0, float in1, float out0, float out1) { return Smooth(in0, in1, t) * (1 - Smooth(out0, out1, t)); }
+// `t`: seconds into the emote; `clock`: the avatar's own time (a wave that started long ago still swings).
+inline EmotePose EmoteOf(int emote, float t, float clock) {
+    EmotePose e;
+    Angles& p = e.body;
+    for (float& c : p.curl) c = -1;                           // -1: the hand stays as it is
+    const float tau = 6.2831853f;
+    auto arm = [&](int side, Vec3 upper, Vec3 fore, float twist = 0, float hand = 0) {
+        const float m = side ? -1.0f : 1.0f;                  // the left arm is given as the right one, mirrored
+        ArmPose& made = e.arm[side];
+        made.set = true;
+        made.upper = Unit({upper.x * m, upper.y, upper.z}); made.fore = Unit({fore.x * m, fore.y, fore.z});
+        made.twist = twist; made.hand = hand;
+    };
+    switch (emote) {
+    case Wave: {
+        // the elbow out at shoulder height, the forearm up and swinging from side to side, the open palm ahead
+        const float swing = std::sin(clock * 9.4f), a = (4 + 20 * swing) * 3.14159265f / 180;
+        arm(0, {.80f, -.16f, .36f}, {std::sin(a), std::cos(a), .18f}, -90, 0);
+        p.a[TeR][2] = 12 * std::sin(clock * 9.4f - 1.1f);     // the hand follows the forearm a moment later
+        p.a[SakoR][2] = 7;
+        p.a[Mune2][2] = 2.5f; p.a[Mune2][1] = -3;
+        p.a[Atama][2] = -4; p.a[Atama][1] = -4;
+        p.curl[0] = 4;
+        break;
+    }
+    case Bow: {
+        const float h = Hold(t, .1f, .8f, 1.5f, 2.3f);
+        p.a[Mune1][0] = 30 * h; p.a[Mune2][0] = 24 * h; p.a[Kubi][0] = 8 * h; p.a[Atama][0] = 10 * h;
+        p.hipZ = -.07f * h;                                   // the hips go back as the chest comes down
+        p.a[KataR][0] = -50 * h; p.a[KataL][0] = -50 * h;     // the arms keep hanging beside the legs
+        break;
+    }
+    case Cheer: {
+        // both fists up, pumped, with a small hop each time
+        const float pump = .5f - .5f * std::cos(t * tau * 1.6f), h = Hold(t, 0, .25f, 2.3f, 2.8f);
+        for (int side = 0; side < 2; ++side) arm(side, {.50f, .78f + .1f * pump, .12f}, {.22f - .1f * pump, .95f, .10f}, -90);
+        p.rise = h * (-.05f + .11f * pump);
+        p.a[Mune1][0] = -6 * h; p.a[Mune2][0] = -4 * h; p.a[Atama][0] = -9 * h;
+        p.curl[0] = p.curl[1] = 80;
+        break;
+    }
+    case Clap: {
+        const float beat = .5f + .5f * std::cos(t * tau * 3.1f), apart = .30f * (1 - beat * beat);
+        for (int side = 0; side < 2; ++side) arm(side, {.34f, -.78f, .50f}, {-.60f + apart, .42f, .68f}, -90, -12);
+        p.a[Mune1][0] = 3; p.a[Atama][0] = 3 + 2 * beat; p.a[Atama][2] = 3 * std::sin(t * 2.1f);
+        p.rise = -.008f * beat;
+        p.curl[0] = p.curl[1] = 6;
+        break;
+    }
+    case Laugh: {
+        // the shoulders and the chest shake, the head goes back, a hand on the belly
+        const float h = Hold(t, 0, .3f, 2.8f, 3.4f), shake = std::sin(t * tau * 5.2f) * h, swell = .5f + .5f * std::sin(t * tau * .55f);
+        arm(0, {.28f, -.88f, .34f}, {-.82f, .08f, .52f}, -60, 0);
+        p.a[Mune1][0] = (8 - 14 * swell) * h + 2.5f * shake; p.a[Mune2][0] = (4 - 8 * swell) * h + 2 * shake;
+        p.a[Atama][0] = (-18 * swell + 6) * h + 3 * shake;
+        p.a[SakoR][2] = 5 * h + 4 * shake; p.a[SakoL][2] = -5 * h - 4 * shake;
+        p.rise = -.012f * h * (1 + shake);
+        p.curl[0] = 12;
+        break;
+    }
+    case Dance: {
+        // one sway a second: the hips swing over one foot and the other, the knees give on the beat, the arms
+        // pump in turn and the chest turns against the hips
+        const float beat = t * tau, sway = std::sin(beat), bounce = .5f - .5f * std::cos(2 * beat), h = Smooth(0, .4f, t);
+        p.hipX = .075f * sway * h;
+        p.rise = (-.035f - .04f * bounce) * h;
+        p.a[Koshi][2] = 7 * sway * h; p.a[Koshi][1] = 10 * sway * h;
+        p.a[Mune1][2] = -6 * sway * h; p.a[Mune1][1] = -8 * sway * h; p.a[Mune2][1] = -8 * sway * h; p.a[Mune1][0] = 4 * h;
+        p.a[Kubi][2] = 3 * sway * h; p.a[Atama][0] = 6 * bounce * h - 2; p.a[Atama][1] = 7 * std::sin(beat * .5f) * h;
+        for (int side = 0; side < 2; ++side) {
+            const float up = .5f + .5f * (side ? -sway : sway), punch = .5f - .5f * std::cos(2 * beat + (side ? 3.14159265f : 0.0f));
+            arm(side, {.55f, -.55f + .55f * up, .45f}, {.05f, .55f + .35f * up, .65f - .25f * up + .15f * punch}, -70);
+        }
+        p.curl[0] = p.curl[1] = 60;
+        break;
+    }
+    case ThumbsUp: {
+        const float h = Hold(t, 0, .35f, 1.8f, 2.4f), push = Hold(t, .3f, .55f, .9f, 1.3f);
+        arm(0, {.30f, -.62f + .08f * push, .72f + .1f * push}, {.02f, .30f, .95f}, -90, 0);
+        p.a[Mune2][1] = -6 * h; p.a[Atama][0] = 7 * push; p.a[Atama][2] = -3 * h;
+        p.curl[0] = 88; p.thumb[0] = -.12f;
+        break;
+    }
+    case PointAt: {
+        const float h = Hold(t, 0, .3f, 1.9f, 2.4f), jab = Hold(t, .25f, .45f, .7f, 1.1f);
+        arm(0, {.16f, -.10f + .04f * jab, .98f}, {.10f, -.02f, 1.0f}, 0, 0);
+        p.a[Mune1][1] = -6 * h; p.a[Mune2][1] = -9 * h; p.a[SakoR][1] = -8 * h;
+        p.a[Atama][1] = 6 * h; p.a[Atama][0] = 2 * h;
+        p.curl[0] = 85; p.point[0] = 1;
+        break;
+    }
+    case Shrug: {
+        const float h = Hold(t, .05f, .45f, 1.3f, 1.9f);
+        for (int side = 0; side < 2; ++side) arm(side, {.34f, -.90f, .16f}, {.72f, .10f, .62f}, -150, -18);
+        p.a[SakoR][2] = 15 * h; p.a[SakoL][2] = -15 * h;
+        p.a[Atama][2] = 9 * h; p.a[Atama][0] = -3 * h; p.a[Mune1][0] = -2 * h;
+        p.curl[0] = p.curl[1] = 8;
+        break;
+    }
+    case Taunt: {
+        // "come on": the hand out, palm up, the fingers beckoning; the chin up, the weight back
+        const float beckon = .5f - .5f * std::cos(t * tau * 1.9f), h = Hold(t, 0, .35f, 2.2f, 2.8f);
+        arm(0, {.22f, -.56f, .78f}, {.04f, .10f + .16f * beckon, 1.0f}, -170, -14 + 30 * beckon);
+        arm(1, {.50f, -.80f, -.12f}, {-.55f, -.50f, .40f}, 0, 0);    // the other fist on the hip
+        p.a[Mune1][0] = -5 * h; p.a[Mune2][1] = -7 * h; p.a[Atama][0] = -8 * h; p.a[Atama][2] = 4 * h;
+        p.hipZ = -.02f * h; p.hipX = -.02f * h;
+        p.curl[0] = 12 + 66 * beckon; p.curl[1] = 80;
+        break;
+    }
+    case Salute: {
+        const float h = Hold(t, 0, .3f, 1.7f, 2.1f);
+        arm(0, {.74f, .10f, .46f}, {-.78f, .56f, -.04f}, -20, 0);
+        p.a[Mune1][0] = -3 * h; p.a[Mune2][0] = -2 * h; p.a[Atama][0] = -3 * h;
+        p.curl[0] = 3; p.thumb[0] = .1f;
+        break;
+    }
+    case Flex: {
+        // both arms up to the sides, the fists turned in; the pose is squeezed again and again
+        const float squeeze = .5f - .5f * std::cos(t * tau * .9f), h = Hold(t, 0, .4f, 2.6f, 3.2f);
+        for (int side = 0; side < 2; ++side) arm(side, {.96f, .16f + .06f * squeeze, .0f}, {-.38f - .16f * squeeze, .90f, .06f}, -90, 20 * squeeze);
+        p.a[Mune1][0] = -5 * h; p.a[Mune2][0] = -4 * h * squeeze; p.a[Atama][0] = -4 * h;
+        p.rise = -.02f * h * squeeze;
+        p.curl[0] = p.curl[1] = 90; p.thumb[0] = p.thumb[1] = .8f;
+        break;
+    }
+    case Facepalm: {
+        const float h = Hold(t, .05f, .6f, 2.4f, 3.1f), slow = std::sin(t * tau * .7f);
+        arm(0, {.30f, -.58f, .76f}, {-.42f, .90f, -.10f}, -100, 0);
+        p.a[Mune1][0] = 7 * h; p.a[Mune2][0] = 4 * h; p.a[Kubi][0] = 8 * h; p.a[Atama][0] = 16 * h; p.a[Atama][1] = 5 * slow * h;
+        p.curl[0] = 10;
+        break;
+    }
+    case Cry: {
+        // both hands to the eyes, the head down, the shoulders shaking with each sob
+        const float h = Hold(t, .05f, .7f, 3.4f, 4.1f), sob = (.5f + .5f * std::sin(t * tau * 1.3f)) * std::sin(t * tau * 6) * h;
+        for (int side = 0; side < 2; ++side) arm(side, {.34f, -.50f, .80f}, {-.40f, .88f, -.24f}, -100, 0);
+        p.a[Mune1][0] = 13 * h + 2 * sob; p.a[Mune2][0] = 9 * h; p.a[Kubi][0] = 8 * h; p.a[Atama][0] = 14 * h;
+        p.a[SakoR][2] = 7 * h + 4 * sob; p.a[SakoL][2] = -7 * h - 4 * sob;
+        p.rise = -.02f * h;
+        p.curl[0] = p.curl[1] = 26;
+        break;
+    }
+    case Nod: {
+        const float h = Hold(t, 0, .2f, 1.4f, 1.8f), nod = .5f - .5f * std::cos(t * tau * 1.7f);
+        p.a[Kubi][0] = 6 * nod * h; p.a[Atama][0] = (15 * nod - 3) * h; p.a[Mune2][0] = 2 * nod * h;
+        break;
+    }
+    case ShakeHead: {
+        const float h = Hold(t, 0, .2f, 1.5f, 1.9f), turn = std::sin(t * tau * 1.5f);
+        p.a[Kubi][1] = 9 * turn * h; p.a[Atama][1] = 20 * turn * h; p.a[Atama][0] = 4 * h; p.a[Mune2][1] = -2 * turn * h;
+        break;
+    }
+    default: break;
+    }
+    return e;
+}
+// Lays an emote over the pose `p` by `w`: its body angles and the hips' offsets are added, and each arm it sets is
+// swung from where it points now to where the emote wants it (the arm bones' own entries in `body` are then unused,
+// but for the hand's).
+inline void Lay(Angles& p, const EmotePose& e, float w) {
+    for (int j = 0; j < MainJoints; ++j) {
+        const bool right = j >= KataR && j < TeR, left = j >= KataL && j < TeL;
+        if ((right && e.arm[0].set) || (left && e.arm[1].set)) continue;
+        for (int k = 0; k < 3; ++k) p.a[j][k] += e.body.a[j][k] * w;
+    }
+    p.rise += e.body.rise * w; p.hipX += e.body.hipX * w; p.hipZ += e.body.hipZ * w;
+    for (int side = 0; side < 2; ++side) {
+        if (e.body.curl[side] >= 0) p.curl[side] += (e.body.curl[side] - p.curl[side]) * w;
+        p.thumb[side] += (e.body.thumb[side] - p.thumb[side]) * w;
+        p.point[side] += (e.body.point[side] - p.point[side]) * w;
+        const ArmPose& arm = e.arm[side];
+        if (!arm.set) continue;
+        const int kata = side ? KataL : KataR, ude = kata + 1, te = kata + 2;
+        const Vec3 along{side ? -1.0f : 1.0f, 0, 0};
+        // where the two bones point now
+        const Mat shoulder = Euler(p.a[kata][0], p.a[kata][1], p.a[kata][2]);
+        const Vec3 upperNow = Direction(shoulder, along);
+        const Vec3 foreNow = Direction(Mul(shoulder, Euler(p.a[ude][0], p.a[ude][1], p.a[ude][2])), along);
+        const Vec3 upper = Unit(upperNow + (arm.upper - upperNow) * w), fore = Unit(foreNow + (arm.fore - foreNow) * w);
+        const Mat turned = Arc(along, upper);
+        // the forearm's direction as its own joint sees it: the shoulder's turn taken back out
+        const Vec3 local{turned.m[0] * fore.x + turned.m[4] * fore.y + turned.m[8] * fore.z, turned.m[1] * fore.x + turned.m[5] * fore.y + turned.m[9] * fore.z,
+                         turned.m[2] * fore.x + turned.m[6] * fore.y + turned.m[10] * fore.z};
+        const float twist = arm.twist * w * .5f;
+        float found[3];
+        // from w = 0 the angles go over to the ones found here in the first eighth: no jump as an emote starts
+        const float take = (std::min)(w * 8, 1.0f);
+        EulerOf(turned, found);
+        for (int k = 0; k < 3; ++k) p.a[kata][k] += (found[k] - p.a[kata][k]) * take;
+        EulerOf(Mul(Arc(along, Unit(local)), Euler(twist, 0, 0)), found);
+        for (int k = 0; k < 3; ++k) p.a[ude][k] += (found[k] - p.a[ude][k]) * take;
+        p.a[te][0] += twist; p.a[te][2] += (side ? -1.0f : 1.0f) * arm.hand * w;
+    }
 }
 inline Angles Of(const State& s) {
     Angles p = Idle(s.time);
@@ -227,18 +522,28 @@ inline Angles Of(const State& s) {
         Angles stride = Walk(s.phase);
         if (move > 1) Blend(stride, Run(s.phase), move - 1);
         for (int j = MomoR; j < MainJoints; ++j) for (int k = 0; k < 3; ++k) stride.a[j][k] = p.a[j][k];
-        Blend(p, stride, (std::min)(move, 1.0f));
+        // a slow walk swings less
+        const float size = move > 1 ? 1.0f : std::clamp((s.stride - .5f) / .5f, .35f, 1.0f);
+        Blend(p, stride, (std::min)(move, 1.0f) * size);
     }
-    if (s.sit > 0) Blend(p, Sit(s.time), std::clamp(s.sit, 0.0f, 1.0f));
-    if (s.wave > 0) {                                         // the right hand up, the forearm swinging
-        const float w = std::clamp(s.wave, 0.0f, 1.0f);
-        const float target[2][3] = {{0, 0, 15}, {0, 0, 70 + 22 * std::sin(s.time * 9)}};
-        for (int k = 0; k < 3; ++k) {
-            p.a[KataR][k] += (target[0][k] - p.a[KataR][k]) * w;
-            p.a[UdeR][k] += (target[1][k] - p.a[UdeR][k]) * w;
+    if (s.sit > 0) {
+        const float sit = std::clamp(s.sit, 0.0f, 1.0f);
+        Blend(p, Sit(s.time), sit);
+        {   // the hands rest on the thighs, a little short of the knees
+            EmotePose hands;
+            for (float& c : hands.body.curl) c = -1;
+            for (int side = 0; side < 2; ++side) {
+                const float m = side ? -1.0f : 1.0f;
+                hands.arm[side].set = true;
+                hands.arm[side].upper = Unit({.16f * m, -.93f, .22f}); hands.arm[side].fore = Unit({-.20f * m, -.50f, .84f});
+            }
+            Lay(p, hands, sit);
         }
-        p.a[Atama][2] += (4 - p.a[Atama][2]) * w;
+        const float between = 4 * sit * (1 - sit);            // going down and getting up, the chest leans over the knees
+        p.a[Mune1][0] += 20 * between; p.a[Mune2][0] += 10 * between; p.a[Atama][0] -= 12 * between;
     }
+    if (s.soak > 0) Blend(p, Soak(s.time), std::clamp(s.soak, 0.0f, 1.0f));
+    if (s.wave > 0) Lay(p, EmoteOf(s.emote, s.emoteTime, s.time), std::clamp(s.wave, 0.0f, 1.0f));
     return p;
 }
 
@@ -252,7 +557,7 @@ struct Gait {
 };
 inline Gait GaitOf(float move) {
     const float r = std::clamp(move - 1, 0.0f, 1.0f);
-    return {.56f - .20f * r, Cycle(move), .07f + .11f * r, 32 + 20 * r, -12 + 6 * r, .05f + .04f * r};
+    return {.58f - .22f * r, Cycle(move), .06f + .16f * r, 30 + 30 * r, -14 + 8 * r, .045f + .05f * r};
 }
 // Where the ball of a foot is at `phase` of its own cycle (0: it lands): z ahead of the hips, the height above
 // the floor and the foot's pitch. While the foot is down, z falls by exactly the ground the body covers.
@@ -278,12 +583,17 @@ inline void Pose(const Skeleton& k, const State& s, Mat* out) {
     const Angles p = Of(s);
     const float move = std::clamp(s.move, 0.0f, 2.0f), sit = std::clamp(s.sit, 0.0f, 1.0f);
     const float stepping = (std::min)(move, 1.0f) * (1 - sit);            // how much the feet follow the step cycle
-    const Gait gait = GaitOf(move);
+    Gait gait = GaitOf(move);
+    {
+        const float stride = std::clamp(s.stride, .3f, 1.0f); // shorter steps, lifted less
+        gait.cycle *= stride; gait.lift *= .5f + .5f * stride; gait.toeOff *= .6f + .4f * stride;
+    }
     const float leg = Length(k.pivot[HizaR] - k.pivot[MomoR]) + Length(k.pivot[AshiR] - k.pivot[HizaR]);
     Mat root;
     {
         const float bounce = std::cos(s.phase * 12.566371f + 1.0f);       // twice a cycle
-        root.m[7] = p.rise * k.pivot[MomoR].y - stepping * leg * (gait.sink + .012f * (move > 1 ? 2.0f : 1.0f) * bounce);
+        root.m[7] = p.rise * k.pivot[MomoR].y - stepping * leg * (gait.sink + .012f * (move > 1 ? 2.6f : 1.0f) * bounce);
+        root.m[3] = p.hipX * k.pivot[MomoR].y; root.m[11] = p.hipZ * k.pivot[MomoR].y;
     }
     for (int j = 0; j < MainJoints; ++j) {
         const Mat local = About(k.pivot[j], Euler(p.a[j][0], p.a[j][1], p.a[j][2]));
@@ -297,6 +607,7 @@ inline void Pose(const Skeleton& k, const State& s, Mat* out) {
         hip[side] = Point(out[Koshi], k.pivot[momo]); knee[side] = Point(out[hiza], k.pivot[hiza]); ankle[side] = Point(out[ashi], ankleBind);
         // where the angles alone put the foot (standing, sitting), kept above the floor
         Vec3 ball = Point(out[ashi], ballBind);
+        ball.x -= root.m[3]; ball.z -= root.m[11];            // the hips' own shift leaves the feet where they stand
         float pitch = 0;
         {
             const float least = FloorAt(s, ball.z) + ballBind.y;
@@ -351,7 +662,16 @@ inline void Pose(const Skeleton& k, const State& s, Mat* out) {
         ahead[side] = (.6f + .4f * sit) * (std::max)({toKnee, .7f * toAnkle, 0.0f});   // seated it lies on the thighs
         behind[side] = .4f * (std::min)({toKnee, .7f * toAnkle, 0.0f});
     }
-    const float curl = 18 + 37 * std::clamp(move - 1, 0.0f, 1.0f) + 6 * sit;         // degrees a knuckle: a fist when running
+    // the first finger of each hand (for pointing): of the fingers that start at the hand, the one nearest the thumb
+    float first[2] = {-1e9f, -1e9f};
+    auto thumbBone = [&](int j) { const Vec3 d = k.tip[j] - k.pivot[j]; return std::abs(d.z) > std::abs(d.x); };
+    auto rootOf = [&](int j) { while (k.parent[j] >= MainJoints && k.kind[k.parent[j]] == Finger) j = k.parent[j]; return j; };
+    if (p.point[0] > 0 || p.point[1] > 0)
+        for (int j = MainJoints; j < k.count; ++j)
+            if (k.kind[j] == Finger && k.parent[j] < MainJoints && !thumbBone(j)) {
+                float& z = first[k.pivot[j].x > 0 ? 0 : 1];
+                z = (std::max)(z, k.pivot[j].z);
+            }
     const float blinkAt = std::fmod(s.time, 3.7f), blink = blinkAt < .16f ? std::sin(blinkAt * 3.14159265f / .16f) : 0.0f;
     for (int j = MainJoints; j < k.count; ++j) {
         const Mat& base = out[k.parent[j]];
@@ -390,9 +710,11 @@ inline void Pose(const Skeleton& k, const State& s, Mat* out) {
             const float size = Length(axis);
             if (size < bindLength * .05f) break;
             axis = axis * (1 / size);
-            float bend = curl;
-            if (k.pivot[j].x > 0) bend += (4 - bend) * std::clamp(s.wave, 0.0f, 1.0f);   // the open right hand waves
-            if (std::abs(span.z) > std::abs(span.x)) bend *= .4f;                     // the thumb lies across
+            const int hand = k.pivot[j].x > 0 ? 0 : 1;        // right, left
+            float bend = p.curl[hand];
+            const int start = rootOf(j);
+            if (thumbBone(start)) bend *= p.thumb[hand];      // the thumb lies across
+            else if (p.point[hand] > 0 && k.pivot[start].z >= first[hand] - .004f) bend += (3 - bend) * p.point[hand];
             out[j] = Mul(base, About(k.pivot[j], Turn(axis, bend)));
             break;
         }

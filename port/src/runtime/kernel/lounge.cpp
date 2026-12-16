@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "lounge.h"
 #include "lounge_view.h"
+#include "button_prompts.h"
 #include "display_settings.h"
 #include "menu_host.h"
 #include "net_transport.h"
@@ -24,6 +25,13 @@
 #include <thread>
 #include <vector>
 
+namespace online2v2 {                                      // online_2v2_team.cpp, online_2v2_pick.cpp: character select
+uint32_t SelectCursor(int side);
+bool Selecting();
+int ScreenSide(uint8_t* base);
+uint16_t SelectStep(uint8_t* base, int cell, int target);
+}
+
 namespace lounge {
 namespace {
 
@@ -33,6 +41,7 @@ constexpr int kCabinets = 20, kMaxMembers = 32, kRows = 8;  // kRows: menu_doc.c
 constexpr size_t kChatLength = 80, kChatKept = 20;
 constexpr int64_t kPingMs = 2000, kMemberTimeoutMs = 10000, kHostTimeoutMs = 12000, kSnapshotMs = 3000;
 constexpr int64_t kMigrateJoinMs = 12000;                  // a host migration: how long the elected game has to answer
+constexpr int kPickPresses = 90;                           // the same fighters again: presses in one character select, at most
 constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kStart = 0x0010, kA = 0x1000, kB = 0x2000, kX = 0x4000;
 // A Result's winner: the match never started (its pinned search failed or was cancelled) - the host reopens the
 // cabinet with both players seated. Never a peer id; a host of an older version takes it as "winner not known".
@@ -55,7 +64,10 @@ const char* const kMatchResultMenu = "MenuRankMatchResult";           // (name c
 //  fallback should the cursor read -1, it assumes the cursor starts on row 0)
 constexpr int kReturnToMenuPlace = 3;
 
-enum Msg : uint8_t { Hello = 1, Snapshot = 2, Chat = 3, ChatOut = 4, Act = 5, Bye = 6, Start = 7, Result = 8, Closed = 9, Ping = 10 };
+// Pose (to the host) and Poses (from it): where the avatars stand in the courtyard (lounge_pose.h), picture only.
+// A build without them drops both (an unknown message is ignored), so the version stays.
+enum Msg : uint8_t { Hello = 1, Snapshot = 2, Chat = 3, ChatOut = 4, Act = 5, Bye = 6, Start = 7, Result = 8, Closed = 9, Ping = 10,
+                     PoseMsg = 11, PosesMsg = 12 };
 enum Action : uint8_t { Sit = 1, Leave = 2, Ready = 3 };
 enum CabinetState : uint8_t { Open = 0, Playing = 1 };
 
@@ -123,8 +135,17 @@ struct Cabinet
     uint64_t winner = 0;
     int reports = 0;
     int64_t firstReportMs = 0;
+    // the host: the same two play again (AgainLocked). againMs: when their last match ended (0: no next match
+    // planned); againBothMs: since when both are back in the lounge (0: not yet); againSeat: who they are
+    int64_t againMs = 0, againBothMs = 0;
+    uint64_t againSeat[2] = {};
 };
-struct Member { uint64_t peer = 0; std::string name; int64_t heardMs = 0; };
+struct Member
+{
+    uint64_t peer = 0; std::string name; int64_t heardMs = 0;
+    lounge_pose::Pose pose;                               // its avatar in the courtyard, as last told
+    int64_t poseMs = 0;                                   // when (0: never)
+};
 struct ChatLine { std::string name, text; };
 enum class Phase { Off, Searching, Joining, In };
 // The walk from the lounge to a cabinet's match and back (main thread).
@@ -163,6 +184,7 @@ struct State
     int resultCab = -1;
     uint32_t resultMatch = 0;
     uint64_t resultWinner = 0;
+    bool posesDirty = false;                              // the host: a pose came since the last Poses
 } g;
 std::mutex g_m;
 std::atomic<bool> g_searchRunning{ false };
@@ -236,9 +258,49 @@ void FillLocked(Cabinet& c)
 }
 void ChatLocked(const std::string& name, const std::string& text, std::vector<Out>& out);
 
+// Two players alone at a cabinet keep playing: after their match the next one starts by itself, once both are back
+// in the lounge (each one's pose says so, lounge_pose.h: a build that sends none gets no next match and presses
+// Ready as before) and kAgainMs have passed, the time to press X. It ends when one of them leaves the cabinet. With
+// a queue the cabinet rotates instead (FinishLocked). The plan shows in the cabinet's `last` text (kAgainMark), which
+// is how the other games know it without a new snapshot field.
+constexpr int64_t kAgainMs = 12000, kAgainGiveUpMs = 120000;
+const char* const kAgainMark = " / NEXT MATCH SOON";      // lounge_view.h Again() looks for it
+void CancelAgainLocked(Cabinet& c)
+{
+    c.againMs = c.againBothMs = 0;
+    if (const size_t at = c.last.find(kAgainMark); at != std::string::npos) c.last.erase(at);
+}
+void StartLocked(int i, std::vector<Out>& out);
+// True: a cabinet changed (a snapshot is due).
+bool AgainLocked(int64_t t, std::vector<Out>& out)
+{
+    bool changed = false;
+    for (int i = 0; i < kCabinets; ++i)
+    {
+        Cabinet& c = g.cab[i];
+        if (!c.againMs) continue;
+        const Member* a = MemberOf(c.seat[0]);
+        const Member* b = MemberOf(c.seat[1]);
+        if (c.state != Open || c.seat[0] != c.againSeat[0] || c.seat[1] != c.againSeat[1] || !a || !b || t - c.againMs > kAgainGiveUpMs)
+        {
+            std::fprintf(stderr, "[lounge] cabinet %s: no next match (a player left the cabinet or did not come back)\n", CabinetName(i).c_str());
+            CancelAgainLocked(c);
+            changed = true;
+            continue;
+        }
+        if (a->poseMs <= c.againMs || b->poseMs <= c.againMs) continue;      // one is still on the way back
+        if (!c.againBothMs) c.againBothMs = t;
+        if (t - c.againBothMs < kAgainMs) continue;
+        std::fprintf(stderr, "[lounge] cabinet %s: the same two play again\n", CabinetName(i).c_str());
+        StartLocked(i, out);
+        changed = true;
+    }
+    return changed;
+}
 void StartLocked(int i, std::vector<Out>& out)
 {
     Cabinet& c = g.cab[i];
+    CancelAgainLocked(c);
     c.state = Playing;
     ++c.match;
     c.winner = 0;
@@ -282,6 +344,14 @@ void FinishLocked(int i, std::vector<Out>& out)
         if (loser) c.queue.push_back(loser);
         FillLocked(c);
     }
+    else if (c.seat[0] && c.seat[1])
+    {
+        // nobody waits: the same two play again (AgainLocked)
+        c.againMs = NowMs();
+        c.againBothMs = 0;
+        c.againSeat[0] = c.seat[0]; c.againSeat[1] = c.seat[1];
+        c.last += kAgainMark;
+    }
     (void)out;
 }
 
@@ -296,6 +366,7 @@ void ReopenLocked(int i)
     c.winner = 0;
     c.reports = 0;
     c.firstReportMs = 0;
+    CancelAgainLocked(c);
     for (int s = 0; s < 2; ++s)
         if (c.seat[s] && !MemberOf(c.seat[s])) c.seat[s] = 0;
     FillLocked(c);
@@ -330,6 +401,16 @@ void HostHandleLocked(uint64_t from, Msg type, Reader& r, std::vector<Out>& out)
         else std::fprintf(stderr, "[lounge] %s (%016llX) re-attached\n", NameOf(from).c_str(), (unsigned long long)from);
         changed = true;
         break;
+    }
+    case PoseMsg:
+    {
+        uint8_t wire[lounge_pose::WireSize];
+        for (uint8_t& b : wire) b = r.U8();
+        lounge_pose::Pose pose;
+        if (!r.ok || !lounge_pose::Read(wire, sizeof(wire), pose)) return;
+        for (Member& m : g.members)
+            if (m.peer == from) { m.pose = pose; m.poseMs = NowMs(); g.posesDirty = true; }
+        return;
     }
     case Ping:
         // a game this host timed out still pings: a snapshot without it makes it say Hello again
@@ -449,6 +530,8 @@ bool ApplySnapshotLocked(Reader& r)
         for (uint64_t& q : c.queue) q = r.U64();
     }
     if (!r.ok) return false;
+    for (Member& m : members)                             // the poses are not in a snapshot: kept
+        if (const Member* old = MemberOf(m.peer)) { m.pose = old->pose; m.poseMs = old->poseMs; }
     g.members = std::move(members);
     for (int i = 0; i < kCabinets; ++i) g.cab[i] = std::move(cab[i]);
     // the kept report is done with once its cabinet no longer plays that match
@@ -605,6 +688,15 @@ struct Ui
     std::atomic<uint16_t> mask{ 0xFFFF };
     bool typing = false;
     bool grid = true, overlayInput = false;
+    bool courtyardShown = false;                          // this stay in the lounge has opened the courtyard by itself
+    // Walking: the speed goes up and down over a moment, and keeps its last heading while it runs out.
+    float speed = 0, headingX = 0, headingZ = 1;
+    bool runLock = false;                                 // the left stick's click: run until the stick is let go
+    // The emote wheel (lounge_anim.h kEmotes): open, opened by the pad's trigger (its release plays), the slice under
+    // the stick (-1 none) and the page.
+    bool wheel = false, wheelPad = false, wheelHeld = false;
+    int wheelSel = -1, wheelPage = 0;
+    uint32_t digits = 0;                                  // keys 1..8, held
     bool fighterMenu = false;                             // the fighter menu (lounge_fighters.h) and its cursor
     int fighterSel = 0;
     uint32_t fighterBefore = 0;                           // the fighter to go back to when the menu is cancelled
@@ -636,6 +728,22 @@ struct Ui
     int64_t offSinceMs = 0;
     Walk lastWalk = Walk::None;                           // the walk as the last frame left it (its end ends the pin)
     int64_t nextPingMs = 0, nextSnapshotMs = 0, nextPublishMs = 0;
+    int64_t nextPosesMs = 0, nextPosesAllMs = 0;          // the host: Poses to everyone
+    // The same fighters again (PicksFrame): the cells the player's picks were made on in the last character select
+    // of a cabinet match are chosen again in the next one by the port's presses, unless the player turned that off
+    // to pick anew (R / BACK in the lounge).
+    bool keepFighters = true;
+    int pick[2] = { -1, -1 };                             // the remembered cells (character select's grid)
+    int pickCount = 0;                                    // how many picks that select took (1 SOLO, 2 TAG; 0: none remembered)
+    int picksSeen = 0;                                    // the picks made in the select running now
+    int pickPresses = 0;                                  // presses made in it for the remembered fighters (capped)
+    int64_t pickPressAt = 0;
+    uint32_t pickState = ~0u;                             // the cursor's state as last logged
+    bool pickDone = false;                                // its remembered picks were all made (logged once)
+    bool pickReplay = false;                              // this match's select picks the remembered fighters (decided at its start)
+    uint64_t lastOpponent = 0;                            // of this game's last cabinet match (0: none, or it left the cabinet)
+    int64_t nextPoseMs = 0, poseSentMs = 0;               // this game's own Pose to the host
+    lounge_pose::Pose poseSent;
 } ui;
 
 std::string Two(int i) { return std::string(i < 10 ? "0" : "") + std::to_string(i); }
@@ -755,6 +863,7 @@ lounge_view::View LoungeView()
     view.grid = ui.grid;
     view.selected = ui.selected;
     view.fighterMenu = ui.fighterMenu;
+    view.wheel = ui.wheel && !ui.grid; view.wheelSel = ui.wheelSel; view.wheelPage = ui.wheelPage;
     view.fighterSel = ui.fighterSel;
     view.fighterHave = ui.fighterHave;
     view.fighter = lounge_fighters::EntryOf(ui.fighterMenu ? ui.fighterBefore : lounge_view::state::fighter.load());
@@ -818,14 +927,14 @@ void CabinetAction(int i, bool leave, bool queueOnly = false)
 void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
 {
     enum : uint32_t { UpKey=1, DownKey=2, LeftKey=4, RightKey=8, AcceptKey=16, BackKey=32,
-        TabKey=64, LeaveKey=128, ChatKey=256, InteractKey=512, QueueKey=1024, EmoteKey=2048, FighterKey=4096 };
+        TabKey=64, LeaveKey=128, ChatKey=256, InteractKey=512, QueueKey=1024, EmoteKey=2048, FighterKey=4096, KeepKey=8192 };
     DWORD pid = 0;
     if (HWND front = GetForegroundWindow()) GetWindowThreadProcessId(front, &pid);
     const bool focused = pid == GetCurrentProcessId();
     auto down = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
-    const int vk[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_TAB, 'X', 'C', 'E', 'Q', 'G', 'F'};
+    const int vk[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_TAB, 'X', 'C', 'E', 'Q', 'G', 'F', 'R'};
     uint32_t held = 0;
-    for (int i = 0; i < 13; ++i) if (down(vk[i])) held |= 1u << i;
+    for (int i = 0; i < 14; ++i) if (down(vk[i])) held |= 1u << i;
     const uint32_t hit = ui.overlayInput ? held & ~ui.keys : 0;
     ui.keys = held;
     const bool devKey = down(VK_F3);
@@ -848,6 +957,10 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     ui.mask = idle ? 0 : uint16_t(0xFFFF);
     if (!idle || !focused) return;
     auto view = LoungeView();
+    // into the lounge: straight to the courtyard when it is drawn (the cabinet list is one button away)
+    // (once per stay, as soon as both the lounge and the courtyard's renderer are there)
+    if (!view.connected) ui.courtyardShown = false;
+    else if (view.native && !ui.courtyardShown) { ui.grid = false; ui.courtyardShown = true; }
     int seatCab = -1, seatSlot = -1;
     for (int i = 0; i < kCabinets; ++i)
         if (view.cards[i].mine >= 0) { seatCab = i; seatSlot = view.cards[i].mine; break; }
@@ -862,6 +975,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         ui.local.position = lounge_view::StandUp(ui.local.position, lounge_view::CabinetFacing(ui.seatCab),
             lounge_level::Active().seatStandOff);
     }
+    if (seatCab < 0) ui.lastOpponent = 0;                 // off the cabinet: the next match there picks anew
     ui.seatCab = seatCab; ui.seatSlot = seatSlot;
     ui.local.seated = seatCab >= 0;
     const bool back = (hit & BackKey) || (pressed & kB);
@@ -891,6 +1005,52 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         lounge_view::state::fighterMenu = ui.fighterMenu;
         return;
     }
+    // The emote wheel takes every press while it is open. Pad: hold the left trigger, point the left stick at a
+    // slice, let the trigger go. Keyboard: G opens it, 1..8 play a slice, Left / Right choose and Enter (or G again)
+    // plays. LB / RB or Up / Down turn the page. Back closes it.
+    float stickX = 0, stickY = 0, leftTrigger = 0, rightTrigger = 0;
+    HostControllerAnalog(stickX, stickY, leftTrigger, rightTrigger);
+    {
+        const bool held = leftTrigger > .4f, opened = held && !ui.wheelHeld;
+        ui.wheelHeld = held;
+        uint32_t digits = 0;
+        for (int i = 0; i < lounge_anim::WheelSlices; ++i) if (down('1' + i)) digits |= 1u << i;
+        const uint32_t digitHit = digits & ~ui.digits;
+        ui.digits = digits;
+        const bool standing = view.connected && !ui.grid && seatCab < 0 && ui.local.bench < 0;
+        if (ui.wheel && !standing) ui.wheel = false;
+        if (ui.wheel)
+        {
+            bool play = false, close = back;
+            if (std::hypot(stickX, stickY) > .55f)
+            {
+                const float slice = 6.2831853f / lounge_anim::WheelSlices;
+                const int at = int(std::floor(std::atan2(stickX, stickY) / slice + .5f));     // 0 at the top, clockwise
+                ui.wheelSel = (at % lounge_anim::WheelSlices + lounge_anim::WheelSlices) % lounge_anim::WheelSlices;
+            }
+            if (const int turn = int(bool(hit & RightKey)) - int(bool(hit & LeftKey)))
+                ui.wheelSel = ui.wheelSel < 0 ? 0 : (ui.wheelSel + turn + lounge_anim::WheelSlices) % lounge_anim::WheelSlices;
+            if (const int page = int(bool((hit & DownKey) || (pressed & 0x0200))) - int(bool((hit & UpKey) || (pressed & 0x0100))))
+                ui.wheelPage = (ui.wheelPage + page + lounge_anim::WheelPages) % lounge_anim::WheelPages;
+            for (int i = 0; i < lounge_anim::WheelSlices; ++i) if (digitHit & (1u << i)) { ui.wheelSel = i; play = true; }
+            if ((hit & (AcceptKey | InteractKey | EmoteKey)) || (pressed & kA)) { if (ui.wheelSel < 0) ui.wheelSel = 0; play = true; }
+            if (ui.wheelPad && !held) { if (ui.wheelSel >= 0) play = true; else close = true; }
+            const int emote = 1 + ui.wheelPage * lounge_anim::WheelSlices + ui.wheelSel;
+            if (play && ui.wheelSel >= 0 && emote < lounge_anim::Emotes)
+            {
+                ui.local.emoteId = emote;
+                ui.local.emote = lounge_anim::kEmotes[emote].seconds;
+                close = true;
+            }
+            if (close) ui.wheel = false;
+            return;
+        }
+        if (standing && !ui.fighterMenu && (opened || (hit & EmoteKey)))
+        {
+            ui.wheel = true; ui.wheelPad = opened; ui.wheelSel = -1; ui.speed = 0;
+            return;
+        }
+    }
     if ((hit & FighterKey) || (pressed & 0x0100))
     {
         ui.fighterHave = lounge_fighters::Installed();
@@ -901,6 +1061,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         return;
     }
     if ((hit & TabKey) || (pressed & 0x8000)) { ui.grid = !ui.grid; return; }
+    if ((hit & KeepKey) || (pressed & 0x0020)) ui.keepFighters = !ui.keepFighters;      // R / BACK: the same fighters next match, or pick anew
     if (back)
     {
         if (!ui.grid) { ui.grid = true; return; }
@@ -929,17 +1090,29 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         else if ((hit & LeaveKey) || (pressed & kX)) CabinetAction(ui.selected, true);
         return;
     }
-    ui.local.cameraYaw += (float(down(VK_RIGHT))-float(down(VK_LEFT))) * (std::min)(dt, .1f) * 1.8f;
+    ui.local.cameraYaw += (float(down(VK_RIGHT))-float(down(VK_LEFT)) + HostControllerRightStickX()) * (std::min)(dt, .1f) * 1.8f;
+    // The left stick walks as far as it is pushed; the keys and the D-pad walk at the full pace. Run: Shift, the
+    // right trigger held, or a click of the left stick (until the stick is let go).
     const uint16_t buttons = HostPhysicalControllerButtons();
-    float x = float(down('D') || (buttons & 0x0008)) - float(down('A') || (buttons & 0x0004));
-    float z = float(down('W') || (buttons & kUp)) - float(down('S') || (buttons & kDown));
-    if (x != 0 || z != 0)
+    float x = stickX, z = stickY, amount = std::clamp(std::hypot(stickX, stickY), .3f, 1.0f);
+    if (x == 0 && z == 0)
+    {
+        x = float(down('D') || (buttons & 0x0008)) - float(down('A') || (buttons & 0x0004));
+        z = float(down('W') || (buttons & kUp)) - float(down('S') || (buttons & kDown));
+        amount = 1;
+    }
+    const bool moving = x != 0 || z != 0;
+    if (pressed & 0x0040) ui.runLock = !ui.runLock;
+    if (!moving) ui.runLock = false;
+    const bool sprint = down(VK_SHIFT) || rightTrigger > .4f || ui.runLock;
+    if (moving)
     {
         if (seatCab >= 0)
         {
             const auto& c = view.cards[seatCab];
             if (c.status != lounge_view::CabinetStatus::Playing && (c.players[0].empty() || c.players[1].empty()))
                 CabinetAction(seatCab, true);
+            ui.speed = 0;
             return;
         }
         if (ui.local.bench >= 0)
@@ -948,10 +1121,18 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
                 lounge_level::Active().benchStandOff);
             ui.local.bench = -1;
         }
-        lounge_view::Move(ui.local, x, z, down(VK_SHIFT), dt);
+        const float length = std::hypot(x, z);
+        ui.headingX = x / length; ui.headingZ = z / length;
+    }
+    {
+        // the pace is reached over a moment and runs out over a shorter one: no start or stop on the spot
+        const float wanted = moving ? (sprint ? lounge_anim::kRunSpeed : lounge_anim::kWalkSpeed * amount) : 0.0f;
+        const float step = (std::min)((std::max)(dt, 0.0f), .1f);
+        ui.speed += (wanted - ui.speed) * (1 - std::exp(-(wanted > ui.speed ? 7.0f : 12.0f) * step));
+        if (seatCab >= 0 || ui.local.bench >= 0 || (!moving && ui.speed < .25f)) ui.speed = 0;
+        if (ui.speed > 0) lounge_view::MoveAt(ui.local, ui.headingX, ui.headingZ, ui.speed, dt);
     }
     ui.local.emote = (std::max)(0.0f, ui.local.emote - dt);
-    if ((hit & EmoteKey) && seatCab < 0 && ui.local.bench < 0) ui.local.emote = 2.5f;
     int nearest = lounge_view::NearestCabinet(ui.local.position);
     if (nearest >= 0) ui.selected = nearest;
     if ((hit & LeaveKey) || (pressed & kX)) { CabinetAction(ui.selected, true); return; }
@@ -1125,9 +1306,72 @@ void StartAbort(const char* why, bool report)
 // there, A), then QUICK MATCH (A), then BEGIN SEARCH (A); the players pick their fighters and the search finds the
 // cabinet opponent alone (ranked::PlanLoungeMatch). After the match: back to the ONLINE MODE menu (B, a question's
 // first answer A) and into the lounge.
+// Character select of a cabinet match, every frame: remembers the cells the player picked, and picks them again in
+// the next select (the cursor object's words are MEASURED in online_2v2_pick.cpp: +0x38 its cell, +0x154 the picks made,
+// +312 its state: 1 / 2 the TAG / SOLO window, 19 picking). The port's presses walk the cursor to each remembered cell
+// by the grid's own neighbours and confirm it. The TAG / SOLO window is answered with A: the game's own cursor there
+// (NOT measured whether it starts on the last choice).
+void PicksFrame(uint8_t* base, int64_t t)
+{
+    if (!online2v2::Selecting()) return;
+    const int side = online2v2::ScreenSide(base);
+    const uint32_t cursor = side >= 0 ? online2v2::SelectCursor(side) : 0;
+    if (!cursor) return;
+    const int cell = int32_t(GRead32(base, cursor + 0x38)), picks = int32_t(GRead32(base, cursor + 0x154));
+    const uint32_t state = GRead32(base, cursor + 312);
+    if (state != ui.pickState)
+    {
+        std::fprintf(stderr, "[lounge] character select: state %u, cell %d, %d picks\n", state, cell, picks);
+        ui.pickState = state;
+    }
+    const bool replay = ui.pickReplay && !ui.pickDone;
+    if (picks > ui.picksSeen && picks >= 1 && picks <= 2)
+    {
+        if (!ui.pickReplay)
+        {
+            // the player's own pick: remembered
+            ui.pick[picks - 1] = cell;
+            if (picks == 1) ui.pick[1] = -1;
+            ui.pickCount = picks;
+            std::fprintf(stderr, "[lounge] character select: pick %d on cell %d remembered\n", picks, cell);
+        }
+        else if (picks >= ui.pickCount)
+        {
+            ui.pickDone = true;
+            std::fprintf(stderr, "[lounge] character select: the same fighters picked (cells %d, %d)\n", ui.pick[0], ui.pick[1]);
+        }
+    }
+    ui.picksSeen = picks;
+    if (!replay || ui.pickDone || t < ui.pickPressAt || ui.pickPresses >= kPickPresses) return;
+    if (state == 1 || state == 2)
+    {
+        HostPulseButtons(kA);
+        ++ui.pickPresses;
+        ui.pickPressAt = t + 900;
+        return;
+    }
+    if (state != 19 || picks < 0 || picks >= ui.pickCount) return;
+    const int target = ui.pick[picks];
+    if (target < 0) return;
+    if (cell != target)
+    {
+        const uint16_t step = online2v2::SelectStep(base, cell, target);
+        if (!step) return;
+        HostPulseButtons(step);
+        ui.pickPressAt = t + 180;
+    }
+    else
+    {
+        HostPulseButtons(kA);
+        ui.pickPressAt = t + 700;
+    }
+    ++ui.pickPresses;
+}
+
 void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
 {
     const int64_t t = NowMs();
+    if (ui.walk == Walk::InMatch) PicksFrame(base, t);
     // Walk::Abort never gives up: the walk's end would end the pin while the search may still run (a stranger's room)
     if (ui.walk != Walk::None && ui.walk != Walk::InMatch && ui.walk != Walk::Abort && t > ui.walkUntilMs)
     {
@@ -1191,7 +1435,9 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
             if (ui.searchPresses > 0 && ui.candidate != kQuickMatchFrame && ui.candidateFrames >= 8)
             {
                 ui.walk = Walk::InMatch;
-                std::fprintf(stderr, "[lounge] left BEGIN SEARCH's page (now '%s'): in the match\n", ui.candidate.c_str());
+                ui.nextPulseMs = t + 2500;                // character select comes up
+                std::fprintf(stderr, "[lounge] left BEGIN SEARCH's page (now '%s'): in the match%s\n", ui.candidate.c_str(),
+                             ui.pickReplay ? " (the same fighters are picked here)" : "");
             }
             else if (menu_host::WindowShowing(ctx, base)) { HostPulseButtons(kA); ui.nextPulseMs = t + 1200; }
             else if (ui.candidate == kQuickMatchFrame && t - ui.frameSinceMs >= 1200 && ui.searchPresses < 3)   // a menu just shown ignores presses for a moment
@@ -1251,6 +1497,7 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
                 std::lock_guard l(g_m);
                 started = g.matchCab >= 0 && g.matchStarted;
             }
+
             // a started match whose end never came (no MatchOver: its session ended unseen): back on the ONLINE MODE menu
             // for 3 s, or on the main menu, the walk ends there - into the lounge, or (main menu) out of it
             if (started && !menu_host::WindowShowing(ctx, base) &&
@@ -1592,10 +1839,34 @@ void Upkeep()
                     FinishLocked(i, out);
                     changed = true;
                 }
+            changed |= AgainLocked(t, out);
             if (changed || t >= ui.nextSnapshotMs)
             {
                 BroadcastLocked(SnapshotLocked(), out);
                 ui.nextSnapshotMs = t + kSnapshotMs;
+            }
+            // the avatars' poses, to everyone: soon after one changed, and all of them once a second (a new member,
+            // and one that stopped sending drops out)
+            if ((g.posesDirty && t >= ui.nextPosesMs) || t >= ui.nextPosesAllMs)
+            {
+                Writer w(PosesMsg);
+                const size_t countAt = w.b.size();
+                w.U8(0);
+                int count = 0;
+                for (const Member& m : g.members)
+                {
+                    if (!m.poseMs || t - m.poseMs > lounge_pose::kStaleMs) continue;
+                    uint8_t wire[lounge_pose::WireSize];
+                    lounge_pose::Write(m.pose, wire);
+                    w.U64(m.peer);
+                    for (uint8_t b : wire) w.U8(b);
+                    ++count;
+                }
+                w.b[countAt] = uint8_t(count);
+                BroadcastLocked(w, out);
+                g.posesDirty = false;
+                ui.nextPosesMs = t + lounge_pose::kSendMs;
+                ui.nextPosesAllMs = t + lounge_pose::kKeepMs;
             }
             if (changed || t >= ui.nextPublishMs)
             {
@@ -1613,6 +1884,61 @@ void Upkeep()
         n.lines = { "The lounge closed: its host left." };
         toast::Show(n, 5000);
     }
+}
+
+// This game's avatar, to the host: when it changed (at most ten times a second) and once a second while it stands.
+void SendPose()
+{
+    const int64_t t = NowMs();
+    if (t < ui.nextPoseMs) return;
+    lounge_pose::Pose pose;
+    pose.position = ui.local.position;
+    pose.yaw = ui.local.yaw;
+    pose.seated = ui.local.seated || ui.local.bench >= 0;
+    pose.waving = ui.local.emote > 0;
+    pose.emote = pose.waving ? uint8_t(std::clamp(ui.local.emoteId, 1, int(lounge_anim::Emotes) - 1)) : uint8_t(0);
+    pose.fighter = lounge_view::state::fighter.load();
+    if (!lounge_pose::Differs(pose, ui.poseSent) && t - ui.poseSentMs < lounge_pose::kKeepMs) return;
+    ui.nextPoseMs = t + lounge_pose::kSendMs;
+    ui.poseSentMs = t;
+    ui.poseSent = pose;
+    uint8_t wire[lounge_pose::WireSize];
+    lounge_pose::Write(pose, wire);
+    Writer w(PoseMsg);
+    for (uint8_t b : wire) w.U8(b);
+    Request(w);
+}
+// The other players, for the presenter: one seated at a cabinet is on its seat (the host's snapshot says so, also
+// during its match and for a build that sends no pose); anyone else where its last pose put it, while that is fresh.
+void PublishRemotes()
+{
+    lounge_pose::Remotes remotes;
+    {
+        std::lock_guard l(g_m);
+        const int64_t t = NowMs();
+        if (g.phase == Phase::In && lounge_level::Active().native)
+            for (const Member& m : g.members)
+            {
+                if (m.peer == Self() || remotes.count >= lounge_pose::MaxRemotes) continue;
+                lounge_pose::Remote remote;
+                remote.peer = m.peer;
+                remote.pose = m.pose;
+                bool shown = m.poseMs && t - m.poseMs <= lounge_pose::kStaleMs;
+                if (!shown) remote.pose.waving = false;
+                for (int i = 0; i < kCabinets; ++i)
+                    if (const int seat = SeatOf(g.cab[i], m.peer); seat >= 0)
+                    {
+                        remote.pose.position = lounge_view::SeatPosition(i, seat);
+                        remote.pose.yaw = lounge_view::CabinetFacing(i) + lounge_view::Pi;
+                        remote.pose.seated = true;
+                        shown = true;
+                    }
+                if (!shown) continue;
+                std::snprintf(remote.name, sizeof(remote.name), "%s", m.name.c_str());
+                remotes.list[remotes.count++] = remote;
+            }
+    }
+    lounge_view::PublishRemotes(remotes);
 }
 
 } // namespace
@@ -1691,6 +2017,24 @@ void PeerMessage(uint64_t from, const uint8_t* data, size_t size)
                                          g.resultMatch, (unsigned long long)g.resultWinner);
                         }
                     }
+                }
+                break;
+            }
+            case PosesMsg:
+            {
+                // every pose the host knows; a member it leaves out has none any more
+                const int64_t t = NowMs();
+                const int count = r.U8();
+                for (Member& m : g.members) m.poseMs = 0;
+                for (int k = 0; k < count && r.ok; ++k)
+                {
+                    const uint64_t peer = r.U64();
+                    uint8_t wire[lounge_pose::WireSize];
+                    for (uint8_t& b : wire) b = r.U8();
+                    lounge_pose::Pose pose;
+                    if (!r.ok || !lounge_pose::Read(wire, sizeof(wire), pose)) break;
+                    for (Member& m : g.members)
+                        if (m.peer == peer) { m.pose = pose; m.poseMs = t; }
                 }
                 break;
             }
@@ -1823,7 +2167,8 @@ void Frame(PPCContext& ctx, uint8_t* base)
         uint64_t opponent = 0, winner = 0;
         {
             std::lock_guard l(g_m);
-            if (g.startPending)
+            // not while this game still walks back from its last match (the next one at the same cabinet): it waits
+            if (g.startPending && ui.walk == Walk::None)
             {
                 g.startPending = false;
                 start = true;
@@ -1849,6 +2194,9 @@ void Frame(PPCContext& ctx, uint8_t* base)
         if (start)
         {
             ranked::PlanLoungeMatch(opponent);
+            ui.lastOpponent = opponent;
+            ui.pickPresses = 0; ui.picksSeen = 0; ui.pickDone = false; ui.pickState = ~0u;
+            ui.pickReplay = ui.keepFighters && ui.pickCount > 0;
             ui.walk = Walk::LeavePage;
             ui.pendingPageLogged = false;
             ui.walkUntilMs = NowMs() + 30000;
@@ -1942,7 +2290,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
             ui.viewTickMs = 0;
             {
                 std::lock_guard l(g_m);
-                if (g.phase == Phase::Off) { ui.local = {}; ui.grid = true; ui.selected = 0; ui.seatCab = -1; }
+                if (g.phase == Phase::Off) { ui.local = {}; ui.grid = true; ui.selected = 0; ui.seatCab = -1; ui.lastOpponent = 0; }
             }
             Enter();
         }
@@ -1966,12 +2314,16 @@ void Frame(PPCContext& ctx, uint8_t* base)
         ui.fighterMenu = false;
         lounge_view::state::fighterMenu = false;
     }
+    PublishRemotes();
     if (!ui.pageUp || ui.walk != Walk::None)
         lounge_view::Publish({});
     else
     {
+        SendPose();
         auto view = LoungeView();
         view.visible = view.visible && !menu_host::WindowShowing(ctx, base) && frame == reported && ui.settle == 0;
+        view.prompts = int(button_prompts::Current());
+        view.keepFighters = ui.keepFighters;
         lounge_view::PublishAvatar(ui.local);
         lounge_view::Publish(view);
     }

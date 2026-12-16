@@ -14,12 +14,14 @@ import export_lounge
 import generate_architecture
 import generate_cabinets
 import generate_collision
+import generate_jacuzzi
 
 
 def work(a):
     common.reset()
     generate_architecture.build()
     generate_cabinets.build()
+    generate_jacuzzi.build()
     generate_collision.build()
     bpy.context.view_layer.update()
     Path(a["blend"]).parent.mkdir(parents=True, exist_ok=True)

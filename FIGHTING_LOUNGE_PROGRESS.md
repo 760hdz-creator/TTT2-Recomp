@@ -164,6 +164,73 @@ Background, only if needed: `FIGHTING_LOUNGE_TECHNICAL_AUDIT.md`.
     blossom sizes, five pine heights), each tree turned by its name. Cut-outs are glTF masks seen from both sides.
     Level now: 129 meshes, 782 instances, 106,984 triangles, 3 pictures in the file.
     Not done: the cards do not sway, and a card casts its whole square as shadow (the shadow pass has no cut-out).
+  - **Cabinets with detail** (2026-12-15, `generate_cabinets.py`): a cabinet was a box with 22 plain parts. The
+    box stays (1.2 x 1.9 x 0.9 m: collision and seats are laid out for it) and is dressed with shaped side panels
+    (deck nose, screen recess, hood, sloped back) carrying a lacquer inlay and the gold crest, a framed and
+    recessed screen, a hood with rails and lamps over the marquee, a control deck with a dark plate and gold nose
+    rail, per player a stick on a washer, six buttons in two rows on rims and a start button, speakers, vent
+    slats, a coin door with two lit slots, a kick plate, feet and back slats. Stools are a padded seat on a
+    column with a foot ring and a base (were plain cylinders). 66 parts a cabinet on 35 shared meshes; the screen
+    and marquee parts keep their names, so the status colours and numbers work as before.
+    Level now: 155 meshes, 1,822 instances, 151,624 triangles.
+  - **Game logo on cabinets and banners** (2026-12-15): the sides of the cabinets and both faces of the four
+    banners carry a picture, material `M_game_art`. In the level file that picture is empty (4 x 4 clear pixels),
+    so the level holds no game art and shows its own gold crest (`M_crest`) as before. `avatars.py --art` (also
+    run by `--all`) cuts the title logo out of the player's own install (first full-screen picture of archive 7,
+    black screen removed, dark rim kept) and writes `game_art.png` next to the avatars. On load,
+    `lounge_assets::UseGameArt` puts that file in the picture's place and takes the crests out. Banner logos run
+    down the cloth; cabinet logos are 1.04 m wide over the inlay. New material extra `glow` (a picture that gives
+    off part of its own colour) keeps the logo readable in the shade. Checked in the engine renderer with and
+    without the file. Level now: 158 meshes, 1,870 instances, 151,720 triangles. Frames that show the logo hold
+    game art: never commit them.
+  - **Banners and benches** (2026-12-15): the logo is off the banners (it stays on the cabinets). Each banner face
+    now has its own picture, materials `M_game_art_banner0` .. `7`, empty in the level file like the logo's:
+    `avatars.py --art` cuts eight tall fighter portraits from the player's install (textures 0x100218A4,
+    0x100218A5, 0x10021905, a quarter of the width each) into `game_art_banner<n>.png`, and
+    `UseGameArt(scene, folder)` now fills every `M_game_art*` material that has a file. Without files the banners
+    show the gold crest. The stage banners moved out to x = 13.7: they stood inside the temple's corner.
+    Eight garden benches (`L.GARDEN_BENCHES`: two by each island, two before the south beds, two under the stage),
+    slats on iron ends, each with a blocker. They are to look at: sitting is still only on the two long benches
+    (the six BENCH_ markers). Level now: 166 meshes, 1,886 instances, 153,640 triangles, 105 blockers.
+  - **Banners that switch** (2026-12-15), replacing the per-face pictures above: `avatars.py --art` now cuts 16
+    portraits (`game_art_banner0.png` .. `15`; 0x100218A6 added). `UseGameArt` adds them to the scene's images
+    and lists them in `Scene::bannerArt`. A banner's cloth (`M_banner_cloth0` .. `3`) and picture
+    (`M_game_art_banner0` .. `3`, both faces the same) carry the material extra `banner`; the renderer shows the
+    next picture every 14 s, each banner a quarter of the list on from the last, and gives the cloth the colour
+    of the picture's frame (its edge's strongly coloured pixels: red or blue). It reads only the frame's time:
+    no game state. The cloths are as long as the picture plus a margin (3.38 m and 3.02 m, were 5.4 m and
+    3.8 m); posts 6.2 m and 5.2 m. `TTT2_LOUNGE_SHOT_TIME=<seconds>` takes the off-screen views at a later
+    time, to see the switch. Level now: 164 meshes, 1,886 instances.
+  - **Fire in the braziers** (2026-12-15): the glowing ball is now a flat bed of coals with a flame over it:
+    three crossed cards with material `M_flame` (extra `flame`), on which the scene shader draws tongues that
+    taper, sway and rise with the frame's time (noise in the shader, no texture; `surf.w` = 2). Two-sided, cut
+    out, no shadow. The brazier lights and embers were there already. Level now: 165 meshes, 1,892 instances.
+  - **Floor medallion** (2026-12-15, `generate_floor_art.py`): the plain stone disc in the middle of the courtyard
+    carries a picture 8 m across, drawn with numpy (1024 x 1024, in the level file): a sixteen-ray red burst with
+    gold edges inside a toothed ring, a ring of knots and an eight-pointed star. The lounge's crest lies on its
+    middle; with the player's logo (`game_art.png`) the logo lies there instead, 3.2 m wide, top to the north.
+    Level now: 168 meshes, 1,895 instances, 153,740 triangles.
+  - **Hot pool with mobs** (2026-12-15, `generate_jacuzzi.py`, `lounge_mobs.h`): a round stone tub (inner radius
+    1.75 m) with a wooden rim, a step, lamps under the water, a towel rack and a teal light, on the east side
+    at (26.6, 4.0) between the long bench and cabinets 11-15; two blockers. The water is a disc and the steam
+    three crossed cards the scene shader draws moving (material extras `water`, `steam`; `surf.w` 3 and 4:
+    ripples that tilt the surface, sky at a low angle, bubbles in patches; drifting wisps). Four `MOB_` markers
+    (`LevelData::mobs`) are where mobs sit: `lounge_mobs::Add` puts a seated fighter at each into the frame's
+    avatars (Kuma, Panda, Heihachi, Lili, from the player's install like every fighter), with the new pose
+    `lounge_anim::Soak` (on the pool's floor, legs out, arms along the rim; `State::soak`), a wave in turn every
+    44 s. Picture only: built per frame on the render thread from the level and the clock, not sent, no game
+    state. `lounge_native.cpp` now loads the player's fighter and then the mobs' one at a time; a file that fails
+    is not tried again. Off-screen tool: mobs are shown with `TTT2_LOUNGE_SHOT_FIGHTERS`;
+    `TTT2_LOUNGE_SHOT_EYE="x,y,z,tx,ty,tz"` adds a view `21_free_view`.
+    Level now: 179 meshes, 1,915 instances, 156,390 triangles, 107 blockers, 15 lights (the shader takes 16).
+    Not done: mobs do not react to players; nobody but mobs can get in.
+  - **Pool mobs in swimsuits** (2026-12-15), replacing Kuma, Panda, Heihachi and Lili: Nina, Anna, Christie and
+    Kunimitsu, each in the swimsuit of her own item table (item `<code>_opi_dlc_mizugi`, one piece for the whole
+    body; MEASURED: 24 fighters' tables have one and the models are on the disc). `Game.costume(code, swim=True)`
+    wears it in place of the first costume's upper and lower body and leaves weapons out; the bare skin comes
+    from the base body as for any costume that shows skin. `avatars.py --swim` (also run by `--all`) writes
+    `<code>_swim.glb` next to the avatars; the lounge keeps each under `<code>_s`, apart from the same fighter as
+    a player's avatar. Without the files the pool is empty.
   - Not from the concept yet: portrait cards and status plates per cabinet, the floating cabinet card, the
     title and player counter in the concept's style, real character models (the avatar is a box figure). The concept picture shows game
     characters and logo-style art: none of it is copied, and the picture is not in the repository.
@@ -186,7 +253,7 @@ Background, only if needed: `FIGHTING_LOUNGE_TECHNICAL_AUDIT.md`.
 | `... --host` | 28 readiness, queue and rotation checks (unchanged code) |
 | `... --input` | 44 input checks (F3, level respawn, the fighter menu: open, preview, cancel, choose, no walking or chat under it). `--input --negative-control` still fails as it must |
 | `python port/tools/test_menu_input.py --work-dir W` | 36 checks |
-| `python tools/lounge_blender/run_pipeline.py` | syntax check of the stage scripts, 8 texture sets, generate + export, 4,744 level checks, six previews |
+| `python tools/lounge_blender/run_pipeline.py` | syntax check of the stage scripts, 8 texture sets, generate + export, 9,944 level checks, six previews |
 | `python port/tools/test_lounge_assets.py --work-dir W` | 158,472 loader checks (texture sets included) on the real GLB, including walks through `lounge_view::Move` |
 | `python port/tools/render_lounge_views.py --work-dir W` | 8 in-engine views; state restore, resize, re-initialise; 0.78 ms GPU and 0.08 ms CPU per frame at 1600x900 with 4x MSAA on this PC's GPU |
 
@@ -335,6 +402,103 @@ duplicates named `cabNN.*`, so glTF shares the mesh and the loader can tint each
 ### Cabinet colours
 
 Red playing, purple queue > 0, blue two seated, amber one seated, green empty; checked in that order.
+
+## Two players in the game (checked 2026-12-15, two loopback instances on one PC)
+
+Passed: A hosted, B found and joined the lounge ("2 PLAYERS" on both); both sat at cabinet 01 and each saw the
+other's seat; both pressed Ready; both were walked to PLAYER MATCH, picked fighters, the pinned search paired them
+(`found ...'s room after 0 s`), the fight ran on both, both reported `side 0 won`, the host recorded
+`cabinet 01: match 1 over, TTT2 WON`, both were walked back and were still seated. B's process stopped: the host
+logged `TTT2 timed out`.
+Found:
+- **A player did not see the other player in the courtyard** (the messages carried no position and no fighter).
+  **Fixed the same day** (`lounge_pose.h`): each game sends its avatar's pose to the host (message `PoseMsg` 11:
+  13 bytes: position in cm, yaw, seated, waving, fighter; when it changed, at most 10 a second, and once a second
+  while it stands); the host sends every fresh pose on to all (`PosesMsg` 12: soon after one changed, all of them
+  once a second; a pose older than 3 s is dropped). Picture only: a pose touches no seat, queue or match, and the
+  host still decides those. A player seated at a cabinet is drawn on that seat from the snapshot, also during its
+  match and for a build that sends no pose. The protocol version is unchanged: an older build ignores both
+  messages. The game thread publishes the list (`lounge_view::PublishRemotes`); the presenter moves each figure
+  smoothly after its pose (`lounge_pose::Step`), with the walk, run, sit and wave of `lounge_anim`, the player's
+  name over it, its fighter when this PC has the model (at most 12 different fighters of other players are
+  loaded; the amber box figure otherwise). Checked with two loopback instances: A saw B's fighter walk across the
+  courtyard, B saw A's box figure walk in, names over both.
+  Not checked: more than two players, Steam, a player with a fighter this PC has no model of, host migration.
+- **Two players alone at a cabinet keep playing** (2026-12-15, `lounge.cpp` `AgainLocked`): when a match ends
+  with nobody queued, the host plans the next one for the same two. It starts by itself once both are back in
+  the lounge (each one's pose has come since the match ended) and 12 s have passed; it ends when one of them leaves
+  the cabinet (X), or does not come back within 2 minutes. A pressed Ready by both starts it sooner. With a queue
+  the cabinet rotates as before (winner stays, loser to the back). The plan shows as " / NEXT MATCH SOON" in the
+  cabinet's `last` text (no new snapshot field); the panel and the prompt then say how to stop. A game does not
+  begin its walk to a match while it still walks back from the last one. A build that sends no pose gets no next
+  match and presses Ready as before. Checked with two loopback instances: match 1, both walked back, match 2
+  started by itself and was played, B pressed X after it, the host logged "no next match" and no third match came.
+- **The same fighters again** (2026-12-15, `lounge.cpp` `PicksFrame`): in a cabinet match's character select the
+  cells the player picked are remembered (the cursor object of `online_2v2_pick.cpp`: +0x38 cell, +0x154 picks,
+  +312 state; MEASURED here: state 2 is the TAG / SOLO window, 19 picking, 39 after the picks). In the next
+  cabinet match the port's presses answer the TAG / SOLO window with A, walk the cursor to each remembered cell
+  by the grid's own neighbours (`online2v2::SelectStep`) and confirm it. `R` / `BACK` in the lounge switches
+  between "same fighters" and "pick fighters" (then the player picks and those are remembered). Session only.
+  Checked with two loopback instances: matches 2 and 3 picked cells 10 and 11 again on both games, the fight
+  showed the same fighters. NOT measured: whether the TAG / SOLO window starts on the last choice (a SOLO player
+  may get TAG); costumes are not remembered.
+- **Lounge UI and controller prompts** (2026-12-15, `lounge_view.cpp`): rounded panels, a status strip and a
+  queue count on each cabinet card, a mark on the player's own cabinet, status pills, a chat bar, and every
+  hint as a button glyph with its label. The glyphs follow `button_prompts::Current()` (the controller player 1
+  last used, or `[Input] ButtonPrompts`): Xbox letters, PlayStation shapes with L1 / R1 and SHARE (PS4) or
+  CREATE (PS5), keyboard key caps (`View::prompts`). The right stick turns the courtyard camera
+  (`HostControllerRightStickX`). No pad button yet for Queue only (Q). (Run and the emotes got pad buttons in
+  the next entry.)
+  Checked: painter test (styles differ only in the hints), and in the game with a DualSense connected (PS5
+  glyphs) and `ButtonPrompts=PlayStation` (PS4 glyphs). The right stick was not checked in the game.
+- **Courtyard feel, emote wheel, motions, level art** (2026-12-15, after the first play test: "it feels like
+  I'm still in the menus", no run on a controller, the wave and the gaits looked stiff, flat grass, shiny floor,
+  plain lanterns).
+  - *Controller* (`kernel_xam.cpp` `HostControllerAnalog`, `lounge.cpp` `ViewFrame`): the left stick walks as far
+    as it is pushed (the physical pads only, radial dead zone 0.24); run is the right trigger held, or a click of
+    the left stick (until the stick is let go), or Shift. The voice panel stays on the right stick's click.
+  - *Movement*: walk 2.1 m/s, run 5.6 m/s (`lounge_anim::kWalkSpeed` / `kRunSpeed`; they were 3 and 6, a jog
+    and a sprint). The pace is reached over a moment and runs out over a shorter one; the avatar turns over a
+    moment (`lounge_native.cpp` `g_drawnYaw`) in place of snapping to its heading.
+  - *Emote wheel*: sixteen emotes on two pages of eight (`lounge_anim::kEmotes`: Wave, Bow, Cheer, Clap, Laugh,
+    Dance, Thumbs up, Point, Shrug, Come on, Salute, Flex, Facepalm, Cry, Yes, No). Pad: hold the left trigger,
+    point the left stick, let the trigger go; LB / RB turn the page. Keyboard: G opens it, 1 - 8 play, Left /
+    Right choose, Enter (or G again) plays, Up / Down turn the page, Esc closes. Walking ends an emote. The
+    emote's number rides in bits 2..6 of the pose's flags byte (`lounge_pose.h`): `kVersion` unchanged, a build
+    without the wheel shows every emote as the wave and its own wave is read as the wave. Emotes are for a
+    standing avatar; a seated one has none (as before).
+  - *Motions* (`lounge_anim.h`): an emote gives each arm as the directions of its two bones in the avatar's own
+    space and is laid over the pose below (`EmoteOf`, `Lay`); the hips can shift over planted feet
+    (`Angles::hipX / hipZ`); the fingers curl per hand, the thumb and the first finger on their own. Idle shifts
+    its weight; the walk sways over the standing foot, drops the hip of the swinging leg and bends the arm
+    that comes forward; a slow walk takes shorter steps (`State::stride`); the run leans, drives the arms and
+    kicks the heel up; sitting has the hands on the thighs, slack in the back, and leans over the knees while
+    going down and getting up. Still formulas of time, no motion data of the game.
+  - *Courtyard HUD* (`lounge_view.cpp` `Courtyard`, `Wheel`): entering the lounge opens the courtyard at once
+    (once per stay; Y / Tab still opens the cabinet list). There the title, the two dark bands (`Frame::hudBars`)
+    and the long hint line are gone: the player count, the cabinet prompt when near one, the chat's last line
+    and one row of outlined key hints remain.
+  - *Level art* (`tools/lounge_blender`): the garden beds, islands and tree rings carry grass
+    (`generate_grass.py`: about 3,700 tufts of cut-out cards whose pictures are drawn by the script, taller
+    seeding grass and small flowers among them, a "grass" texture set on the soil). The stone lanterns are
+    six-sided with a stepped foot, collars, a paper fire box in a wooden frame, a roof with a turned-up edge and
+    a jewel; the hanging paper lanterns are ribbed barrels with caps, gilt rims, a cord and a tassel. The floor
+    is drier: a few shallow puddles and damp joints in place of a wet yard (`generate_textures.py`), roughness
+    0.8. The level is 197 meshes, 2,038 instances, 203,688 triangles (was 179 / 1,915 / 156,390).
+  - Checked: level pipeline PASS 11,405; asset test PASS 163,558; view test PASS 4,041 (emote poses finite with
+    whole legs, emote start / change / seat, stride, wire); painter PASS 48 (courtyard HUD, wheel); host 54,
+    input 44, menu input 36, input polling 566. Engine renders of the level, of all sixteen emotes and of the
+    gaits were looked at. In the game (one instance, keyboard): the courtyard opened by itself, the wheel
+    opened, turned and played Bow and Facepalm, W walked, Shift + D ran.
+  - NOT checked in the game: everything on a pad (analog walk, right trigger, stick click, left-trigger wheel):
+    the test scripts press buttons only. Emotes between two games (the wire form is tested, the picture is not).
+    No frame-rate measurement with the grass on the real game (the offscreen tool: 1.35 ms GPU a frame at
+    1600x900).
+- After the match the host got the game's box "Failed to connect to the WORLD TEKKEN FEDERATION website"; the lounge
+  takes no input until it is closed (`window 1`). B did not get it.
+- Character select refuses the same fighter twice; a scripted test must move the cursor before the second pick.
+Not checked: Steam (two accounts on two PCs needed), chat, the queue with a third player, host migration with the
+new renderer, the fighter menu with two players.
 
 ## Tools
 

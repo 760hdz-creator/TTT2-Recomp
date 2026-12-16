@@ -7,6 +7,7 @@
 #define NOMINMAX
 #include "lounge_assets.cpp"
 #include "lounge_render_d3d11.cpp"
+#include "lounge_mobs.h"
 #include <cstdlib>
 
 using Microsoft::WRL::ComPtr;
@@ -52,6 +53,13 @@ int main(int argc, char** argv)
     std::string error;
     if (!lounge_assets::LoadGlb(argv[1], scene, error)) { std::fprintf(stderr, "FAIL load: %s\n", error.c_str()); return 1; }
     for (const auto& warning : scene.warnings) { std::fprintf(stderr, "FAIL load: %s\n", warning.c_str()); return 1; }
+    // TTT2_LOUNGE_SHOT_TIME: seconds into the lounge the level views are taken at (what changes with time: the banners)
+    const double shotTime = std::getenv("TTT2_LOUNGE_SHOT_TIME") ? std::atof(std::getenv("TTT2_LOUNGE_SHOT_TIME")) : 0.0;
+    // with fighters the frames hold game art anyway (never committed): then the level's game art goes in as well
+    if (const char* list = std::getenv("TTT2_LOUNGE_SHOT_FIGHTERS"); list && *list) {
+        const char* local = std::getenv("LOCALAPPDATA");
+        lounge_assets::UseGameArt(scene, std::string(local ? local : ".") + "\\TTT2Recomp\\lounge_avatars");
+    }
     std::vector<lounge_render::Pixels> images;
     if (!lounge_render::DecodeImages(scene, images, error)) { std::fprintf(stderr, "FAIL images: %s\n", error.c_str()); return 1; }
 
@@ -126,6 +134,21 @@ int main(int argc, char** argv)
         }
     };
     for (int k = 0; k < 3; ++k) floorFor(frame.avatars[k]);
+    // the mobs, as the game adds them, when fighters are shown at all
+    if (fighterCodes[0][0]) {
+        const char* local = std::getenv("LOCALAPPDATA");
+        for (int i = 0; i < lounge_mobs::Count(scene.level); ++i) {
+            const char* code = lounge_mobs::CodeOf(i);
+            if (renderer.HasFighter(code)) continue;
+            lounge_assets::Scene model;
+            std::vector<lounge_render::Pixels> pixels;
+            const std::string path = lounge_mobs::PathOf(i);
+            if (!(lounge_assets::LoadGlb(path, model, error, false) && lounge_render::DecodeImages(model, pixels, error) && renderer.SetFighter(code, model, pixels, error)))
+                std::fprintf(stderr, "mob %s not shown: %s\n", code, error.c_str());
+        }
+        const int added = lounge_mobs::Add(frame, scene.level, shotTime, [&](const char* code) { return renderer.HasFighter(code); });
+        std::printf("ok   %d mobs\n", added);
+    }
     std::snprintf(frame.screen[0], lounge_render::LineLength, "NO ACTIVE MATCH");
     std::snprintf(frame.screen[1], lounge_render::LineLength, "20 CABINETS OPEN");
     std::snprintf(frame.devLine[0], sizeof(frame.devLine[0]), "UPDATE n/a (offscreen tool)");
@@ -136,7 +159,7 @@ int main(int argc, char** argv)
     const char* order[] = {"top_down", "spawn_view", "center_courtyard", "cabinet_view", "featured_screen", "aerial_overview"};
     int failures = 0, written = 0;
     auto shoot = [&](const std::string& file) {
-        for (int i = 0; i < 6; ++i) { frame.time = i / 60.0; renderer.Render(frame, rtv.Get(), vp); context->Flush(); }
+        for (int i = 0; i < 6; ++i) { frame.time = shotTime + i / 60.0; renderer.Render(frame, rtv.Get(), vp); context->Flush(); }
         context->CopyResource(staging.Get(), target.Get());
         D3D11_MAPPED_SUBRESOURCE map{};
         if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) { ++failures; return; }
@@ -173,6 +196,14 @@ int main(int argc, char** argv)
     frame.dim = 1; frame.devOverlay = false;
     shoot("08_dimmed_for_panel");
     frame.dim = 0;
+    // TTT2_LOUNGE_SHOT_EYE="x,y,z,tx,ty,tz": one more view from there to there
+    if (const char* at = std::getenv("TTT2_LOUNGE_SHOT_EYE")) {
+        float v[6];
+        if (std::sscanf(at, "%f,%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) {
+            frame.eye = {v[0], v[1], v[2]}; frame.target = {v[3], v[4], v[5]}; frame.fovDegrees = 55;
+            shoot("21_free_view");
+        }
+    }
     // The motions of lounge_anim.h, when fighters are loaded: rows of one fighter at eight moments of each motion
     // (game art: never commit these frames).
     if (fighterCodes[0][0]) {
@@ -199,6 +230,21 @@ int main(int argc, char** argv)
             if (k >= 2 && k < 5) { s.sit = k == 2 ? .5f : 1; for (float& f : s.floor) f = -.45f * s.sit; }   // as on a seat
             if (k >= 5) { s.wave = 1; s.time = float(k) * .12f; }
         });
+        // the emotes of the wheel, a page to a picture, each a little way in; TTT2_LOUNGE_SHOT_EMOTE=<n>: that one
+        // at eight moments
+        static int emotePage = 0, emoteOne = 0;
+        for (emotePage = 0; emotePage < lounge_anim::WheelPages; ++emotePage)
+            row(emotePage ? "23_emotes_b" : "22_emotes_a", fighterCodes[0], false, [](lounge_anim::State& s, int k) {
+                const int emote = 1 + emotePage * lounge_anim::WheelSlices + k;
+                if (emote >= lounge_anim::Emotes) return;
+                s.wave = 1; s.emote = emote; s.emoteTime = lounge_anim::kEmotes[emote].seconds * .42f; s.time = s.emoteTime;
+            });
+        if (const char* one = std::getenv("TTT2_LOUNGE_SHOT_EMOTE"); one && std::atoi(one) > 0 && std::atoi(one) < lounge_anim::Emotes) {
+            emoteOne = std::atoi(one);
+            row("24_emote_moments", fighterCodes[0], false, [](lounge_anim::State& s, int k) {
+                s.wave = 1; s.emote = emoteOne; s.emoteTime = lounge_anim::kEmotes[emoteOne].seconds * (float(k) + .5f) / 8; s.time = s.emoteTime;
+            });
+        }
         // close: a blink, open eyes, the run's fists and the open waving hand; then the hands and the feet
         auto close = [&](const char* file, const char* code, float height, float distance) {
             frame.avatarCount = 4;
@@ -345,7 +391,7 @@ int main(int argc, char** argv)
     {
         float cpu = 0, gpu = 0;
         for (int i = 0; i < 240; ++i) {
-            frame.time = i / 60.0;
+            frame.time = shotTime + i / 60.0;
             frame.eye = {std::sin(i * .026f) * 24, 6, std::cos(i * .026f) * -24};
             frame.target = {0, 2, 2};
             renderer.Render(frame, rtv.Get(), vp);

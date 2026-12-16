@@ -134,8 +134,10 @@ class Game:
             self.save()
         return self.cache['tables']
 
-    def costume(self, code):
-        """[(file name, (archive, offset, size))] of the first costume from the item table; [] without a table."""
+    def costume(self, code, swim=False):
+        """[(file name, (archive, offset, size))] of the first costume from the item table; [] without a table.
+        swim=True: the fighter's swimsuit (the item `<code>_opi_dlc_mizugi`, one piece for the whole body) in place of
+        the first costume's upper and lower body; [] when the table has none."""
         where = self.tables().get(code)
         if not where:
             return []
@@ -176,7 +178,14 @@ class Game:
             # a `Technique` is an item for one move (Devil Jin's and Angel's entry is their wings and stays in)
             if data[0].get('Technique', OWN_EFFECT) != OWN_EFFECT or any(w in item[1]['label'] for w in NOT_WORN):
                 continue
+            if swim and any(w in item[1]['label'] for w in ('_upb_', '_lob_', '_exp_')):   # nor a weapon in the pool
+                continue
             worn.append(item)
+        if swim:
+            suits = [item for item in items if item[1]['label'].endswith('_opi_dlc_mizugi')]
+            if not suits:
+                return []
+            worn.append(suits[0])
         labels = {item[1]['label'] for item in worn}
         out = []
         for item in worn:
@@ -859,11 +868,15 @@ def bare_skin(base_objs, costume):
     return out
 
 
-def assemble(game, code):
-    """[(pos, nrm, uv, bones, wts, tris, material dict, image RGBA or None, part skeleton)] and the body skeleton."""
-    parts = [name for name, where in game.roster()[code]]
+def assemble(game, code, swim=False):
+    """[(pos, nrm, uv, bones, wts, tris, material dict, image RGBA or None, part skeleton)] and the body skeleton.
+    swim=True: in the fighter's swimsuit (Game.costume)."""
+    worn = game.costume(code, swim=True) if swim else game.roster()[code]
+    if not worn:
+        raise ValueError('no swimsuit for ' + code)
+    parts = [name for name, where in worn]
     loaded = []
-    for name, (i, at, size) in game.roster()[code]:
+    for name, (i, at, size) in worn:
         d = ttt2fs.read(i, at, at + size)
         objs = [o for o in ndxr.parse(d) if not any(h in o['name'] for h in HIDDEN)]
         loaded.append((objs, d, (i, at)))
@@ -997,9 +1010,9 @@ def skinned(pieces, palette, pose):
     return out
 
 
-def preview(game, code, out, pose='stand', yaw=25):
+def preview(game, code, out, pose='stand', yaw=25, swim=False):
     import render
-    pieces, body = assemble(game, code)
+    pieces, body = assemble(game, code, swim)
     posed = skinned(pieces, rig(pieces, body), poses()[pose])
     objs = []
     for k, (p, (pos, nrm)) in enumerate(zip(pieces, posed)):
@@ -1181,10 +1194,14 @@ def write_glb(path, code, pieces, palette):
     return len(images), pixels[0]
 
 
-def build(game, code, folder=OUT):
-    pieces, body = assemble(game, code)
+# The lounge's pool mobs (lounge_mobs.h): these fighters in their swimsuits, written as <code>_swim.glb.
+SWIM = ('nin', 'ann', 'chr', 'knm')
+
+
+def build(game, code, folder=OUT, swim=False):
+    pieces, body = assemble(game, code, swim)
     palette = rig(pieces, body)
-    path = os.path.join(folder, code + '.glb')
+    path = os.path.join(folder, code + ('_swim' if swim else '') + '.glb')
     count, pixels = write_glb(path, code, pieces, palette)
     return path, sum(len(p['tris']) for p in pieces), count, pixels, len(palette)
 
@@ -1203,9 +1220,71 @@ def report(game, codes):
         print(line, flush=True)
 
 
+# Tall pictures of fighters for the lounge's banners, shown in turn: four textures of four each, side by side.
+BANNER_ART = tuple((gidx, quarter) for gidx in (0x100218A4, 0x100218A5, 0x100218A6, 0x10021905) for quarter in range(4))
+
+
+def banner_art(game):
+    """Writes game_art_banner0.png, 1, ... next to the avatars; returns how many. The lounge reads them from 0 up
+    to the first that is missing, so they are numbered without a gap."""
+    from PIL import Image
+    os.makedirs(OUT, exist_ok=True)
+    made = 0
+    for k, (gidx, quarter) in enumerate(BANNER_ART):
+        a = game.texture(gidx, (1, 0))
+        if a is None or a.shape[:2] != (512, 1024):
+            continue
+        Image.fromarray(np.ascontiguousarray(a[:, quarter * 256:quarter * 256 + 256])).save(os.path.join(OUT, 'game_art_banner%d.png' % made))
+        made += 1
+    return made
+
+
+def game_art():
+    """Writes game_art.png next to the avatars: the title logo of the player's own install, cut out of its black
+    screen. The lounge shows it on the sides of the cabinets (lounge_assets.h, UseGameArt); without
+    the file it shows its own crest. Never committed or shipped, like the avatars."""
+    import mmap
+    from PIL import Image, ImageFilter
+    path = ttt2fs.archive_path(7)                             # the archive of the menus
+    found = None
+    with open(path, 'rb') as f:
+        m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        at = m.find(b'NTXR')
+        while at != -1 and at < (64 << 20) and found is None:   # the title screen's set is the archive's first
+            try:
+                d = ttt2fs.read(7, at, at + ntxr.size_at(lambda a, b: ttt2fs.read(7, a, b), at))
+                a = ntxr.decode(ntxr.parse(d)[0], tiled=False)
+                if a.shape[:2] == (720, 1280):
+                    found = a
+            except Exception:
+                pass
+            at = m.find(b'NTXR', at + 4)
+    if found is None:
+        raise ValueError('no title screen in ' + path)
+    lit = found[..., :3].max(axis=2) > 40
+    ys, xs = np.where(lit)
+    if len(xs) < 20000 or not found[ys, xs, 0].astype(int).sum() > found[ys, xs, 2].astype(int).sum():
+        raise ValueError('the first full-screen picture of %s is not the title logo' % path)
+    pad = 14
+    box = (max(xs.min() - pad, 0), max(ys.min() - pad, 0), min(xs.max() + pad, 1279) + 1, min(ys.max() + pad, 719) + 1)
+    # its dark rim belongs to it: everything within a few pixels of a lit one stays, the screen's black goes
+    mask = Image.fromarray((lit * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13)).filter(ImageFilter.GaussianBlur(1.2))
+    out = Image.fromarray(np.ascontiguousarray(found[..., :3])).convert('RGBA')
+    out.putalpha(mask)
+    os.makedirs(OUT, exist_ok=True)
+    out = out.crop(box)
+    out.save(os.path.join(OUT, 'game_art.png'))
+    return os.path.join(OUT, 'game_art.png'), out.size
+
+
 if __name__ == '__main__':
-    game = Game()
     args = sys.argv[1:]
+    if args == ['--art']:
+        where, size = game_art()
+        print('%s: %d x %d' % (where, size[0], size[1]), flush=True)
+        print('banner pictures: %d of %d' % (banner_art(Game()), len(BANNER_ART)), flush=True)
+        sys.exit(0)
+    game = Game()
     if args and args[0] == '--list':
         report(game, args[1:] or list(game.roster()))
     elif args and args[0] == '--preview':
@@ -1214,9 +1293,18 @@ if __name__ == '__main__':
             k = args.index('--pose'); pose = args[k + 1]; del args[k:k + 2]
         preview(game, args[2], args[1], pose)
     else:
-        for code in (list(game.roster()) if args == ['--all'] else args):
+        if args == ['--all']:
             try:
-                path, tris, count, pixels, joints = build(game, code)
+                print('game art: %s, %d banner pictures' % (game_art()[0], banner_art(game)), flush=True)
+            except Exception as e:
+                print('game art: FAILED %s: %s' % (type(e).__name__, e), flush=True)
+        swim = args[:1] == ['--swim']                         # --swim [codes]: the pool mobs' swimsuit models
+        todo = [(c, True) for c in (args[1:] or SWIM)] if swim else [(c, False) for c in (list(game.roster()) if args == ['--all'] else args)]
+        if args == ['--all']:
+            todo += [(c, True) for c in SWIM]
+        for code, swim in todo:
+            try:
+                path, tris, count, pixels, joints = build(game, code, swim=swim)
                 print('%s: %d triangles, %d joints, %d textures (%.0f MB of video memory), file %.1f MB' % (code, tris, joints, count, pixels * 4 * 4 / 3 / 1e6, os.path.getsize(path) / 1e6), flush=True)
             except Exception as e:                            # one odd fighter must not stop the rest
                 print('%s: FAILED %s: %s' % (code, type(e).__name__, e), flush=True)

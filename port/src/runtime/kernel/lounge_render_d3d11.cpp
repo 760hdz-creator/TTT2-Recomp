@@ -12,6 +12,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -132,9 +133,56 @@ float SunShadow(float3 wp, float3 n) {
             lit += shadowMap.SampleCmpLevelZero(shadowSmp, uv + float2(x, y) * shadowParams.x, sp.z);
     return lit / 9;
 }
+float FlameHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float FlameNoise(float2 p) {
+    float2 q = floor(p), f = frac(p);
+    f = f * f * (3 - 2 * f);
+    return lerp(lerp(FlameHash(q), FlameHash(q + float2(1, 0)), f.x), lerp(FlameHash(q + float2(0, 1)), FlameHash(q + float2(1, 1)), f.x), f.y);
+}
 float4 main(VO i) : SV_Target {
     clip(mirrorPass.x > .5 ? i.wp.y - .02 : 1.0);
     float3 ng = normalize(i.n), v = normalize(eye.xyz - i.wp);
+    if (surf.w > 3.5) {
+        // steam on an upright card (surf.w = 4): thin wisps that drift up and fade at the card's edges
+        float h = 1 - i.uv.y, x = i.uv.x * 2 - 1, t = params.x;
+        float seed = dot(abs(ng), float3(3.1, 0, 5.7));
+        float wisp = FlameNoise(float2(x * 1.6 + seed, h * 2.2 - t * .35)) * .6 + FlameNoise(float2(x * 3.7 - seed, h * 4.5 - t * .6)) * .4;
+        float a = saturate(wisp * 1.7 - .6) * saturate(1 - abs(x) * 1.05) * saturate(h * 5) * saturate((1 - h) * 1.5);
+        return float4(float3(.80, .86, .92), a * .26);
+    }
+    if (surf.w > 2.5) {
+        // a pool's surface (surf.w = 3): two layers of moving ripples tilt it; it shows the sky at a low angle and its
+        // own lit depth from above; bubbles come up in patches
+        float t = params.x, e = .05;
+        float2 q = i.wp.xz;
+        float2 d1 = float2(t * .7, t * .5), d2 = float2(t * 1.1, -t * .8);
+        float w0 = FlameNoise(q * 2.6 + d1) + .5 * FlameNoise(q * 6.3 - d2);
+        float wx = FlameNoise((q + float2(e, 0)) * 2.6 + d1) + .5 * FlameNoise((q + float2(e, 0)) * 6.3 - d2);
+        float wz = FlameNoise((q + float2(0, e)) * 2.6 + d1) + .5 * FlameNoise((q + float2(0, e)) * 6.3 - d2);
+        float3 nw = normalize(float3((w0 - wx) * 1.4, 1, (w0 - wz) * 1.4));
+        float fres = pow(1 - saturate(dot(nw, v)), 3);
+        float3 up = reflect(-v, nw);
+        float3 sky = lerp(horizon.rgb, zenith.rgb, saturate(up.y * 1.4)) * 1.3;
+        float3 deep = float3(.02, .34, .40) * (.7 + .5 * w0);
+        float bubbles = smoothstep(.78, .95, FlameNoise(q * 15 + float2(0, t * 3.1))) * smoothstep(.45, .8, FlameNoise(q * 1.3 + float2(t * .2, 0)));
+        float3 c = lerp(deep, sky, fres) + bubbles * float3(.55, .7, .7);
+        return float4(c, saturate(.62 + fres * .3 + bubbles * .4));
+    }
+    if (surf.w > 1.5) {
+        // a flame on an upright card (surf.w = 2): tongues that taper upward, sway and rise with time; each card and
+        // each side of the level its own. Its own light only: no shading, no fog.
+        float h = 1 - i.uv.y, x = i.uv.x * 2 - 1, t = params.x;
+        float seed = (i.wp.x > 0 ? 7.3 : 0) + dot(abs(ng), float3(3.1, 0, 5.7));
+        float low = FlameNoise(float2(x * 2.2 + seed, h * 3.0 - t * 2.6));
+        float fine = FlameNoise(float2(x * 5.0 - seed, h * 6.5 - t * 4.3));
+        float width = .74 * pow(saturate(1 - h), .7) * (.5 + .8 * fine) * (.9 + .1 * sin(t * 7 + seed));
+        float inside = width - abs(x + (low - .5) * .6 * h);
+        clip(inside - .03);
+        float heat = saturate(inside * 2.6) * saturate(1.2 - h);
+        float3 flame = lerp(float3(1.0, .10, .01), float3(1.0, .45, .05), saturate(heat * 2.2));
+        flame = lerp(flame, float3(1.0, .78, .30), saturate(heat * 2.2 - 1.1));
+        return float4(flame * (1.5 + 2.6 * heat), 1);
+    }
     float3 w = pow(abs(ng), 4);
     w /= w.x + w.y + w.z;
     float3 q = i.wp * surf.x;
@@ -204,7 +252,7 @@ float4 main(VO i) : SV_Target {
         float fall = saturate(1 - d2 / (lightPos[k].w * lightPos[k].w));
         c += Lit(n, v, d * rsqrt(d2 + 1e-6), lightColor[k].rgb * (fall * fall / (1 + d2)), diffuse, f0, rough) * lerp(1, ao, .5);
     }
-    c += lerp(emissive.rgb, i.glow.rgb, i.glow.a);
+    c += lerp(emissive.rgb + albedo * mparams.y, i.glow.rgb, i.glow.a);   // mparams.y: a picture that lights itself
     c = lerp(c, fog.rgb, 1 - exp(-length(eye.xyz - i.wp) * fog.a));
     return float4(c, base.a * texel.a);
 })";
@@ -290,7 +338,7 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
     c *= 1 - params.y * .72;
     if (params.w > .5) {
         float bar = max(1 - smoothstep(.13, .17, uv.y), smoothstep(.83, .87, uv.y));
-        c *= 1 - .6 * bar * (1 - params.y);
+        c *= 1 - .6 * bar * (1 - params.y) * saturate(params.w - 1);
         float4 h = hud.SampleLevel(smp, uv, 0);
         c = c * (1 - h.a) + h.rgb;
     }
@@ -396,6 +444,8 @@ struct Renderer::Impl {
 
     struct StaticInstance { InstanceGpu gpu; float center[3], radius; int mesh, cabinet; lounge_assets::Part part; };
     struct Batch { int mesh; uint32_t first, count; };
+    std::vector<int> bannerArt;                      // images shown in turn on the banners, and each one's cloth colour
+    std::vector<std::array<float, 3>> bannerTint;
     std::vector<lounge_assets::Mesh> meshes;
     std::vector<lounge_assets::Material> materials;
     std::vector<StaticInstance> statics;
@@ -773,6 +823,28 @@ bool Renderer::SetScene(const lounge_assets::Scene& scene, const std::vector<Pix
     std::vector<uint32_t> indices = scene.indices;
     r.meshes = scene.meshes;
     r.materials = scene.materials;
+    // the banners' pictures and, for each, the colour of its frame: its edge's strongly coloured pixels, as a cloth
+    r.bannerArt.clear(); r.bannerTint.clear();
+    for (int index : scene.bannerArt) {
+        if (index < 0 || size_t(index) >= images.size()) continue;
+        const Pixels& p = images[size_t(index)];
+        double sum[3] = {0, 0, 0};
+        const uint32_t bandX = (std::max)(p.width / 10, 1u), bandY = (std::max)(p.height / 20, 1u);
+        for (uint32_t y = 0; y < p.height; ++y) {
+            for (uint32_t x = 0; x < p.width; ++x) {
+                if (x >= bandX && x + bandX < p.width && y >= bandY && y + bandY < p.height) continue;
+                const uint8_t* q = &p.rgba[(size_t(y) * p.width + x) * 4];
+                const int high = (std::max)({q[0], q[1], q[2]}), low = (std::min)({q[0], q[1], q[2]});
+                if (q[3] < 128 || high - low < 70) continue;
+                for (int k = 0; k < 3; ++k) sum[k] += std::pow(q[k] / 255.0, 2.2);
+            }
+        }
+        const double most = (std::max)({sum[0], sum[1], sum[2]});
+        std::array<float, 3> tint = {.58f, .035f, .055f};
+        if (most > 0) for (int k = 0; k < 3; ++k) tint[size_t(k)] = float((std::max)(sum[k] / most * .5, .03));
+        r.bannerArt.push_back(index);
+        r.bannerTint.push_back(tint);
+    }
     lounge_assets::Mesh cube;
     cube.name = "dynamic_cube";
     cube.firstVertex = uint32_t(vertices.size()); cube.firstIndex = uint32_t(indices.size());
@@ -1074,7 +1146,7 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
         Set4(cb.fog, {.22f, .10f, .20f}, .0030f);
         Set4(cb.skyGlow, {1.9f, .62f, .20f}, frame.bloom ? .42f : 0.0f);
         Set4(cb.camRight, right * tanX); Set4(cb.camUp, up * tanY); Set4(cb.camForward, forward);
-        cb.params[0] = float(frame.time); cb.params[1] = std::clamp(frame.dim, 0.0f, 1.0f); cb.params[2] = float(lights); cb.params[3] = frame.hud ? 1.0f : 0.0f;
+        cb.params[0] = float(frame.time); cb.params[1] = std::clamp(frame.dim, 0.0f, 1.0f); cb.params[2] = float(lights); cb.params[3] = frame.hud ? 1.0f + std::clamp(frame.hudBars, 0.0f, 1.0f) : 0.0f;
         Set4(cb.horizon, {.62f, .22f, .34f}, .9f); Set4(cb.zenith, {.035f, .03f, .15f});
         for (size_t i = 0; i < lights; ++i) {
             const float t = float(frame.time);
@@ -1379,15 +1451,25 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
             const auto& material = r.materials[size_t(mesh.material)];
             if (material.blend != (pass == 1)) continue;
             const bool set = material.albedo >= 0 && material.normal >= 0 && material.orm >= 0;
-            ID3D11ShaderResourceView* maps[4] = {textureOr(material.image, r.whiteSrv.Get()), textureOr(set ? material.albedo : -1, r.whiteSrv.Get()),
+            // a banner: every 14 s the next of the player's pictures, each banner a quarter of the way round from the last
+            int image = material.image, turn = -1;
+            if (material.banner >= 0 && !r.bannerArt.empty()) {
+                const size_t n = r.bannerArt.size();
+                turn = int((size_t(material.banner) * ((n + 3) / 4) + size_t((std::max)(frame.time, 0.0) / 14.0)) % n);
+                if (image >= 0) image = r.bannerArt[size_t(turn)];
+            }
+            ID3D11ShaderResourceView* maps[4] = {textureOr(image, r.whiteSrv.Get()), textureOr(set ? material.albedo : -1, r.whiteSrv.Get()),
                 textureOr(set ? material.normal : -1, r.flatNormalSrv.Get()), textureOr(set ? material.orm : -1, r.neutralOrmSrv.Get())};
             if (SUCCEEDED(c->Map(r.materialCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
                 MaterialCB cb{};
                 std::memcpy(cb.base, material.base, sizeof(cb.base));
                 std::memcpy(cb.emissive, material.emissive, sizeof(material.emissive));
                 cb.emissive[3] = material.roughness;
-                cb.mparams[0] = material.metallic; cb.mparams[2] = mirror ? material.reflect : 0.0f; cb.mparams[3] = material.cutoff;
-                cb.surf[0] = 1 / (std::max)(material.tile, .01f); cb.surf[1] = set ? 1.0f : 0.0f; cb.surf[2] = .9f;
+                if (turn >= 0 && material.image < 0) {             // its cloth: the colour of the picture's frame
+                    for (int k = 0; k < 3; ++k) { cb.base[k] = r.bannerTint[size_t(turn)][size_t(k)]; cb.emissive[k] = cb.base[k] * .2f; }
+                }
+                cb.mparams[0] = material.metallic; cb.mparams[1] = material.glow; cb.mparams[2] = mirror ? material.reflect : 0.0f; cb.mparams[3] = material.cutoff;
+                cb.surf[0] = 1 / (std::max)(material.tile, .01f); cb.surf[1] = set ? 1.0f : 0.0f; cb.surf[2] = .9f; cb.surf[3] = material.steam > 0 ? 4.0f : material.water > 0 ? 3.0f : material.flame > 0 ? 2.0f : 0.0f;
                 std::memcpy(map.pData, &cb, sizeof(cb));
                 c->Unmap(r.materialCb.Get(), 0);
             }

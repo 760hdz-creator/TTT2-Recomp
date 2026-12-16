@@ -39,7 +39,7 @@ public:
     HDC dc = nullptr;
     HBITMAP bitmap = nullptr;
     HGDIOBJ oldBitmap = nullptr, oldFont = nullptr;
-    HFONT fonts[3]{};
+    HFONT fonts[4]{};              // 0 text, 1 heading, 2 title, 3 the letters on button glyphs
     void* bits = nullptr;
     COLORREF key = Background;      // the background: a key colour while the native overlay is painted
     Canvas() {
@@ -51,8 +51,8 @@ public:
         info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
         bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
         if (bitmap) oldBitmap = SelectObject(dc, bitmap);
-        const int sizes[] = {18, 24, 36};
-        for (int i = 0; i < 3; ++i)
+        const int sizes[] = {18, 24, 36, 14};
+        for (int i = 0; i < 4; ++i)
             fonts[i] = CreateFontW(-sizes[i], 0, 0, 0, i ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE,
                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         oldFont = SelectObject(dc, fonts[0]);
@@ -64,7 +64,102 @@ public:
         if (bitmap) DeleteObject(bitmap);
         for (auto f : fonts) if (f) DeleteObject(f);
     }
-    bool Good() const { return dc && bits && fonts[0] && fonts[1] && fonts[2]; }
+    bool Good() const { return dc && bits && fonts[0] && fonts[1] && fonts[2] && fonts[3]; }
+    int style = 0;                  // View::prompts of the view being drawn
+    void Round(int x, int y, int w, int h, int r, COLORREF fill, COLORREF edge) {
+        SetDCBrushColor(dc, fill); SetDCPenColor(dc, edge); RoundRect(dc, x, y, x+w, y+h, r, r);
+    }
+    void Line(int x0, int y0, int x1, int y1, COLORREF color, int width = 2) {
+        HPEN pen = CreatePen(PS_SOLID, width, color);
+        HGDIOBJ old = SelectObject(dc, pen);
+        MoveToEx(dc, x0, y0, nullptr); LineTo(dc, x1, y1);
+        SelectObject(dc, old); DeleteObject(pen);
+    }
+    void Centered(int x, int y, int w, int h, const std::string& text, COLORREF color, int size) {
+        SelectObject(dc, fonts[size]); SetTextColor(dc, color);
+        RECT r{x, y, x+w, y+h};
+        DrawTextA(dc, text.c_str(), int(text.size()), &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+    }
+    int TextWidth(const std::string& text, int size) {
+        SelectObject(dc, fonts[size]);
+        SIZE extent{};
+        GetTextExtentPoint32A(dc, text.c_str(), int(text.size()), &extent);
+        return int(extent.cx);
+    }
+    // ---- button glyphs: drawn for the controller in use (View::prompts), or a key cap for the keyboard.
+    // The buttons are named as on an Xbox pad; a PlayStation pad shows its own shapes and names for the same button.
+    enum Button { PadA, PadB, PadX, PadY, PadLB, PadRB, PadBack, PadDpad, PadRightStick, PadLeftStick, PadLT, PadRT, NoButton };
+    struct Hint { Button button; const char* key; const char* label; };   // key: the keyboard's key for it ("" = none)
+    static constexpr COLORREF GlyphBack = RGB(34, 44, 58), GlyphEdge = RGB(96, 116, 136);
+    // Draws the glyph with its left edge at x, centred on y; returns its width.
+    int Glyph(int x, int y, Button button, const char* key) {
+        const bool keyboard = style == 3, ps = style == 1 || style == 2;
+        if (keyboard || button == NoButton) {
+            const std::string name = key ? key : "";
+            if (name.empty()) return 0;
+            const int w = (std::max)(26, TextWidth(name, 3) + 14);
+            Round(x, y-12, w, 24, 7, GlyphBack, GlyphEdge);
+            Centered(x, y-12, w, 23, name, Text, 3);
+            return w;
+        }
+        if (button <= PadY) {
+            const int cx = x + 12;
+            Circle(cx, y, 12, GlyphEdge); Circle(cx, y, 11, GlyphBack);
+            if (!ps) {
+                static constexpr COLORREF colors[] = {RGB(120, 220, 96), RGB(244, 92, 92), RGB(96, 168, 255), RGB(250, 210, 72)};
+                static const char* const letters[] = {"A", "B", "X", "Y"};
+                Centered(cx-12, y-12, 24, 23, letters[button], colors[button], 3);
+            } else if (button == PadA) {               // cross
+                Line(cx-5, y-5, cx+6, y+6, RGB(130, 170, 255)); Line(cx+5, y-5, cx-6, y+6, RGB(130, 170, 255));
+            } else if (button == PadB) {               // circle
+                Circle(cx, y, 7, RGB(255, 110, 110)); Circle(cx, y, 5, GlyphBack);
+            } else if (button == PadX) {               // square
+                Box(cx-6, y-6, 12, 12, GlyphBack, RGB(232, 140, 222)); Box(cx-5, y-5, 10, 10, GlyphBack, RGB(232, 140, 222));
+            } else {                                   // triangle
+                const COLORREF c = RGB(90, 224, 180);
+                Line(cx, y-7, cx+7, y+5, c); Line(cx+7, y+5, cx-7, y+5, c); Line(cx-7, y+5, cx, y-7, c);
+            }
+            return 24;
+        }
+        if (button == PadDpad) {
+            Box(x+8, y-11, 8, 22, GlyphEdge, GlyphEdge); Box(x+1, y-4, 22, 8, GlyphEdge, GlyphEdge);
+            Box(x+10, y-9, 4, 18, GlyphBack, GlyphBack); Box(x+3, y-2, 18, 4, GlyphBack, GlyphBack);
+            return 24;
+        }
+        if (button == PadRightStick || button == PadLeftStick) {
+            Circle(x+12, y, 12, GlyphEdge); Circle(x+12, y, 11, GlyphBack);
+            Centered(x, y-12, 24, 23, button == PadRightStick ? (ps ? "R" : "RS") : (ps ? "L" : "LS"), Text, 3);
+            return 24;
+        }
+        const char* name = button == PadLB ? (ps ? "L1" : "LB") : button == PadRB ? (ps ? "R1" : "RB")
+            : button == PadLT ? (ps ? "L2" : "LT") : button == PadRT ? (ps ? "R2" : "RT")
+            : style == 1 ? "SHARE" : style == 2 ? "CREATE" : "BACK";
+        const int w = (std::max)(30, TextWidth(name, 3) + 14);
+        Round(x, y-11, w, 22, 11, GlyphBack, GlyphEdge);
+        Centered(x, y-11, w, 21, name, Text, 3);
+        return w;
+    }
+    // One hint, glyph then label; returns the x after it. `outlined`: over the open courtyard, where there is no
+    // panel behind the words.
+    bool outlined = false;
+    int Chip(int x, int y, const Hint& h, COLORREF color = Text) {
+        const int w = Glyph(x, y, h.button, h.key);
+        if (w) x += w + 7;
+        if (outlined) Outlined(x, y-12, 600, h.label, color);
+        else TextAt(x, y-12, 600, h.label, color);
+        return x + TextWidth(h.label, 0);
+    }
+    template <size_t N> void Hints(int x, int y, const Hint (&hints)[N], int gap = 22) {
+        for (const Hint& h : hints) {
+            if (style != 3 && h.button == NoButton) continue;          // a key with no pad button
+            if (style == 3 && (!h.key || !*h.key)) continue;
+            x = Chip(x, y, h) + gap;
+        }
+    }
+    void Pill(int x, int y, int w, const std::string& text, COLORREF color) {
+        Round(x, y, w, 26, 13, Panel, color);
+        Centered(x, y, w, 25, text, color, 3);
+    }
     void Box(int x, int y, int w, int h, COLORREF fill, COLORREF edge) {
         SetDCBrushColor(dc, fill); SetDCPenColor(dc, edge); Rectangle(dc, x, y, x+w, y+h);
     }
@@ -76,6 +171,13 @@ public:
         RECT r{x, y, x+w, y+48};
         DrawTextA(dc, text.c_str(), int(text.size()), &r, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
+    // Words with a dark edge all round: readable over any part of the scene.
+    void Outlined(int x, int y, int w, const std::string& text, COLORREF color = Text, int size = 0) {
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+                if (dx || dy) TextAt(x + dx, y + dy, w, text, RGB(6, 8, 12), size);
+        TextAt(x, y, w, text, color, size);
+    }
     void Portrait(int x, int y, bool occupied, COLORREF color) {
         Circle(x, y, 21, Border);
         if (occupied) { Circle(x, y-7, 7, color); Box(x-11, y+3, 22, 12, color, color); }
@@ -84,33 +186,44 @@ public:
     void Grid(const View& v) {
         for (int i = 0; i < Cabinets; ++i) {
             const Card& c = v.cards[i];
-            int x = 24 + (i%5)*176, y = 144 + (i/5)*116;
-            Box(x, y, 164, 104, Panel, v.selected == i ? Accent : Border);
-            if (v.selected == i) Box(x, y, 164, 3, Accent, Accent);
-            TextAt(x+10, y+8, 148, Name(i), v.selected == i ? Accent : Text);
-            Portrait(x+38, y+52, !c.players[0].empty(), Color(c.status));
-            Portrait(x+120, y+52, !c.players[1].empty(), Color(c.status));
-            TextAt(x+72, y+39, 24, "vs", Muted);
-            TextAt(x+10, y+78, 94, Label(c.status), Color(c.status));
-            TextAt(x+105, y+78, 52, "Q " + std::to_string(c.queue), Muted);
+            const int x = 24 + (i%5)*176, y = 144 + (i/5)*116;
+            const bool selected = v.selected == i, mine = c.mine >= 0 || c.queued;
+            Round(x, y, 164, 104, 12, Panel, selected ? Accent : Border);
+            if (selected) Round(x+1, y+1, 162, 102, 11, Panel, Accent);
+            Box(x+12, y+100, 140, 3, Color(c.status), Color(c.status));          // the status, as a strip of its colour
+            TextAt(x+12, y+8, 110, Name(i), selected ? Accent : Text);
+            if (mine) { Circle(x+146, y+19, 5, Accent); }                        // the player's own cabinet
+            Portrait(x+38, y+56, !c.players[0].empty(), Color(c.status));
+            Portrait(x+126, y+56, !c.players[1].empty(), Color(c.status));
+            TextAt(x+74, y+44, 24, "vs", Muted);
+            TextAt(x+12, y+78, 94, Label(c.status), Color(c.status), 3);
+            if (c.queue) TextAt(x+98, y+78, 58, "QUEUE " + std::to_string(c.queue), RGB(190, 140, 255), 3);
         }
         const Card& c = v.cards[v.selected];
-        Box(920, 144, 336, 452, Panel, Border);
-        TextAt(940, 160, 296, Name(v.selected), Accent, 1);
-        TextAt(940, 200, 296, Label(c.status), Color(c.status));
+        Round(920, 144, 336, 452, 14, Panel, Border);
+        TextAt(940, 158, 200, Name(v.selected), Accent, 1);
+        Pill(1150, 162, 90, Again(c) ? "NEXT MATCH" : Label(c.status), Again(c) ? RGB(255, 190, 80) : Color(c.status));
+        Box(940, 198, 296, 1, Border, Border);
         for (int i = 0; i < 2; ++i) {
-            Portrait(960, 248+i*46, !c.players[i].empty(), Color(c.status));
-            TextAt(994, 226+i*46, 242, c.players[i].empty() ? "OPEN SEAT" : c.players[i]);
-            TextAt(994, 248+i*46, 242, c.players[i].empty() ? "" : (c.ready[i] ? "READY" : "NOT READY"), c.ready[i] ? Color(CabinetStatus::Ready) : Muted);
+            Portrait(962, 236+i*50, !c.players[i].empty(), Color(c.status));
+            TextAt(996, 214+i*50, 240, c.players[i].empty() ? "OPEN SEAT" : c.players[i], c.players[i].empty() ? Muted : Text);
+            if (!c.players[i].empty()) TextAt(996, 238+i*50, 240, c.status == CabinetStatus::Playing ? "PLAYING" : c.ready[i] ? "READY" : "NOT READY",
+                c.status == CabinetStatus::Playing ? Color(c.status) : c.ready[i] ? Color(CabinetStatus::Ready) : Muted, 3);
         }
-        std::string action = c.mine >= 0 ? (c.status == CabinetStatus::Playing ? "MATCH IN PROGRESS" : "ENTER / A: TOGGLE READY")
-            : c.queued ? "QUEUED  #" + std::to_string(c.queued) : "ENTER / A: SIT OR JOIN QUEUE";
-        TextAt(940, 336, 296, action, Accent);
-        TextAt(940, 366, 296, "X: LEAVE CABINET", Muted);
-        TextAt(940, 398, 296, "TAB / Y: ENTER 3D COURTYARD");
-        TextAt(940, 430, 296, "SPECTATE: NOT AVAILABLE", Muted);
-        TextAt(940, 470, 296, "NEXT UP", Accent);
-        for (int i = 0; i < 3; ++i) TextAt(940, 500+i*26, 296, c.next[i].empty() ? "-" : std::to_string(i+1)+". "+c.next[i], Muted);
+        Box(940, 316, 296, 1, Border, Border);
+        int y = 340;
+        if (c.mine >= 0 && c.status == CabinetStatus::Playing) TextAt(940, y-12, 296, "MATCH IN PROGRESS", Color(c.status));
+        else if (Again(c)) TextAt(940, y-12, 296, "Next match starts soon", RGB(255, 190, 80));
+        else if (c.mine >= 0) Chip(940, y, {PadA, "Enter", "Ready / not ready"}, Accent);
+        else if (c.queued) TextAt(940, y-12, 296, "QUEUED  #" + std::to_string(c.queued), Accent);
+        else Chip(940, y, {PadA, "Enter", c.players[0].empty() || c.players[1].empty() ? "Sit down" : "Join the queue"}, Accent);
+        y += 32;
+        if (c.mine >= 0 || c.queued) { Chip(940, y, {PadX, "X", Again(c) ? "Leave the cabinet to stop" : "Leave the cabinet"}); y += 32; }
+        if (c.mine >= 0) { Chip(940, y, {PadBack, "R", v.keepFighters ? "Next match: same fighters" : "Next match: pick fighters"}, v.keepFighters ? Text : RGB(255, 190, 80)); y += 32; }
+        Chip(940, y, {PadY, "Tab", "Walk the courtyard"});
+        Box(940, 462, 296, 1, Border, Border);
+        TextAt(940, 474, 296, "NEXT UP", Accent, 3);
+        for (int i = 0; i < 3; ++i) TextAt(940, 498+i*28, 296, c.next[i].empty() ? "-" : std::to_string(i+1)+".  "+c.next[i], c.next[i].empty() ? Border : Text);
     }
 
     struct Face { std::vector<Vec3> vertices; COLORREF color; float depth = 0; };
@@ -228,44 +341,116 @@ public:
     // Native mode: no painted courtyard, only the prompt for what is near.
     void Prompts(const View& v) {
         if (v.nearCabinet >= 0) {
-            Box(380, 528, 520, 74, Panel, Accent);
-            TextAt(396, 536, 488, Name(v.nearCabinet)+"  /  "+Label(v.cards[v.nearCabinet].status), Accent);
-            TextAt(396, 565, 488, "E / A: Sit / Ready   Q: Queue   X: Leave");
+            const Card& c = v.cards[v.nearCabinet];
+            Round(340, 520, 600, 84, 14, Panel, Accent);
+            TextAt(358, 528, 300, Name(v.nearCabinet), Accent, 1);
+            Pill(830, 532, 94, Again(c) ? "NEXT MATCH" : Label(c.status), Again(c) ? RGB(255, 190, 80) : Color(c.status));
+            if (Again(c)) {
+                const Hint hints[] = {{PadX, "X", "Leave to stop"}, {PadBack, "R", v.keepFighters ? "Same fighters" : "Pick fighters"}};
+                Hints(358, 582, hints);
+            } else if (c.mine >= 0) {
+                const Hint hints[] = {{PadA, "E", c.status == CabinetStatus::Playing ? "Playing" : "Ready"}, {PadX, "X", "Leave"}, {PadBack, "R", v.keepFighters ? "Same fighters" : "Pick fighters"}};
+                Hints(358, 582, hints);
+            } else {
+                const Hint hints[] = {{PadA, "E", c.players[0].empty() || c.players[1].empty() ? "Sit down" : "Join the queue"}, {NoButton, "Q", "Queue"}, {PadX, "X", "Leave"}};
+                Hints(358, 582, hints);
+            }
         } else if (v.nearBench >= 0) {
-            Box(380, 556, 520, 44, Panel, Accent);
-            TextAt(396, 566, 488, "E / A: Sit on bench    Move: Stand", Accent);
+            Round(440, 556, 400, 46, 14, Panel, Accent);
+            const Hint hints[] = {{PadA, "E", "Sit on the bench"}, {PadDpad, "WASD", "Stand up"}};
+            Hints(458, 579, hints);
         }
+    }
+    // The emote wheel: eight emotes of a page around a hub, the one under the stick lit. Top first, clockwise.
+    void Wheel(const View& v) {
+        using namespace lounge_anim;
+        const int cx = 640, cy = 318;
+        for (int i = 0; i < WheelSlices; ++i) {
+            const int emote = 1 + v.wheelPage * WheelSlices + i;
+            const float a = float(i) * 6.2831853f / WheelSlices;
+            const int x = cx + int(std::sin(a) * 250) - 84, y = cy - int(std::cos(a) * 168) - 21;
+            const bool lit = i == v.wheelSel, there = emote < Emotes;
+            Round(x, y, 168, 42, 14, Panel, lit ? Accent : Border);
+            if (lit) Round(x+1, y+1, 166, 40, 13, Border, Accent);
+            if (style == 3) {                          // the key that plays it
+                Round(x+8, y+9, 24, 24, 7, GlyphBack, GlyphEdge);
+                Centered(x+8, y+9, 24, 23, std::to_string(i + 1), there ? Text : Muted, 3);
+                Centered(x+34, y, 130, 41, there ? kEmotes[emote].name : "-", lit ? Accent : there ? Text : Muted, 0);
+            } else Centered(x, y, 168, 41, there ? kEmotes[emote].name : "-", lit ? Accent : there ? Text : Muted, 0);
+        }
+        Circle(cx, cy, 74, Accent); Circle(cx, cy, 72, Panel);
+        Centered(cx-72, cy-30, 144, 26, "EMOTES", Accent, 3);
+        const int chosen = 1 + v.wheelPage * WheelSlices + v.wheelSel;
+        Centered(cx-72, cy-10, 144, 28, v.wheelSel >= 0 && chosen < Emotes ? kEmotes[chosen].name : "Choose", Text, 0);
+        Centered(cx-72, cy+18, 144, 24, std::to_string(v.wheelPage + 1) + " / " + std::to_string(WheelPages), Muted, 3);
+        Round(style == 3 ? 230 : 300, 566, style == 3 ? 820 : 680, 40, 14, Panel, Border);
+        const Hint hints[] = {{PadLeftStick, "Left / Right", "Choose"}, {PadLT, "", "Let go: play"}, {NoButton, "1 - 8", "Play"}, {PadA, "Enter", "Play"},
+            {PadLB, "Up", "Page"}, {PadRB, "Down", "Page"}, {PadB, "Esc", "Close"}};
+        Hints(style == 3 ? 252 : 322, 586, hints, 18);
+    }
+    // The courtyard's own few words: no title and no panels, the scene stays open. The chat's last line, then the keys.
+    void Courtyard(const View& v) {
+        outlined = true;
+        if (!v.chat.empty()) {
+            const int after = Chip(24, 662, {PadRB, "C", ""}, Accent) + 4;
+            Outlined(after, 650, 1230 - after, v.chat, Text);
+        }
+        const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadLT, "G", "Emotes"},
+            {PadLB, "F", "Fighter"}, {PadRB, "C", "Chat"}, {PadY, "Tab", "Cabinets"}};
+        Hints(24, 696, hints, 20);
+        outlined = false;
     }
     // The fighter menu: four columns of names over the left of the picture, the avatar shows on the right.
     void Fighters(const View& v) {
         using namespace lounge_fighters;
-        Box(16, 112, 712, 500, Panel, Accent);
+        Round(16, 112, 712, 500, 14, Panel, Accent);
         TextAt(32, 120, 680, std::string("CHOOSE YOUR FIGHTER  /  ") + NameOf(v.fighter), Accent);
         for (int entry = 0; entry < Entries; ++entry) {
             const int x = 28 + (entry % Columns) * 174, y = 156 + (entry / Columns) * 32;
             const bool have = (v.fighterHave >> entry) & 1, selected = entry == v.fighterSel;
-            if (selected) Box(x, y, 170, 30, Border, Accent);
+            if (selected) Round(x, y, 170, 30, 8, Border, Accent);
             TextAt(x + 8, y + 4, 158, std::string(entry == v.fighter ? "> " : "") + NameOf(entry), selected ? (have ? Accent : Muted) : have ? Text : Border);
         }
     }
     void Draw(const View& v) {
+        style = v.prompts;
         Box(0, 0, Width, Height, key, key);
-        TextAt(24, 20, 800, "FIGHTING LOUNGE", Text, 2);
-        TextAt(24, 72, 850, "TEMPLE COURTYARD  /  " + v.connection, Muted);
-        TextAt(1020, 28, 240, std::to_string(v.members)+" PLAYERS"+(v.host ? " / HOST" : ""), Accent);
-        if (v.fighterMenu) Fighters(v); else if (v.grid) Grid(v); else if (v.native) Prompts(v); else Scene(v);
-        TextAt(24, 620, 1232, v.chat.empty() ? "C / RB: Lounge chat" : v.chat, Muted);
+        const bool courtyard = v.native && !v.grid && !v.fighterMenu && v.connected;
+        if (!courtyard) {
+            TextAt(24, 18, 800, "FIGHTING LOUNGE", Text, 2);
+            Box(26, 66, 56, 3, Accent, Accent);
+            TextAt(24, 76, 850, "TEMPLE COURTYARD  /  " + v.connection, Muted);
+        }
+        {
+            const std::string players = std::to_string(v.members) + (v.members == 1 ? " PLAYER" : " PLAYERS") + (v.host ? "  /  HOST" : "");
+            const int w = TextWidth(players, 3) + 30;
+            Pill(1256 - w, 26, w, players, Accent);
+        }
+        if (v.fighterMenu) Fighters(v); else if (v.grid) Grid(v); else if (v.native) { if (v.wheel) Wheel(v); else Prompts(v); } else Scene(v);
+        if (courtyard) { Courtyard(v); return; }
+        // the chat's last line, and how to write one
+        Round(16, 612, 1248, 34, 12, Panel, Border);
+        const int after = Chip(30, 629, {PadRB, "C", "Chat"}, Accent) + 18;
+        TextAt(after, 617, 1250 - after, v.chat.empty() ? "Nobody has said anything yet." : v.chat, v.chat.empty() ? Muted : Text);
         if (v.fighterMenu) {
-            TextAt(24, 656, 1232, "Arrows / D-pad: Select   Enter / A: Choose   Esc / B: Cancel");
-            TextAt(24, 686, 1232, v.fighterHave == 1 ? "No fighter models on this PC yet. They are built from your own game files: python port/tools/lounge_re/avatars.py --all"
-                : v.native ? "Fighter models are read from your own game files. Other players do not see your fighter yet."
+            const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Choose"}, {PadB, "Esc", "Cancel"}};
+            Hints(24, 668, hints);
+            TextAt(24, 688, 1232, v.fighterHave == 1 ? "No fighter models on this PC yet. They are built from your own game files: python port/tools/lounge_re/avatars.py --all"
+                : v.native ? "Fighter models are read from your own game files. Other players see your fighter if they have its model."
                 : "Fighters show in the 3D courtyard (Options: LOUNGE RENDERER native).", Muted);
             return;
         }
-        TextAt(24, 656, 1232, v.grid ? "Arrows / D-pad: Select   Enter / A: Sit / Ready   X: Leave   C / RB: Chat   F / LB: Fighter   Tab / Y: Courtyard   Esc / B: Back"
-            : "WASD / D-pad: Move   Shift: Run   Left / Right: Camera   E / A: Interact   G: Wave   F / LB: Fighter   Tab / Y: Cabinets   Esc / B: Back");
-        TextAt(24, 686, 1232, v.native ? "Both seated players must press Ready. Cabinet state is shared; courtyard movement is local.   F3: metrics"
-            : "Both seated players must press Ready. Cabinet state is shared; courtyard movement is local.", Muted);
+        if (v.grid) {
+            const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Sit / Ready"}, {PadX, "X", "Leave"}, {PadLB, "F", "Fighter"},
+                {PadY, "Tab", "Courtyard"}, {PadB, "Esc", "Back"}};
+            Hints(24, 668, hints);
+        } else {
+            const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadA, "E", "Interact"},
+                {PadLT, "G", "Emotes"}, {PadLB, "F", "Fighter"}, {PadY, "Tab", "Cabinets"}, {PadB, "Esc", "Back"}};
+            Hints(24, 668, hints);
+        }
+        TextAt(24, 688, 1232, v.native ? "Two players alone at a cabinet keep playing until one leaves it. With a queue the winner stays.   F3: metrics"
+            : "Two players alone at a cabinet keep playing until one leaves it. With a queue the winner stays.", Muted);
     }
 };
 Canvas& SharedCanvas() { static Canvas canvas; return canvas; }   // presenter thread only

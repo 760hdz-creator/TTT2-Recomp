@@ -11,6 +11,7 @@
 #include <vector>
 #include "lounge_fighters.h"
 #include "lounge_level.h"
+#include "lounge_pose.h"
 
 namespace lounge_view {
 constexpr int Width = 1280, Height = 720, Cabinets = 20;
@@ -55,6 +56,8 @@ struct Card {
     std::string last;
     bool operator==(const Card&) const = default;
 };
+// The player's own cabinet plays again by itself (lounge.cpp AgainLocked): the host says so in the `last` text.
+inline bool Again(const Card& c) { return c.mine >= 0 && c.status != CabinetStatus::Playing && c.last.find("NEXT MATCH SOON") != std::string::npos; }
 inline int Featured(const std::array<Card, Cabinets>& cards) {
     int best = -1;
     for (int i = 0; i < Cabinets; ++i)
@@ -65,7 +68,8 @@ struct Local {
     Vec3 position{0, 0, -28};
     float yaw = 0, cameraYaw = 0;
     int bench = -1;
-    float emote = 0;
+    float emote = 0;              // seconds of the emote left
+    int emoteId = 0;              // which one (lounge_anim::Emote)
     bool seated = false;          // on a cabinet seat
     bool operator==(const Local&) const = default;
 };
@@ -97,14 +101,15 @@ inline bool Walkable(Vec3 p) {
         if (std::abs(p.x - x) < .8f && p.z > -5 && p.z < 1) return false;
     return true;
 }
-inline void Move(Local& local, float x, float z, bool sprint, float dt) {
-    if (!std::isfinite(dt) || dt <= 0 || !std::isfinite(x) || !std::isfinite(z)) return;
+// (x, z): the way to go, as the camera sees it (x right, z ahead); `speed` in metres a second.
+inline void MoveAt(Local& local, float x, float z, float speed, float dt) {
+    if (!std::isfinite(dt) || dt <= 0 || !std::isfinite(x) || !std::isfinite(z) || !std::isfinite(speed) || speed <= 0) return;
     float length = std::hypot(x, z);
     if (length < .01f) return;
     x /= length; z /= length;
     float s = std::sin(local.cameraYaw), c = std::cos(local.cameraYaw);
     float dx = x*c + z*s, dz = -x*s + z*c;
-    float step = (sprint ? 6.0f : 3.0f) * (std::min)(dt, .1f);
+    float step = (std::min)(speed, 12.0f) * (std::min)(dt, .1f);
     const Vec3 before = local.position;
     if (const auto& level = lounge_level::Active(); level.native) {
         // short pieces: a slow frame must not turn a ramp into a step too high to climb
@@ -127,6 +132,9 @@ inline void Move(Local& local, float x, float z, bool sprint, float dt) {
     local.yaw = std::hypot(wentX, wentZ) > step * .05f ? std::atan2(wentX, wentZ) : std::atan2(dx, dz);
     local.emote = 0;
 }
+inline void Move(Local& local, float x, float z, bool sprint, float dt) {
+    MoveAt(local, x, z, sprint ? lounge_anim::kRunSpeed : lounge_anim::kWalkSpeed, dt);
+}
 struct View {
     bool visible = false, grid = true, connected = false, host = false;
     int selected = 0, members = 0;
@@ -139,6 +147,10 @@ struct View {
     bool native = false;
     int nearCabinet = -1, nearBench = -1;
     // The fighter menu (lounge_fighters.h): the entry under the cursor, the one chosen, and which have a model here.
+    bool wheel = false;           // the emote wheel is open (lounge.cpp): its slice under the stick (-1 none) and its page
+    int wheelSel = -1, wheelPage = 0;
+    int prompts = 0;              // whose button names the hints show: button_prompts::Style (0 Xbox, 1 PS4, 2 PS5, 3 keyboard)
+    bool keepFighters = true;     // a next match against the same opponent keeps the fighters (lounge.cpp)
     bool fighterMenu = false;
     int fighterSel = 0, fighter = 0;
     uint64_t fighterHave = 1;
@@ -195,9 +207,12 @@ inline std::atomic<float> updateMs{0};           // the game thread's lounge fra
 inline std::atomic<uint64_t> netSent{0}, netReceived{0};   // lounge message bytes
 inline std::mutex avatarMutex;
 inline Local avatar;
+inline lounge_pose::Remotes remotes;              // the other players (lounge_pose.h), under avatarMutex
 }
 inline void PublishAvatar(const Local& local) { std::lock_guard lock(state::avatarMutex); state::avatar = local; }
 inline Local Avatar() { std::lock_guard lock(state::avatarMutex); return state::avatar; }
+inline void PublishRemotes(const lounge_pose::Remotes& r) { std::lock_guard lock(state::avatarMutex); state::remotes = r; }
+inline void Remotes(lounge_pose::Remotes& out) { std::lock_guard lock(state::avatarMutex); out = state::remotes; }
 void Publish(const View& view);
 // Paint runs only on the presenter thread. An unchanged serial means the caller can reuse its GPU texture.
 bool Paint(std::vector<uint32_t>& pixels, uint64_t& serial);

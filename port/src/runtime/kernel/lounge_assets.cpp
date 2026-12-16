@@ -167,6 +167,13 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error, bool wan
         m.surface = ExtraText(in.extras.data, "surface");
         if (float tile = 1; Extra(in.extras.data, "tile", &tile, 1) == 1 && tile > .01f) m.tile = tile;
         Extra(in.extras.data, "reflect", &m.reflect, 1);
+        Extra(in.extras.data, "glow", &m.glow, 1);
+        Extra(in.extras.data, "flame", &m.flame, 1);
+        Extra(in.extras.data, "water", &m.water, 1);
+        Extra(in.extras.data, "steam", &m.steam, 1);
+        if (m.water > 0 || m.steam > 0) { m.blend = true; m.doubleSided = true; }
+        if (m.flame > 0) { m.doubleSided = true; if (m.cutoff <= 0) m.cutoff = .5f; }   // seen from both sides, casts no shadow
+        if (float banner = 0; Extra(in.extras.data, "banner", &banner, 1) == 1 && banner >= 1) m.banner = int(banner + .5f) - 1;
         Extra(in.extras.data, "detail", &m.detail, 1);
         scene.materials.push_back(std::move(m));
     }
@@ -330,6 +337,8 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error, bool wan
             level.screen = {position, yaw};
             if (Extra(node, "width", value, 1)) level.screenWidth = value[0];
             if (Extra(node, "height", value, 1)) level.screenHeight = value[0];
+        } else if (StartsWith(name, "MOB_")) {
+            level.mobs.push_back({position, yaw});
         } else if (StartsWith(name, "CAM_")) {
             auto m = MarkerOf(name, w, node);
             m.value = Extra(node, "fov", value, 1) ? value[0] : 55.0f;
@@ -406,6 +415,46 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error, bool wan
     std::sort(level.cameras.begin(), level.cameras.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     return true;
 }
+bool UseGameArt(Scene& scene, const std::string& folder) {
+    static const uint8_t png[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    bool any = false, logo = false;
+    int crest = -1;
+    for (size_t i = 0; i < scene.materials.size(); ++i) {
+        const Material& material = scene.materials[i];
+        if (material.name == "M_crest") crest = int(i);
+        if (material.name != "M_game_art") continue;
+        std::vector<uint8_t> bytes;
+        if (material.image < 0 || size_t(material.image) >= scene.images.size()) continue;
+        if (!ReadFile(folder + "/" + material.name.substr(2) + ".png", bytes)) continue;
+        if (bytes.size() < 64 || std::memcmp(bytes.data(), png, 8) != 0) continue;
+        scene.images[size_t(material.image)].bytes = std::move(bytes);
+        scene.images[size_t(material.image)].mime = "image/png";
+        any = true;
+        logo = logo || material.name == "M_game_art";
+    }
+    for (int k = 0; k < 32; ++k) {
+        Image picture;
+        picture.name = "game_art_banner" + std::to_string(k);
+        picture.mime = "image/png";
+        if (!ReadFile(folder + "/" + picture.name + ".png", picture.bytes)) break;
+        if (picture.bytes.size() < 64 || std::memcmp(picture.bytes.data(), png, 8) != 0) break;
+        scene.bannerArt.push_back(int(scene.images.size()));
+        scene.images.push_back(std::move(picture));
+        any = true;
+    }
+    if (logo && crest >= 0) {
+        std::vector<Instance> kept;
+        kept.reserve(scene.instances.size());
+        for (auto& instance : scene.instances) {
+            const Mesh& mesh = scene.meshes[size_t(instance.mesh)];
+            if (mesh.material == crest) scene.triangles -= mesh.indexCount / 3;
+            else kept.push_back(std::move(instance));
+        }
+        scene.instances = std::move(kept);
+    }
+    return any;
+}
+
 float SightClear(const Scene& scene, const float from[3], const float to[3])
 {
     const float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};

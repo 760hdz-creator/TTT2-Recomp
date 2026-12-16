@@ -19,6 +19,34 @@
 - Ogre is no longer offered (54 fighters); Angel's wings fold on their own bones.
 - Trees: branching trunks with blossom sprays, pines with whorls of needle boughs (`generate_trees.py`), in place of
   spheres and cones. Level: 129 meshes, 782 instances, 106,984 triangles.
+- Stage banners moved out to x = 13.7 (were 11.8): post and cloth stood inside the temple's corner and its column.
+- Game logo on cabinet sides, fighter portraits on the banners: read at run time from `game_art*.png` that
+  `avatars.py --art` cuts from the player's own install; the level file holds empty pictures and its own crest as
+  the fallback.
+- Banners: 16 portraits shown in turn (every 14 s), cloth takes the colour of the portrait's frame, cloth shortened
+  to the portrait.
+- Controller: analog walking on the left stick, run on the right trigger or a click of the left stick. Walk and
+  run paces lowered to 2.1 and 5.6 m/s, with a moment to speed up, slow down and turn.
+- Emote wheel: sixteen emotes on two pages (left trigger + left stick, or G and 1 - 8). Other players see them
+  (builds without the wheel see a wave).
+- Motions reworked: idle, walk, run, sit and the wave.
+- Entering the lounge opens the courtyard at once, with a light HUD (no title, no dark bands).
+- Level art: grass on the garden beds, detailed stone and paper lanterns, a drier, less shiny floor.
+- Cabinet matches remember the fighters a player picked and pick them again; `R` / `BACK` in the lounge switches to
+  picking anew.
+- Lounge UI: rounded panels, status pills, button glyphs that follow the controller in use (Xbox, PlayStation 4 / 5,
+  keyboard); the right stick turns the courtyard camera.
+- Two players alone at a cabinet keep playing: the next match starts by itself until one of them leaves the
+  cabinet. With a queue the winner stays and the loser requeues, as before.
+- Players see each other in the courtyard: every avatar's place, facing, seat, wave and fighter is shared through
+  the lounge's host (picture only; cabinets stay host-authoritative; older builds ignore the new messages).
+- Hot pool on the east side with moving water and steam, and four mobs sitting in it (Nina, Anna, Christie, Kunimitsu in
+  their swimsuits, built from the player's install by `avatars.py --swim`; picture only, no game state).
+- Courtyard centre: a lacquer and gold medallion picture on the floor (own drawing), crest or the player's logo on it.
+- Braziers by the featured screen burn: a moving flame drawn by the shader over a bed of coals.
+- Eight garden benches around the courtyard (decoration, with collision).
+- Cabinets: shaped side panels with inlay and crest, framed screen, hooded marquee, full control deck, speakers,
+  coin door, kick plate; padded stools. Level: 155 meshes, 1,822 instances, 151,624 triangles.
 - Fighter textures stop at their edge where the game's material says so (model file version 10): no more lines
   across the forehead from hairline pieces. Shorter hair chains hang too (Nina's ponytail, Xiaoyu's pigtails).
 - Long hair hangs (Feng's braid, Kunimitsu's ponytails, Raven's headband ends); tails and other long rigid pieces

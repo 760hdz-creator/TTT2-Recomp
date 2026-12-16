@@ -13,7 +13,7 @@ from mathutils import Matrix, Vector
 _meshes = {}
 _materials = {}
 # metres per repeat of each texture set: the same table as generate_textures.SURFACES (Blender's Python has no PIL)
-SURFACE_TILE = {"flagstone": 4.0, "pavers": 3.2, "stone": 2.4, "plaster": 2.0, "wood": 1.2, "lacquer": 1.6, "roof": 1.6, "metal": 0.8}
+SURFACE_TILE = {"flagstone": 4.0, "pavers": 3.2, "stone": 2.4, "plaster": 2.0, "wood": 1.2, "lacquer": 1.6, "roof": 1.6, "metal": 0.8, "grass": 1.5}
 
 
 def args():
@@ -108,6 +108,120 @@ def box_mesh(name, mat, sx, sy, sz, bottom=True):
     return _finish(name, bm, mat)
 
 
+def boxes_mesh(name, mat, boxes):
+    """Several boxes as one mesh: each (sx, sy, sz, x, y, z), the size and the centre of its bottom face."""
+    if name in _meshes:
+        return _meshes[name]
+    bm = bmesh.new()
+    for sx, sy, sz, x, y, z in boxes:
+        made = bmesh.ops.create_cube(bm, size=1.0)["verts"]
+        bmesh.ops.scale(bm, vec=(sx, sz, sy), verts=made)
+        bmesh.ops.translate(bm, vec=B(x, y + sy / 2, z), verts=made)
+    return _finish(name, bm, mat)
+
+
+def profile_mesh(name, mat, outline, width):
+    """A flat shape cut from a board `width` thick (X): `outline` is its edge as (z, y) points in order."""
+    if name in _meshes:
+        return _meshes[name]
+    bm = bmesh.new()
+    left = [bm.verts.new(B(-width / 2, y, z)) for z, y in outline]
+    right = [bm.verts.new(B(width / 2, y, z)) for z, y in outline]
+    bm.faces.new(left)
+    bm.faces.new(right[::-1])
+    for k in range(len(outline)):
+        n = (k + 1) % len(outline)
+        bm.faces.new((left[n], left[k], right[k], right[n]))
+    return _finish(name, bm, mat)
+
+
+def disc_mesh(name, mat, radius, depth, segments=16, front_radius=None):
+    """A disc facing +Z (a speaker, a dial), centred on its origin; front_radius narrows or widens its front."""
+    if name in _meshes:
+        return _meshes[name]
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=segments, radius1=radius,
+                          radius2=radius if front_radius is None else front_radius, depth=depth)
+    bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(-math.pi / 2, 3, "X"), verts=bm.verts)
+    return _finish(name, bm, mat)
+
+
+def laid_flat(name, upright):
+    """A copy of a mesh that stands in the X/Y plane, laid on the ground: its top to the north (+Z), its front up."""
+    if name in _meshes:
+        return _meshes[name]
+    mesh = upright.copy()
+    mesh.name = name
+    for v in mesh.vertices:                 # Blender: (x, y, z) = game (x, z, y)
+        v.co = (v.co.x, v.co.z, -v.co.y)
+    mesh.update()
+    _meshes[name] = mesh
+    return mesh
+
+
+def art_mesh(name, mat, width, height, down=False, flat=False):
+    """A flat picture facing +Z, centred on its origin, the whole image across it; down=True turns the image a quarter
+    so that a wide one runs down a tall picture (its left end at the top). flat=True: lying on the ground instead,
+    facing up, the image's top to the north (+Z)."""
+    if name in _meshes:
+        return _meshes[name]
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    corners = ((-width / 2, -height / 2), (width / 2, -height / 2), (width / 2, height / 2), (-width / 2, height / 2))
+    # seen from its front the game's X runs to the left, so the image is laid on from the right
+    coords = ((1, 1), (1, 0), (0, 0), (0, 1)) if down else ((1, 0), (0, 0), (0, 1), (1, 1))
+    if flat:                                # seen from above with north up, X runs to the right
+        coords = ((0, 0), (1, 0), (1, 1), (0, 1))
+    verts = [bm.verts.new(B(x, 0, y) if flat else B(x, y, 0)) for x, y in corners]
+    pairs = list(zip(verts, coords))
+    front = Vector(B(0, 1, 0) if flat else B(0, 0, 1))
+    if (verts[1].co - verts[0].co).cross(verts[3].co - verts[0].co).dot(front) < 0:
+        pairs.reverse()
+    face = bm.faces.new([v for v, _ in pairs])
+    for loop, (_, coord) in zip(face.loops, pairs):
+        loop[uv].uv = coord
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.materials.append(mat)
+    _meshes[name] = mesh
+    return mesh
+
+
+def art_material(tag=None):
+    """M_game_art / M_game_art_<tag>: a cut-out whose picture is empty in the level file, so nothing of it is seen.
+    The game puts a picture of the player's own install in its place when that has been cut out (avatars.py --art:
+    game_art.png, game_art_<tag>.png). No game picture is ever in the level file."""
+    name = "M_game_art" + ("_" + tag if tag else "")
+    if name in _materials:
+        return _materials[name]
+    image = bpy.data.images.new(name[2:], 4, 4, alpha=True)
+    image.pixels = [0.0] * (4 * 4 * 4)
+    image.pack()
+    mat = material(name, (0.7, 0.7, 0.7), roughness=0.6, image=image)
+    mat["glow"] = 0.2                   # lit from within, like a printed light box: it reads in the shade too
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+    tex = next(n for n in nodes if n.type == "TEX_IMAGE")
+    cut = nodes.new("ShaderNodeMath")
+    cut.operation = "ROUND"
+    links.new(tex.outputs["Alpha"], cut.inputs[0])
+    links.new(cut.outputs[0], bsdf.inputs["Alpha"])
+    mat.use_backface_culling = False
+    if hasattr(mat, "blend_method"):
+        mat.blend_method = "CLIP"
+    return mat
+
+
+def crest_material():
+    """The cabinets' own crests: gold, and left out by the game when it has the player's logo (art_material)."""
+    return material("M_crest", (0.83, 0.62, 0.22), roughness=0.3, metallic=1.0, surface="metal")
+
+
+ART_ASPECT = 2.8        # the title logo, wide to tall
+
+
 def plane_mesh(name, mat, sx, sz, cells=8):
     """A horizontal grid facing up, sx by sz, centred on its origin."""
     if name in _meshes:
@@ -131,6 +245,48 @@ def cylinder_mesh(name, mat, radius, height, segments=16, top_radius=None):
     bmesh.ops.create_cone(bm, cap_ends=True, segments=segments, radius1=radius,
                           radius2=radius if top_radius is None else top_radius, depth=height)
     bmesh.ops.translate(bm, vec=(0, 0, height / 2), verts=bm.verts)
+    return _finish(name, bm, mat)
+
+
+def lathe(bm, profile, segments, at=(0.0, 0.0, 0.0), turn=0.0):
+    """Adds a turned shape to bm: `profile` is (radius, height) from the bottom up, around the vertical through `at`
+    (game axes). A radius of 0 is a point; an open end with a radius is closed by a flat cap."""
+    rings = []
+    for radius, height in profile:
+        if radius <= 1e-6:
+            rings.append([bm.verts.new(B(at[0], at[1] + height, at[2]))])
+        else:
+            rings.append([bm.verts.new(B(at[0] + radius * math.cos(turn + math.tau * k / segments), at[1] + height,
+                                         at[2] + radius * math.sin(turn + math.tau * k / segments))) for k in range(segments)])
+    for low, high in zip(rings, rings[1:]):
+        for k in range(segments):
+            j = (k + 1) % segments
+            if len(low) == 1 and len(high) == 1:
+                continue
+            if len(low) == 1:
+                bm.faces.new([low[0], high[j], high[k]])
+            elif len(high) == 1:
+                bm.faces.new([low[k], low[j], high[0]])
+            else:
+                bm.faces.new([low[k], low[j], high[j], high[k]])
+    for ring in (rings[0], rings[-1]):
+        if len(ring) > 1:
+            bm.faces.new(ring)
+
+
+def box(bm, size, at):
+    """Adds a box to bm: `size` (x, y, z), `at` the centre of its bottom face (game axes)."""
+    made = bmesh.ops.create_cube(bm, size=1.0)["verts"]
+    bmesh.ops.scale(bm, vec=(size[0], size[2], size[1]), verts=made)
+    bmesh.ops.translate(bm, vec=B(at[0], at[1] + size[1] / 2, at[2]), verts=made)
+
+
+def built_mesh(name, mat, build):
+    """A mesh of several closed pieces: build(bm) adds them (lathe, box)."""
+    if name in _meshes:
+        return _meshes[name]
+    bm = bmesh.new()
+    build(bm)
     return _finish(name, bm, mat)
 
 
