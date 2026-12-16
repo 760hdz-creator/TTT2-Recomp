@@ -112,6 +112,19 @@ void SetInputDelayOn(bool on);
 bool GetKeyboardPlayer();
 void SetKeyboardPlayer(bool separate);
 
+// Options -> Extra Settings -> LANGUAGE: the console language the game is told (XGetLanguage and the console's
+// language setting, kernel_xam.cpp). The game reads it once, while it starts, so a change shows after a restart.
+// [Game] Language=<Xbox 360 language id>, default 1 (English). kLanguages: the ids this game shows its own text
+// for (seen on its title screen). With the others (2 Japanese, 7 Korean, 8 and 10 Chinese, 9 Portuguese, 11 Polish)
+// it stays in English, so they are not offered.
+struct Language { int id; const char* name; };
+inline constexpr Language kLanguages[] = {
+    {1, "ENGLISH"}, {4, "FRENCH"}, {3, "GERMAN"}, {6, "ITALIAN"}, {5, "SPANISH"}, {12, "RUSSIAN"},
+};
+int GetLanguage();
+void SetLanguage(int id);
+int LanguageAtStart();     // the one the running game was told
+
 // Options -> Game Options -> VIBRATION: ON (default) - the game's rumble goes to the host pads (Xbox / XInput and
 // PlayStation; kernel_xam.cpp); OFF - no pad ever vibrates. [Game] Vibration=1|0, default 1 (ON).
 bool GetVibration();
