@@ -140,8 +140,8 @@ def _cover(key, m, inside, x0, x1, z0, z1, seed):
                 out.append((x, z))
         return out
 
-    made = (_tufts("grass_%s" % key, m["grass"], places(8.0), rng, 0.62, 0.36),
-            _tufts("grass_tall_%s" % key, m["grass_tall"], places(0.9), rng, 0.55, 0.78),
+    made = (_tufts("grass_%s" % key, m["grass"], places(15.0), rng, 0.66, 0.38),
+            _tufts("grass_tall_%s" % key, m["grass_tall"], places(1.3), rng, 0.55, 0.78),
             _tufts("grass_flowers_%s" % key, m["flowers"], places(0.55), rng, 0.42, 0.40))
     _made[key] = made
     return made

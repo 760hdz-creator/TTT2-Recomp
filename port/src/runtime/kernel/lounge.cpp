@@ -696,6 +696,12 @@ struct Ui
     // the stick (-1 none) and the page.
     bool wheel = false, wheelPad = false, wheelHeld = false;
     int wheelSel = -1, wheelPage = 0;
+    int wheelKind = 0;                                    // 0 the emotes, 1 the quick chat lines (lounge_view::kPhrases)
+    // Chat typed in the lounge itself: the line so far (UTF-8), and which keys were down on the last frame.
+    bool chatting = false;
+    std::string draft;
+    bool chatHeld[256] = {};
+    int64_t eraseAt = 0;                                  // Backspace held: when it erases again
     uint32_t digits = 0;                                  // keys 1..8, held
     bool fighterMenu = false;                             // the fighter menu (lounge_fighters.h) and its cursor
     int fighterSel = 0;
@@ -863,7 +869,8 @@ lounge_view::View LoungeView()
     view.grid = ui.grid;
     view.selected = ui.selected;
     view.fighterMenu = ui.fighterMenu;
-    view.wheel = ui.wheel && !ui.grid; view.wheelSel = ui.wheelSel; view.wheelPage = ui.wheelPage;
+    view.wheel = ui.wheel; view.wheelSel = ui.wheelSel; view.wheelPage = ui.wheelPage; view.wheelKind = ui.wheelKind;
+    view.chatting = ui.chatting; view.draft = ui.draft;
     view.fighterSel = ui.fighterSel;
     view.fighterHave = ui.fighterHave;
     view.fighter = lounge_fighters::EntryOf(ui.fighterMenu ? ui.fighterBefore : lounge_view::state::fighter.load());
@@ -886,6 +893,11 @@ lounge_view::View LoungeView()
     view.connection = view.connected ? "SHARED CABINETS" : g.phase == Phase::Off ?
         (g.closedWhy.empty() ? "CLOSED / ENTER TO REJOIN" : g.closedWhy + " / ENTER TO REJOIN") : "SEARCHING FOR LOUNGE...";
     if (!g.chat.empty()) view.chat = g.chat.back().name + ": " + g.chat.back().text;
+    for (size_t i = 0, n = (std::min)(g.chat.size(), view.chatLog.size()); i < n; ++i)
+    {
+        const auto& line = g.chat[g.chat.size() - n + i];
+        view.chatLog[i] = line.name + ": " + line.text;
+    }
     for (int i = 0; i < kCabinets; ++i)
     {
         const Cabinet& c = g.cab[i];
@@ -1005,6 +1017,61 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         lounge_view::state::fighterMenu = ui.fighterMenu;
         return;
     }
+    // A chat line is typed in the lounge itself: every key goes to the line. Enter sends it (the host's limits apply
+    // as before), Esc drops it.
+    if (ui.chatting)
+    {
+        if (!view.connected) { ui.chatting = false; return; }
+        bool send = false, drop = false;
+        const bool shift = down(VK_SHIFT);
+        for (int vk = 8; vk < 256; ++vk)
+        {
+            const bool now = down(vk), fresh = now && !ui.chatHeld[vk];
+            ui.chatHeld[vk] = now;
+            if (vk == VK_BACK && now && (fresh || NowMs() >= ui.eraseAt))
+            {
+                ui.eraseAt = NowMs() + (fresh ? 420 : 45);
+                while (!ui.draft.empty() && (uint8_t(ui.draft.back()) & 0xC0) == 0x80) ui.draft.pop_back();   // a whole character
+                if (!ui.draft.empty()) ui.draft.pop_back();
+                continue;
+            }
+            if (!fresh) continue;
+            if (vk == VK_RETURN) { send = true; continue; }
+            if (vk == VK_ESCAPE) { drop = true; continue; }
+            if (vk < 0x20 || (vk >= VK_LSHIFT && vk <= VK_RMENU) || down(VK_CONTROL) != down(VK_MENU)) continue;
+            // the key as the player's keyboard layout types it
+            BYTE state[256] = {};
+            if (shift) state[VK_SHIFT] = 0x80;
+            if (down(VK_CONTROL) && down(VK_MENU)) state[VK_CONTROL] = state[VK_MENU] = 0x80;   // AltGr
+            if (GetKeyState(VK_CAPITAL) & 1) state[VK_CAPITAL] = 1;
+            wchar_t typed[4] = {};
+            const int count = ToUnicode(UINT(vk), MapVirtualKeyW(UINT(vk), MAPVK_VK_TO_VSC), state, typed, 4, 0);
+            for (int i = 0; i < count; ++i)
+            {
+                const unsigned c = typed[i];
+                if (c < 0x20 || c == 0x7F || (c >= 0xD800 && c <= 0xDFFF)) continue;
+                char utf8[3]; int bytes = 0;
+                if (c < 0x80) utf8[bytes++] = char(c);
+                else if (c < 0x800) { utf8[bytes++] = char(0xC0 | (c >> 6)); utf8[bytes++] = char(0x80 | (c & 0x3F)); }
+                else { utf8[bytes++] = char(0xE0 | (c >> 12)); utf8[bytes++] = char(0x80 | ((c >> 6) & 0x3F)); utf8[bytes++] = char(0x80 | (c & 0x3F)); }
+                if (ui.draft.size() + size_t(bytes) <= kChatLength) ui.draft.append(utf8, size_t(bytes));
+            }
+        }
+        if (send || drop)
+        {
+            const std::string clean = Clean(ui.draft, kChatLength);
+            if (send && !clean.empty())
+            {
+                Writer w(Chat);
+                w.Str(clean);
+                Request(w);
+            }
+            ui.chatting = false;
+            ui.draft.clear();
+            ui.keys = ~0u;                                // the keys that ended it are not presses of the lounge's own
+        }
+        return;
+    }
     // The emote wheel takes every press while it is open. Pad: hold the left trigger, point the left stick at a
     // slice, let the trigger go. Keyboard: G opens it, 1..8 play a slice, Left / Right choose and Enter (or G again)
     // plays. LB / RB or Up / Down turn the page. Back closes it.
@@ -1018,7 +1085,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         const uint32_t digitHit = digits & ~ui.digits;
         ui.digits = digits;
         const bool standing = view.connected && !ui.grid && seatCab < 0 && ui.local.bench < 0;
-        if (ui.wheel && !standing) ui.wheel = false;
+        if (ui.wheel && (ui.wheelKind == 0 ? !standing : !view.connected)) ui.wheel = false;
         if (ui.wheel)
         {
             bool play = false, close = back;
@@ -1030,13 +1097,29 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
             }
             if (const int turn = int(bool(hit & RightKey)) - int(bool(hit & LeftKey)))
                 ui.wheelSel = ui.wheelSel < 0 ? 0 : (ui.wheelSel + turn + lounge_anim::WheelSlices) % lounge_anim::WheelSlices;
-            if (const int page = int(bool((hit & DownKey) || (pressed & 0x0200))) - int(bool((hit & UpKey) || (pressed & 0x0100))))
+            if (ui.wheelKind == 1)
+            {
+                // the quick chat lines: RB again closes, Y opens the keyboard panel for a line of the player's own
+                if (pressed & 0x0200) close = true;
+                if (pressed & 0x8000) { ui.wheel = false; TypeChat(); return; }
+            }
+            else if (const int page = int(bool((hit & DownKey) || (pressed & 0x0200))) - int(bool((hit & UpKey) || (pressed & 0x0100))))
                 ui.wheelPage = (ui.wheelPage + page + lounge_anim::WheelPages) % lounge_anim::WheelPages;
             for (int i = 0; i < lounge_anim::WheelSlices; ++i) if (digitHit & (1u << i)) { ui.wheelSel = i; play = true; }
             if ((hit & (AcceptKey | InteractKey | EmoteKey)) || (pressed & kA)) { if (ui.wheelSel < 0) ui.wheelSel = 0; play = true; }
-            if (ui.wheelPad && !held) { if (ui.wheelSel >= 0) play = true; else close = true; }
+            if (ui.wheelKind == 0 && ui.wheelPad && !held) { if (ui.wheelSel >= 0) play = true; else close = true; }
             const int emote = 1 + ui.wheelPage * lounge_anim::WheelSlices + ui.wheelSel;
-            if (play && ui.wheelSel >= 0 && emote < lounge_anim::Emotes)
+            if (ui.wheelKind == 1)
+            {
+                if (play && ui.wheelSel >= 0)
+                {
+                    Writer w(Chat);
+                    w.Str(lounge_view::kPhrases[ui.wheelSel]);
+                    Request(w);
+                    close = true;
+                }
+            }
+            else if (play && ui.wheelSel >= 0 && emote < lounge_anim::Emotes)
             {
                 ui.local.emoteId = emote;
                 ui.local.emote = lounge_anim::kEmotes[emote].seconds;
@@ -1047,7 +1130,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         }
         if (standing && !ui.fighterMenu && (opened || (hit & EmoteKey)))
         {
-            ui.wheel = true; ui.wheelPad = opened; ui.wheelSel = -1; ui.speed = 0;
+            ui.wheel = true; ui.wheelKind = 0; ui.wheelPad = opened; ui.wheelSel = -1; ui.speed = 0;
             return;
         }
     }
@@ -1070,9 +1153,19 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         menu_host::ShowFrame(ctx, base, kOnlineMenu);
         return;
     }
-    if ((hit & ChatKey) || (pressed & 0x0200))
+    // Chat stays in the lounge: the keyboard types a line here, the pad picks one of the quick lines from a wheel.
+    if (hit & ChatKey)
     {
-        if (view.connected) TypeChat();
+        if (view.connected)
+        {
+            ui.chatting = true; ui.draft.clear(); ui.speed = 0;
+            for (int vk = 0; vk < 256; ++vk) ui.chatHeld[vk] = down(vk);     // the key that opened it types nothing
+        }
+        return;
+    }
+    if (pressed & 0x0200)
+    {
+        if (view.connected) { ui.wheel = true; ui.wheelKind = 1; ui.wheelPad = false; ui.wheelSel = -1; ui.wheelPage = 0; ui.speed = 0; }
         return;
     }
     const bool accept = (hit & AcceptKey) || (pressed & kA);

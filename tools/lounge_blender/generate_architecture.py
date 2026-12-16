@@ -34,7 +34,7 @@ def materials():
         "blossom_deep": c.material("M_blossom_deep", (0.80, 0.26, 0.48), emissive=(1.0, 0.25, 0.5), strength=0.18, roughness=0.9),
         "petal": c.material("M_petal", (0.95, 0.5, 0.66), emissive=(1.0, 0.35, 0.55), strength=0.25, roughness=0.8),
         "pine": c.material("M_pine", (0.035, 0.10, 0.085), roughness=0.95),
-        "foliage": c.material("M_foliage", (0.11, 0.25, 0.14), roughness=0.95, surface="grass"),
+        "foliage": c.material("M_foliage", (0.055, 0.12, 0.06), roughness=0.95, surface="grass"),
         "banner": c.material("M_banner", (0.58, 0.035, 0.055), emissive=(1.0, 0.05, 0.08), strength=0.12, roughness=0.8),
         "lantern": c.material("M_lantern", (0.9, 0.5, 0.25), emissive=WARM, strength=3.0),
         "fire": c.material("M_fire", (1.0, 0.45, 0.1), emissive=(1.0, 0.42, 0.1), strength=7.0),
@@ -268,18 +268,18 @@ def build():
     for i, (x, z) in enumerate(L.LANTERNS):
         lantern(coll, m, "lantern_%d" % i, x, 0, z)
 
-    # garden islands with a blossom tree each
+    # garden islands with a blossom tree each: the earth lies flush in its stone rim (no green step above the stone)
     for i, (x, z) in enumerate(L.ISLANDS):
         c.place("island%d.wall" % i, c.cylinder_mesh("island_wall", m["stone_dark"], L.ISLAND_R, 0.5, 24), (x, 0, z), coll=coll)
-        c.place("island%d.soil" % i, c.cylinder_mesh("island_soil", m["foliage"], L.ISLAND_R - 0.3, 0.58, 24), (x, 0, z), coll=coll)
+        c.place("island%d.soil" % i, c.cylinder_mesh("island_soil", m["foliage"], L.ISLAND_R - 0.3, 0.51, 24), (x, 0, z), coll=coll)
         tree(coll, m, "island%d" % i, x, 0.55, z, 2.8, 1.9)
-        G.cover_disc(coll, m, "island%d.grass" % i, "island", x, 0.58, z, L.ISLAND_R - 0.3, 31)
+        G.cover_disc(coll, m, "island%d.grass" % i, "island", x, 0.51, z, L.ISLAND_R - 0.3, 31)
 
     for i, (x, z) in enumerate(L.SIDE_TREES):
         c.place("ring%d.wall" % i, c.cylinder_mesh("ring_wall", m["stone_dark"], 1.1, 0.4, 16), (x, 0, z), coll=coll)
-        c.place("ring%d.soil" % i, c.cylinder_mesh("ring_soil", m["foliage"], 0.9, 0.46, 16), (x, 0, z), coll=coll)
+        c.place("ring%d.soil" % i, c.cylinder_mesh("ring_soil", m["foliage"], 0.9, 0.41, 16), (x, 0, z), coll=coll)
         tree(coll, m, "side%d" % i, x, 0.44, z, 2.9, 1.7)
-        G.cover_disc(coll, m, "ring%d.grass" % i, "ring", x, 0.46, z, 0.9, 32)
+        G.cover_disc(coll, m, "ring%d.grass" % i, "ring", x, 0.41, z, 0.9, 32)
     # petals on the ground under every tree and drifted across the yard
     petals = c.scatter_mesh("petal_patch", m["petal"], 150, 5.6, 11)
     drift = c.scatter_mesh("petal_drift", m["petal"], 60, 4.0, 12)
@@ -297,13 +297,20 @@ def build():
     for i, range_ in enumerate(("01-05", "06-10", "11-15", "16-20")):
         x, _, z, yaw = L.cabinet((1, 6, 11, 16)[i] - 1 + 2)
         c.marker("LABEL_" + range_, (x, 2.75, z + math.cos(yaw) * 2.4), yaw, mark)
-    bed_n = c.box_mesh("bed_north", m["foliage"], 15.0, 0.6, 10.3)
-    bed_s = c.box_mesh("bed_south", m["foliage"], 22.5, 0.5, 5.3)
+    # a bed is a stone kerb with a coping, filled with earth to just under its rim; the grass stands on the earth
+    def bed(name, sx, sy, sz):
+        def kerb(bm):
+            c.box(bm, (sx, sy - 0.06, sz), (0, 0, 0))
+            c.box(bm, (sx + 0.10, 0.06, sz + 0.10), (0, sy - 0.06, 0))
+        return (c.built_mesh(name + "_kerb", m["stone_dark"], kerb),
+                c.built_mesh(name + "_earth", m["foliage"], lambda bm: c.box(bm, (sx - 0.5, 0.03, sz - 0.5), (0, sy - 0.01, 0))))
+    bed_n, bed_s = bed("bed_north", 15.0, 0.6, 10.3), bed("bed_south", 22.5, 0.5, 5.3)
     for side in (-1, 1):
-        c.place("bed.north%+d" % side, bed_n, (side * 24.1, 0, 18.5), coll=coll)
-        c.place("bed.south%+d" % side, bed_s, (side * 20.4, 0, -17.0), coll=coll)
-        G.cover_box(coll, m, "bed.north%+d.grass" % side, "bed_north", side * 24.1, 0.6, 18.5, 15.0, 10.3, 33)
-        G.cover_box(coll, m, "bed.south%+d.grass" % side, "bed_south", side * 20.4, 0.5, -17.0, 22.5, 5.3, 34)
+        for part, mesh_n, mesh_s in zip(("", ".earth"), bed_n, bed_s):
+            c.place("bed.north%+d%s" % (side, part), mesh_n, (side * 24.1, 0, 18.5), coll=coll)
+            c.place("bed.south%+d%s" % (side, part), mesh_s, (side * 20.4, 0, -17.0), coll=coll)
+        G.cover_box(coll, m, "bed.north%+d.grass" % side, "bed_north", side * 24.1, 0.6, 18.5, 15.0, 10.3, 33, margin=0.3)
+        G.cover_box(coll, m, "bed.south%+d.grass" % side, "bed_south", side * 20.4, 0.5, -17.0, 22.5, 5.3, 34, margin=0.3)
         tree(coll, m, "garden_n%+d_a" % side, side * 21.0, 0.6, 18.0, 3.4, 2.2)
         tree(coll, m, "garden_n%+d_b" % side, side * 27.5, 0.6, 20.0, 2.6, 1.7)
         tree(coll, m, "garden_s%+d" % side, side * 26.0, 0.5, -17.2, 2.4, 1.5)

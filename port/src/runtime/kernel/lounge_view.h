@@ -147,8 +147,13 @@ struct View {
     bool native = false;
     int nearCabinet = -1, nearBench = -1;
     // The fighter menu (lounge_fighters.h): the entry under the cursor, the one chosen, and which have a model here.
-    bool wheel = false;           // the emote wheel is open (lounge.cpp): its slice under the stick (-1 none) and its page
+    bool wheel = false;           // the wheel is open (lounge.cpp): its slice under the stick (-1 none) and its page
     int wheelSel = -1, wheelPage = 0;
+    int wheelKind = 0;            // 0 the emotes, 1 the quick chat lines (kPhrases)
+    // Chat in the lounge: the last lines (oldest first), and the line being typed while `chatting`.
+    std::array<std::string, 3> chatLog;       // three: they stand under the cabinet prompt
+    bool chatting = false;
+    std::string draft;
     int prompts = 0;              // whose button names the hints show: button_prompts::Style (0 Xbox, 1 PS4, 2 PS5, 3 keyboard)
     bool keepFighters = true;     // a next match against the same opponent keeps the fighters (lounge.cpp)
     bool fighterMenu = false;
@@ -156,6 +161,9 @@ struct View {
     uint64_t fighterHave = 1;
     bool operator==(const View&) const = default;
 };
+// The quick chat lines of the pad's wheel, top first, clockwise.
+inline constexpr const char* kPhrases[lounge_anim::WheelSlices] = {"Hello!", "Good game!", "Rematch?", "One more!", "Nice one!",
+    "Come play at my cabinet", "Be right back", "Thanks!"};
 // Cabinet light: red playing, purple queue, blue two seated, amber one seated, green empty; checked in that order.
 inline std::array<float, 3> CabinetColor(const Card& c) {
     const int seated = int(!c.players[0].empty()) + int(!c.players[1].empty());

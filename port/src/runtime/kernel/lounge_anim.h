@@ -92,7 +92,7 @@ constexpr float kRunFrom = 3.6f;                              // from this speed
 constexpr float kWalkCycle = 1.78f, kRunCycle = 3.4f;         // metres covered by one step cycle (two steps) at those speeds
 inline float Cycle(float move) { return move <= 1 ? kWalkCycle : kWalkCycle + (kRunCycle - kWalkCycle) * (std::min)(move - 1, 1.0f); }
 // A slow walk takes shorter steps, not only slower ones: the cycle's length against Cycle(), 1 from the full walk up.
-inline float StrideAt(float speed) { return std::clamp((.9f + .42f * speed) / kWalkCycle, .56f, 1.0f); }
+inline float StrideAt(float speed) { return std::clamp((.9f + .52f * speed) / kWalkCycle, .56f, 1.0f); }
 // `emote`: an Emote, 0 for none (a bool works: true is the wave).
 inline void Advance(State& s, float dt, float speed, bool seated, int emote) {
     if (!std::isfinite(dt) || dt <= 0) return;
@@ -218,11 +218,12 @@ inline void Arms(Angles& p, float lower, float forwardR, float forwardL, float e
     p.a[KataR][0] = -forwardR; p.a[KataL][0] = -forwardL;
     p.a[UdeR][1] = -elbowR; p.a[UdeL][1] = elbowL;
 }
-inline Angles Idle(float t) {
+// `weight`: how much of the drift from foot to foot is there (none while walking).
+inline Angles Idle(float t, float weight = 1) {
     Angles p;
     const float breath = std::sin(t * 1.6f);
     // the weight drifts from one foot to the other and back; the hips tilt with it and the spine stays upright
-    const float shift = std::sin(t * .37f) + .35f * std::sin(t * .83f + 1.3f);
+    const float shift = weight * (std::sin(t * .37f) + .35f * std::sin(t * .83f + 1.3f));
     Arms(p, 77, 3 + breath + 1.5f * shift, 3 + breath - 1.5f * shift, 16 + 1.5f * breath, 14 + 1.5f * breath);
     p.hipX = .016f * shift;
     p.a[Koshi][2] = 1.6f * shift; p.a[Mune1][2] = -1.9f * shift; p.a[Mune2][2] = .6f * shift;
@@ -241,13 +242,16 @@ inline Angles Walk(float phase) {
     const float over = std::cos((phase - .28f) * 6.2831853f); // + while the right foot carries the body
     // an arm bends more as it comes forward and hangs almost straight behind
     Arms(p, 78, 3 - 23 * s, 3 + 23 * s, 16 + 16 * (std::max)(0.0f, -s), 16 + 16 * (std::max)(0.0f, s));
-    p.hipX = .022f * over;                                    // over the foot that stands
-    p.a[Koshi][1] = -5 * s; p.a[Koshi][2] = 2.6f * over;      // the hip of the swinging leg drops a little
-    p.a[Mune1][0] = 3; p.a[Mune1][1] = 3 * s; p.a[Mune1][2] = -2.2f * over;
-    p.a[Mune2][1] = 5 * s; p.a[Mune2][2] = -.8f * over;
-    p.a[SakoR][1] = 3 * s; p.a[SakoL][1] = 3 * s;
+    // The hips go a little way over the foot that stands and the hip of the swinging leg drops a little; the spine
+    // takes that tilt back out, so the shoulders and the head stay level (a chest that leans over the standing
+    // foot reads as a limp).
+    p.hipX = .010f * over;
+    p.a[Koshi][1] = -4 * s; p.a[Koshi][2] = 1.2f * over;
+    p.a[Mune1][0] = 3; p.a[Mune1][1] = 3 * s; p.a[Mune1][2] = -1.2f * over;
+    p.a[Mune2][1] = 4 * s;
+    p.a[SakoR][1] = 2 * s; p.a[SakoL][1] = 2 * s;
     p.a[Kubi][1] = -3 * s;
-    p.a[Atama][1] = -3 * s; p.a[Atama][2] = .6f * over; p.a[Atama][0] = -1;
+    p.a[Atama][1] = -3 * s; p.a[Atama][0] = -1;
     p.curl[0] = p.curl[1] = 24;
     return p;
 }
@@ -257,9 +261,9 @@ inline Angles Run(float phase) {
     const float over = std::cos((phase - .2f) * 6.2831853f);
     // the arms drive: the elbow closes as the hand comes up in front and opens as it goes back past the hip
     Arms(p, 74, -40 * s - 6, 40 * s - 6, 92 + 16 * (std::max)(0.0f, -s) - 22 * (std::max)(0.0f, s), 92 + 16 * (std::max)(0.0f, s) - 22 * (std::max)(0.0f, -s));
-    p.hipX = .012f * over;
-    p.a[Koshi][1] = -8 * s; p.a[Koshi][2] = 2 * over;
-    p.a[Mune1][0] = 13; p.a[Mune1][1] = 5 * s; p.a[Mune1][2] = -1.5f * over;
+    p.hipX = .006f * over;
+    p.a[Koshi][1] = -8 * s; p.a[Koshi][2] = 1 * over;
+    p.a[Mune1][0] = 13; p.a[Mune1][1] = 5 * s; p.a[Mune1][2] = -1 * over;
     p.a[Mune2][0] = 3; p.a[Mune2][1] = 8 * s;
     p.a[SakoR][1] = 6 * s; p.a[SakoL][1] = 6 * s;
     p.a[Kubi][0] = -5; p.a[Kubi][1] = -5 * s;
@@ -516,8 +520,10 @@ inline void Lay(Angles& p, const EmotePose& e, float w) {
     }
 }
 inline Angles Of(const State& s) {
-    Angles p = Idle(s.time);
     const float move = std::clamp(s.move, 0.0f, 2.0f);
+    // A walker stands on neither foot for long: the idle's lean to one side goes as soon as the avatar moves. (A slow
+    // walk keeps part of the idle pose; with the lean in it, the body hung over one leg for seconds: a limp.)
+    Angles p = Idle(s.time, 1 - (std::min)(move, 1.0f));
     if (move > 0) {
         Angles stride = Walk(s.phase);
         if (move > 1) Blend(stride, Run(s.phase), move - 1);

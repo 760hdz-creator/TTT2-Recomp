@@ -25,6 +25,8 @@
   the fallback.
 - Banners: 16 portraits shown in turn (every 14 s), cloth takes the colour of the portrait's frame, cloth shortened
   to the portrait.
+- Walk no longer limps at slow paces. Chat is typed inside the courtyard (C), with a quick-chat wheel on the pad
+  (RB). Garden earth lies flush in its stone rims, with thicker grass.
 - Controller: analog walking on the left stick, run on the right trigger or a click of the left stick. Walk and
   run paces lowered to 2.1 and 5.6 m/s, with a moment to speed up, slow down and turn.
 - Emote wheel: sixteen emotes on two pages (left trigger + left stick, or G and 1 - 8). Other players see them

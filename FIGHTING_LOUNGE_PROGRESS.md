@@ -494,6 +494,31 @@ Found:
     the test scripts press buttons only. Emotes between two games (the wire form is tested, the picture is not).
     No frame-rate measurement with the grass on the real game (the offscreen tool: 1.35 ms GPU a frame at
     1600x900).
+- **Second play test: limp, chat, grass platforms** (2026-12-15).
+  - *The walk looked like a limp.* Cause: a slow walk (a stick pushed part of the way) keeps part of the idle
+    pose, and the idle leans the hips over one foot for seconds at a time, so the body hung over one leg while
+    the legs stepped. `lounge_anim::Idle(t, weight)` now drops that lean as soon as the avatar moves. The walk's
+    own sway was halved too and the chest no longer leans over the standing foot. New test: at four paces and
+    several moments, the pose half a cycle on is the mirror image (head, hips, chest, knees, ankles within
+    4 mm). The old code fails it.
+  - *Chat opened another window.* Chat is now typed in the courtyard (`lounge.cpp` `ViewFrame`, `ui.chatting`):
+    C opens a line over the chat log, every key goes to the line (the player's keyboard layout, Shift, Caps,
+    AltGr; Backspace repeats), Enter sends, Esc drops it. The last three lines stay on screen above the key
+    hints. On a pad, RB opens a wheel of eight quick lines (`lounge_view::kPhrases`: left stick, A sends); Y in
+    that wheel still opens the old keyboard panel for a line of the player's own. The host's chat limits are
+    unchanged (same `Chat` request).
+  - *Green platforms under the grass.* The earth of the two islands and the four tree rings stood 6 - 8 cm above
+    its stone rim as a green step; it now lies flush in the rim. The two long beds behind the arcades are a
+    stone kerb with a coping, filled with earth. The earth is darker (0.055, 0.12, 0.06) and the grass about
+    twice as thick (15 tufts a square metre), so no flat green shows through. Level: 199 meshes, 2,042
+    instances, 218,072 triangles.
+  - Checked: level PASS 11,425; assets PASS 163,568; view PASS 4,149; painter PASS 52 (quick-chat wheel, chat
+    log, typed line); input PASS 52 (typing takes every key, held key types once, Backspace, Esc drops, Enter
+    sends and does not ready up); host 54, menu input 36, input polling 566. In the game (one instance,
+    keyboard): C opened the line, "gg w!" was typed (the W did not walk), Enter sent it and the line showed in
+    the log. Renders of the islands and rings looked at.
+  - NOT checked in the game: the pad's quick-chat wheel; the walk on an analog stick (the cause was found in the
+    code and by the mirror test, not seen on a pad).
 - After the match the host got the game's box "Failed to connect to the WORLD TEKKEN FEDERATION website"; the lounge
   takes no input until it is closed (`window 1`). B did not get it.
 - Character select refuses the same fighter twice; a scripted test must move the cursor before the second pick.

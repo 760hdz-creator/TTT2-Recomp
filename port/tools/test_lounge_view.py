@@ -408,6 +408,23 @@ int main() {
             Advance(e, 1 / 60.0f, 0, false, 99);
             CHECK(!e.emoting && e.emote == Wave);
         }
+        {   // a walk is the same on both sides at any pace: half a cycle on, the body is its own mirror image. (The
+            // idle's lean to one side used to stay in a slow walk: a limp.)
+            for (float pace : {.7f, 1.2f, kWalkSpeed, kRunSpeed})
+                for (float when : {3.0f, 7.5f, 11.0f})
+                    for (float phase : {.05f, .3f, .62f}) {
+                        State w; w.move = pace >= kRunFrom ? 2.0f : 1.0f; w.stride = StrideAt(pace); w.time = when; w.phase = phase;
+                        Mat a[MaxJoints], b[MaxJoints];
+                        Pose(k, w, a); w.phase = phase + .5f; Pose(k, w, b);
+                        auto mirrored = [&](int right, int left, float within = .004f) {
+                            const Vec3 p = Point(a[right], k.pivot[right]), q = Point(b[left], k.pivot[left]);
+                            return std::abs(p.x + q.x) < within && std::abs(p.y - q.y) < within && std::abs(p.z - q.z) < within;
+                        };
+                        CHECK(mirrored(Atama, Atama) && mirrored(Koshi, Koshi) && mirrored(Mune2, Mune2));
+                        CHECK(mirrored(AshiR, AshiL) && mirrored(HizaR, HizaL));
+                        CHECK(mirrored(KataL, KataR, .015f) && mirrored(TeR, TeL, .03f));   // the idle looks around a little and holds one elbow more bent
+                    }
+        }
         {   // a slow walk takes shorter steps; from the full walk up the cycle is Cycle()
             CHECK(StrideAt(kWalkSpeed) == 1 && StrideAt(9) == 1 && StrideAt(.8f) < .8f && StrideAt(0) > .5f && kRunFrom > kWalkSpeed && kRunFrom < kRunSpeed);
             State slow; slow.move = 1;
@@ -526,6 +543,19 @@ int main(int argc, char** argv) {
         wheel.prompts = 3; Publish(wheel);
         CHECK(PaintOverlay(overlay, overlaySerial));
         if (argc > 1) std::ofstream(std::string(argv[1])+"/wheel_kb.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
+        // the quick chat lines use the same wheel, with wider slices and no pages
+        wheel.wheelKind = 1; wheel.wheelPage = 0; wheel.wheelSel = 1; wheel.prompts = 0; Publish(wheel);
+        CHECK(PaintOverlay(overlay, overlaySerial) && overlay != first && (overlay[318 * Width + 640] >> 24) == 255);
+        if (argc > 1) std::ofstream(std::string(argv[1])+"/quick.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
+        // chat in the courtyard: the last lines above the keys, and over them the line being typed
+        View talk = view; talk.chatLog = {"AAA: hello", "BBB: good game", "AAA: one more?"}; talk.chat = talk.chatLog[2];
+        Publish(talk);
+        CHECK(PaintOverlay(overlay, overlaySerial));
+        const auto said = overlay;
+        CHECK(opaque(20, 600, 400, 676) > 200 && opaque(20, 540, 330, 596) == 0 && (overlay[540 * Width + 640] >> 24) == 255);   // the prompt stays
+        talk.chatting = true; talk.draft = "see you at cabinet 4"; Publish(talk);
+        CHECK(PaintOverlay(overlay, overlaySerial) && overlay != said && opaque(20, 552, 780, 596) > 8000 && (overlay[530 * Width + 640] >> 24) == 0);   // the line's box in place of the prompt
+        if (argc > 1) std::ofstream(std::string(argv[1])+"/chat.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
         Publish(view);
         CHECK(PaintOverlay(overlay, overlaySerial));
     }
@@ -777,10 +807,22 @@ int main() {
     keys.fill(false); tick(); physical = 0x8000; tick(); CHECK(ui.grid);
     physical = 0; tick(); physical = 0x1000; tick(); CHECK(g.cab[0].seat[0] == 1);
     physical = 0; tick();
-    keys['C'] = true; tick(); CHECK(chats == 1);
-    tick(false); keys.fill(false); keys[VK_RETURN] = true; tick(false);
-    ui.typing = false; g.cab[0].seat[1] = 2;
-    tick(); CHECK(!g.cab[0].ready[0]); // Closing a dialog cannot confirm readiness.
+    // chat is typed in the lounge itself: every key goes to the line, none walks or acts; the keyboard panel stays shut
+    keys['C'] = true; tick(); CHECK(chats == 0 && ui.chatting && ui.draft.empty());
+    tick(); CHECK(ui.draft.empty());                                  // the key that opened it types nothing
+    keys.fill(false); tick(); keys['H'] = true; tick(); CHECK(ui.draft.size() == 1);
+    tick(); CHECK(ui.draft.size() == 1);                              // held: typed once
+    {
+        const auto place = ui.local.position;
+        keys.fill(false); tick(); keys['W'] = true; tick(); tick(); CHECK(ui.draft.size() == 2 && ui.local.position == place);
+        keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(!ui.chatting && ui.draft.empty() && ui.grid && ui.pageUp);   // Esc drops the line only
+        keys.fill(false); tick(); keys['C'] = true; tick(); keys.fill(false); tick(); CHECK(ui.chatting);
+        keys['I'] = true; tick(); keys.fill(false); tick(); keys[VK_BACK] = true; tick(); CHECK(ui.draft.empty());
+        keys.fill(false); tick(); keys['O'] = true; tick(); keys.fill(false); tick();
+    }
+    g.cab[0].seat[1] = 2;
+    keys[VK_RETURN] = true; tick(); CHECK(!ui.chatting && ui.draft.empty());
+    tick(); CHECK(!g.cab[0].ready[0]); // Sending a line cannot confirm readiness.
     keys.fill(false); tick(); keys[VK_RETURN] = true; tick();
     CHECK(g.cab[0].ready[0] && g.cab[0].state == Open);
     keys.fill(false); tick(); front = false; keys[VK_ESCAPE] = true; tick();
@@ -889,7 +931,7 @@ def main():
         checker = checker.replace(guard, "const uint32_t hit = held;")
     with tempfile.TemporaryDirectory(prefix="lounge-test-", dir=args.work_dir) as folder:
         exe = compile_one(Path(folder), "lounge", checker,
-                          [KERNEL], "/link gdi32.lib user32.lib" if args.paint else "")
+                          [KERNEL], "/link gdi32.lib user32.lib" if args.paint else "/link user32.lib" if args.input else "")
         result = subprocess.run([str(exe)] + ([folder] if args.capture and args.paint else []), capture_output=True, text=True)
         print(result.stdout + result.stderr, end="")
         if args.negative_control:
@@ -900,7 +942,7 @@ def main():
             result.check_returncode()
         if args.capture and args.paint:
             from PIL import Image
-            for name in ("grid", "grid_ps", "grid_kb", "courtyard", "overlay", "fighters", "wheel", "wheel_kb"):
+            for name in ("grid", "grid_ps", "grid_kb", "courtyard", "overlay", "fighters", "wheel", "wheel_kb", "quick", "chat"):
                 raw = (Path(folder) / (name + ".bgra")).read_bytes()
                 Image.frombytes("RGBA", (1280, 720), raw, "raw", "BGRA").save(args.work_dir / ("lounge-" + name + ".png"))
 

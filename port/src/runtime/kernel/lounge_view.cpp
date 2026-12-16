@@ -365,35 +365,60 @@ public:
     void Wheel(const View& v) {
         using namespace lounge_anim;
         const int cx = 640, cy = 318;
+        const bool chat = v.wheelKind == 1;
+        const int wide = chat ? 236 : 168;
         for (int i = 0; i < WheelSlices; ++i) {
             const int emote = 1 + v.wheelPage * WheelSlices + i;
             const float a = float(i) * 6.2831853f / WheelSlices;
-            const int x = cx + int(std::sin(a) * 250) - 84, y = cy - int(std::cos(a) * 168) - 21;
-            const bool lit = i == v.wheelSel, there = emote < Emotes;
-            Round(x, y, 168, 42, 14, Panel, lit ? Accent : Border);
-            if (lit) Round(x+1, y+1, 166, 40, 13, Border, Accent);
+            const int x = cx + int(std::sin(a) * (chat ? 290 : 250)) - wide / 2, y = cy - int(std::cos(a) * 168) - 21;
+            const bool lit = i == v.wheelSel, there = chat || emote < Emotes;
+            const char* name = chat ? kPhrases[i] : there ? kEmotes[emote].name : "-";
+            Round(x, y, wide, 42, 14, Panel, lit ? Accent : Border);
+            if (lit) Round(x+1, y+1, wide-2, 40, 13, Border, Accent);
             if (style == 3) {                          // the key that plays it
                 Round(x+8, y+9, 24, 24, 7, GlyphBack, GlyphEdge);
                 Centered(x+8, y+9, 24, 23, std::to_string(i + 1), there ? Text : Muted, 3);
-                Centered(x+34, y, 130, 41, there ? kEmotes[emote].name : "-", lit ? Accent : there ? Text : Muted, 0);
-            } else Centered(x, y, 168, 41, there ? kEmotes[emote].name : "-", lit ? Accent : there ? Text : Muted, 0);
+                Centered(x+34, y, wide-38, 41, name, lit ? Accent : there ? Text : Muted, chat ? 3 : 0);
+            } else Centered(x, y, wide, 41, name, lit ? Accent : there ? Text : Muted, chat ? 3 : 0);
         }
         Circle(cx, cy, 74, Accent); Circle(cx, cy, 72, Panel);
-        Centered(cx-72, cy-30, 144, 26, "EMOTES", Accent, 3);
+        Centered(cx-72, cy-30, 144, 26, chat ? "QUICK CHAT" : "EMOTES", Accent, 3);
         const int chosen = 1 + v.wheelPage * WheelSlices + v.wheelSel;
-        Centered(cx-72, cy-10, 144, 28, v.wheelSel >= 0 && chosen < Emotes ? kEmotes[chosen].name : "Choose", Text, 0);
-        Centered(cx-72, cy+18, 144, 24, std::to_string(v.wheelPage + 1) + " / " + std::to_string(WheelPages), Muted, 3);
+        if (chat) Centered(cx-72, cy-6, 144, 28, v.wheelSel >= 0 ? "Send" : "Choose", Text, 0);
+        else {
+            Centered(cx-72, cy-10, 144, 28, v.wheelSel >= 0 && chosen < Emotes ? kEmotes[chosen].name : "Choose", Text, 0);
+            Centered(cx-72, cy+18, 144, 24, std::to_string(v.wheelPage + 1) + " / " + std::to_string(WheelPages), Muted, 3);
+        }
         Round(style == 3 ? 230 : 300, 566, style == 3 ? 820 : 680, 40, 14, Panel, Border);
-        const Hint hints[] = {{PadLeftStick, "Left / Right", "Choose"}, {PadLT, "", "Let go: play"}, {NoButton, "1 - 8", "Play"}, {PadA, "Enter", "Play"},
-            {PadLB, "Up", "Page"}, {PadRB, "Down", "Page"}, {PadB, "Esc", "Close"}};
-        Hints(style == 3 ? 252 : 322, 586, hints, 18);
+        if (chat) {
+            const Hint hints[] = {{PadLeftStick, "Left / Right", "Choose"}, {NoButton, "1 - 8", "Send"}, {PadA, "Enter", "Send"}, {PadY, "", "Type a line"}, {PadB, "Esc", "Close"}};
+            Hints(style == 3 ? 252 : 322, 586, hints, 18);
+        } else {
+            const Hint hints[] = {{PadLeftStick, "Left / Right", "Choose"}, {PadLT, "", "Let go: play"}, {NoButton, "1 - 8", "Play"}, {PadA, "Enter", "Play"},
+                {PadLB, "Up", "Page"}, {PadRB, "Down", "Page"}, {PadB, "Esc", "Close"}};
+            Hints(style == 3 ? 252 : 322, 586, hints, 18);
+        }
+    }
+    // The line being typed, in a box of its own.
+    void Draft(const View& v, int x, int y, int w) {
+        Round(x, y, w, 36, 12, Panel, Accent);
+        TextAt(x + 14, y + 6, 60, "Say:", Accent);
+        const int at = x + 14 + TextWidth("Say: ", 0);
+        TextAt(at, y + 6, w - (at - x) - 150, v.draft + "_", Text);
+        TextAt(x + w - 140, y + 9, 132, "Enter: send   Esc", Muted, 3);
     }
     // The courtyard's own few words: no title and no panels, the scene stays open. The chat's last line, then the keys.
     void Courtyard(const View& v) {
         outlined = true;
-        if (!v.chat.empty()) {
-            const int after = Chip(24, 662, {PadRB, "C", ""}, Accent) + 4;
-            Outlined(after, 650, 1230 - after, v.chat, Text);
+        // the chat's last lines, the newest lowest; over them the line being typed
+        int lines = 0;
+        for (const std::string& line : v.chatLog) lines += !line.empty();
+        int y = 654 - 24 * (lines - 1);
+        if (v.chatting) Draft(v, 20, y - 46, 760);
+        for (const std::string& line : v.chatLog) {
+            if (line.empty()) continue;
+            Outlined(24, y, 900, line, Text);
+            y += 24;
         }
         const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadLT, "G", "Emotes"},
             {PadLB, "F", "Fighter"}, {PadRB, "C", "Chat"}, {PadY, "Tab", "Cabinets"}};
@@ -426,12 +451,14 @@ public:
             const int w = TextWidth(players, 3) + 30;
             Pill(1256 - w, 26, w, players, Accent);
         }
-        if (v.fighterMenu) Fighters(v); else if (v.grid) Grid(v); else if (v.native) { if (v.wheel) Wheel(v); else Prompts(v); } else Scene(v);
+        if (v.fighterMenu) Fighters(v); else if (v.grid) Grid(v); else if (v.native) { if (!v.wheel && !v.chatting) Prompts(v); } else Scene(v);
+        if (v.wheel && !v.fighterMenu) Wheel(v);
         if (courtyard) { Courtyard(v); return; }
         // the chat's last line, and how to write one
         Round(16, 612, 1248, 34, 12, Panel, Border);
         const int after = Chip(30, 629, {PadRB, "C", "Chat"}, Accent) + 18;
-        TextAt(after, 617, 1250 - after, v.chat.empty() ? "Nobody has said anything yet." : v.chat, v.chat.empty() ? Muted : Text);
+        if (v.chatting) TextAt(after, 617, 1250 - after, "Say: " + v.draft + "_   (Enter: send, Esc: cancel)", Accent);
+        else TextAt(after, 617, 1250 - after, v.chat.empty() ? "Nobody has said anything yet." : v.chat, v.chat.empty() ? Muted : Text);
         if (v.fighterMenu) {
             const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Choose"}, {PadB, "Esc", "Cancel"}};
             Hints(24, 668, hints);
