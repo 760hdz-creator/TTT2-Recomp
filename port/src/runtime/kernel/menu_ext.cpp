@@ -489,7 +489,7 @@ void ChangeGraphics(int row, int dir)
 // ---- Options -> EXTRA SETTINGS: VIBRATION (display_settings.h; kernel_xam.cpp sends no rumble while OFF),
 // then voice chat (display_settings::Voice, voice_chat.h): mode, talk key, volume, then
 // the players met this session (A / LEFT / RIGHT mutes or unmutes one).
-enum ExtraRow { kVibration, kQuickStart, kVoiceMode, kVoiceKey, kVoiceVolume, kVoicePlayers };
+enum ExtraRow { kVibration, kQuickStart, kLanguage, kVoiceMode, kVoiceKey, kVoiceVolume, kVoicePlayers };
 std::atomic<bool> g_voiceCapture{ false };               // PUSH-TO-TALK KEY waits for a key
 std::atomic<int> g_voiceKey{ 0 };
 std::vector<uint64_t> g_voicePeers;                      // the player rows' peers, in row order
@@ -498,9 +498,15 @@ void BuildExtra(Ui& ui)
     const display_settings::Voice v = display_settings::GetVoice();
     static const char* const modes[] = { "OFF", "OPEN MIC", "PUSH TO TALK" };
     const bool capturing = g_voiceCapture.load();
+    const char* language = "ENGLISH";
+    for (const display_settings::Language& l : display_settings::kLanguages)
+        if (l.id == display_settings::GetLanguage()) language = l.name;
     ui.rows = {
         { "VIBRATION", display_settings::GetVibration() ? "ON" : "OFF", "Controller rumble in matches (Xbox and PlayStation pads)." },
         { "QUICK START", display_settings::GetQuickStart() ? "ON" : "OFF", "ON: skip the logos and the intro movie when the game starts." },
+        { "LANGUAGE", language, display_settings::GetLanguage() != display_settings::LanguageAtStart()
+              ? "Close the game and start it again to play in this language."
+              : "The language of the game's text. A change shows after the game is started again." },
         { "VOICE CHAT", modes[v.mode], "Talk with players in online lobbies and matches." },
         { "PUSH-TO-TALK KEY", capturing ? "PRESS A KEY" : keyboard_keys::KeyName(v.pushToTalkKey),
           capturing ? "Press the key to hold while talking.   ESC: cancel" : "A: choose the key you hold to talk (PUSH TO TALK)." },
@@ -524,6 +530,14 @@ void ChangeExtra(int row, int dir)
 {
     if (row == kVibration) { display_settings::SetVibration(!display_settings::GetVibration()); return; }
     if (row == kQuickStart) { display_settings::SetQuickStart(!display_settings::GetQuickStart()); return; }
+    if (row == kLanguage)
+    {
+        const int count = int(std::size(display_settings::kLanguages));
+        int at = 0;
+        for (int i = 0; i < count; ++i) if (display_settings::kLanguages[i].id == display_settings::GetLanguage()) at = i;
+        display_settings::SetLanguage(display_settings::kLanguages[(at + (dir < 0 ? -1 : 1) + count) % count].id);
+        return;
+    }
     display_settings::Voice v = display_settings::GetVoice();
     if (row == kVoiceMode) v.mode = (v.mode + dir + 3) % 3;
     else if (row == kVoiceVolume) v.volume = std::clamp(v.volume + dir, 0, 10);

@@ -58,7 +58,7 @@ PPC_FUNC(__imp__ExGetXConfigSetting)
         case 0x0001: case 0x0002: case 0x0003: case 0x0004:          // time-zone fields: zero
         case 0x0005: case 0x0006: case 0x0007:
             value = 0; known = true; break;
-        case 0x0009: value = 1;          known = true; break;        // language: English
+        case 0x0009: value = uint32_t(display_settings::LanguageAtStart()); known = true; break;   // language (LANGUAGE setting)
         case 0x000A: value = 0x00040000; known = true; break;        // video flags: widescreen
         case 0x000C: value = 1;          known = true; break;        // retail flags
         case 0x000E: value = 103;        known = true; break;        // country: United States
@@ -83,7 +83,11 @@ PPC_FUNC(__imp__XGetGameRegion)
     KTrace("XGetGameRegion"); ctx.r3.u32 = 0x03FF; }                 // region-free
 PPC_FUNC(__imp__XGetLanguage)
 {
-    KTrace("XGetLanguage"); ctx.r3.u32 = 1; }                        // English
+    // Options -> Extra Settings -> LANGUAGE ([Game] Language, default English). The same answer for the whole run.
+    KTrace("XGetLanguage"); ctx.r3.u32 = uint32_t(display_settings::LanguageAtStart());
+    static bool told = false;
+    if (!told) { told = true; std::fprintf(stderr, "[xam] XGetLanguage -> %u\n", ctx.r3.u32); }
+}
 PPC_FUNC(__imp__XGetAVPack)
 {
     KTrace("XGetAVPack"); ctx.r3.u32 = 0; }

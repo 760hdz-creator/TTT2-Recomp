@@ -16,6 +16,7 @@
 //   QuickStart=0|1        (the logos and the intro movie: shown / skipped)
 //   KeyboardPlayer=0|1    (the keyboard: part of player 1's controller / a player of its own)
 //   Vibration=1|0         (the game's rumble sent to the host pads / never)
+//   Language=1..12        (the console language the game is told, an Xbox 360 language id; 1 English)
 //   UnlockAllItems=0|1    (every Customize item owned while on; the save's own items are kept)
 //   [Graphics]
 //   VSync=0|1  RenderScale=100|125|150|200  Upscaler=0|1  FsrMode=100|77|67|59|50
@@ -59,6 +60,8 @@ std::atomic<int> g_sharpness{ 0 }, g_antiAliasing{ 0 }, g_textureFilter{ 0 }, g_
 std::atomic<int> g_keyboardPlayer{ 0 };
 // VIBRATION, read by the input poll thread every millisecond: lock-free too.
 std::atomic<int> g_vibration{ 1 };
+// LANGUAGE (an Xbox 360 language id), and the one the game was told when it asked.
+std::atomic<int> g_language{ 1 }, g_languageAtStart{ 0 };
 // UNLOCK ALL ITEMS, read by the Customize item checks: lock-free too.
 std::atomic<int> g_unlockAllItems{ 0 };
 // The game's own effects (post_dof.cpp, stage_fx.cpp: every frame) - copies of g_graphics too - and LOW LATENCY
@@ -156,6 +159,11 @@ void LoadLocked()
     g_inputDelay = GetPrivateProfileIntA("Game", "InputDelay", 0, ini.c_str()) != 0;
     g_keyboardPlayer = GetPrivateProfileIntA("Game", "KeyboardPlayer", 0, ini.c_str()) != 0 ? 1 : 0;
     g_vibration = GetPrivateProfileIntA("Game", "Vibration", 1, ini.c_str()) != 0 ? 1 : 0;
+    {
+        const int id = GetPrivateProfileIntA("Game", "Language", 1, ini.c_str());
+        g_language = 1;
+        for (const Language& l : kLanguages) if (l.id == id) g_language = id;
+    }
     g_unlockAllItems = GetPrivateProfileIntA("Game", "UnlockAllItems", 0, ini.c_str()) != 0 ? 1 : 0;
     const Graphics d;
     Graphics& g = g_graphics;
@@ -229,6 +237,7 @@ void SaveLocked()
     WritePrivateProfileStringA("Game", "InputDelay", g_inputDelay ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "KeyboardPlayer", g_keyboardPlayer.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "Vibration", g_vibration.load() ? "1" : "0", ini.c_str());
+    WritePrivateProfileStringA("Game", "Language", std::to_string(g_language.load()).c_str(), ini.c_str());
     WritePrivateProfileStringA("Game", "UnlockAllItems", g_unlockAllItems.load() ? "1" : "0", ini.c_str());
     auto put = [&](const char* key, int v) {
         std::snprintf(value, sizeof(value), "%d", v);
@@ -492,6 +501,18 @@ void SetTextureFilter(int mode) { Graphics g = GetGraphics(); g.anisotropy = std
 bool GetKeyboardPlayer() { return GetAtomic(g_keyboardPlayer) != 0; }
 void SetKeyboardPlayer(bool separate) { SetAtomic(g_keyboardPlayer, separate ? 1 : 0, 0, 1, "keyboard player (1 = separate)"); }
 bool GetVibration() { return GetAtomic(g_vibration) != 0; }
+int GetLanguage() { return GetAtomic(g_language); }
+void SetLanguage(int id)
+{
+    for (const Language& l : kLanguages)
+        if (l.id == id) { SetAtomic(g_language, id, 1, 12, "language (Xbox 360 id; from the next start)"); return; }
+}
+int LanguageAtStart()
+{
+    int told = g_languageAtStart.load();
+    if (!told) { int none = 0; g_languageAtStart.compare_exchange_strong(none, GetLanguage()); told = g_languageAtStart.load(); }
+    return told;
+}
 void SetVibration(bool on) { SetAtomic(g_vibration, on ? 1 : 0, 0, 1, "vibration"); }
 bool GetUnlockAllItems() { return GetAtomic(g_unlockAllItems) != 0; }
 void SetUnlockAllItems(bool on) { SetAtomic(g_unlockAllItems, on ? 1 : 0, 0, 1, "unlock all items"); }
