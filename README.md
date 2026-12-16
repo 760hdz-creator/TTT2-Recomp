@@ -32,6 +32,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [Install](#install)
 - [Linux (beta)](#linux-beta)
 - [Controllers](#controllers)
+- [Fighting Lounge (beta)](#fighting-lounge-beta)
 - [Custom music (TEKKEN TUNES)](#custom-music-tekken-tunes)
 - [All patch notes](#all-patch-notes)
 - [Reporting bugs](#reporting-bugs)
@@ -68,6 +69,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 | 🎮 **Every controller** | Xbox, DualShock 4, DualSense, Switch Pro / Joy-Con, 8BitDo, Steam Controller, arcade sticks, generic USB pads and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
 | 🖥️ **PC graphics** | Up to 4K at 60 fps, windowed / borderless / fullscreen, FSR 1, SMAA / FXAA, presets, V-Sync, render scale |
 | 🎙️ **Voice and text chat** | Open mic or push-to-talk, per-player mute, text chat in lobbies |
+| 🏯 **Fighting Lounge (beta)** | A 3D courtyard you walk around in with other players: 20 arcade cabinets, emotes, chat |
 | 🕹️ **Classic Offline** | An arcade-style mode where you unlock 37 fighters one ARCADE clear at a time |
 | 🔄 **Built-in updates** | The game tells you when a new version is out and installs it for you |
 
@@ -117,6 +119,34 @@ Settings, in the `[Input]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `PlayStationNative` | `1` | `0` stops reading Sony controllers directly (use with DS4Windows or Steam Input) |
 | `NativeControllers` | `1` | `0` stops reading the other non-Xbox controllers directly |
 
+<a id="fighting-lounge-beta"></a>
+## Fighting Lounge (beta)
+
+ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around in it, see the other players, and sit down at one of 20 arcade cabinets to play them.
+
+![The Fighting Lounge courtyard: the stage with the featured match screen](.github/assets/lounge-courtyard.jpg)
+
+![A bank of five cabinets in the Fighting Lounge, with two players](.github/assets/lounge-cabinets.jpg)
+
+> [!NOTE]
+> **This is a beta.** Players are drawn as simple block figures for now. Showing your fighter as your avatar works on our test machines but isn't in this release yet. Controller controls are new and little tested: please [report](#reporting-bugs) what doesn't work.
+
+| | Xbox | PlayStation | Keyboard |
+|---|---|---|---|
+| Walk | Left stick | Left stick | `W` `A` `S` `D` |
+| Run | Hold **RT**, or click the left stick | Hold **R2**, or click the left stick | Hold `Shift` |
+| Turn the camera | Right stick | Right stick | `Left` / `Right` |
+| Emote wheel (16 emotes) | Hold **LT**, point the left stick, let go | Hold **L2**, point, let go | `G`, then `1` to `8` |
+| Chat | **RB**: quick lines | **R1**: quick lines | `C`: type a line, `Enter` sends |
+| Cabinet list | **Y** | **Triangle** | `Tab` |
+| Sit down / Ready | **A** | **Cross** | `E` |
+| Leave the seat | **X** | **Square** | `X` |
+
+- **Cabinets:** both seated players press Ready, the match starts. The winner stays, the loser goes to the back of the queue. Two players alone at a cabinet keep playing each other until one leaves.
+- **Same fighters next match:** a cabinet remembers the fighters you picked. **BACK** / `R` before the match lets you pick again.
+- **Also in the courtyard:** benches to sit on and a hot pool.
+- The old lounge list is still there: `LoungeRenderer=legacy` under `[Game]` in `settings.ini`. Linux uses the list for now.
+
 ## Custom music (TEKKEN TUNES)
 
 TEKKEN TUNES (on the main menu) can play your own music files in place of the game's music, as on the Xbox 360.
@@ -138,6 +168,14 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.20
+
+- **Fighting Lounge is a 3D courtyard now (beta).** Walk around with other players, sit at 20 cabinets, use 16 emotes and chat without leaving the lounge. See [Fighting Lounge (beta)](#fighting-lounge-beta).
+- **Fixed: blurry picture at 4K and on any display scaled in Windows (125%, 150%, 200%).** Windows was stretching the game's picture; the game now draws in the display's own pixels. If you set "Override high DPI scaling" for the game by hand, you no longer need it.
+- **New: LANGUAGE** on Options > EXTRA SETTINGS: English, French, German, Italian, Spanish or Russian. Restart the game after you change it.
+- **Fixed: the game could stay in Task Manager after you closed it.** A helper process for Steam, shown under the game's name, could keep running.
+- Online is unchanged: 0.2.20 meets 0.2.12 to 0.2.19 players. Players on older versions see you in the lounge's cabinet list, not in the courtyard. Linux keeps the 0.2.17 build.
 
 ## What's new in 0.2.19
 
