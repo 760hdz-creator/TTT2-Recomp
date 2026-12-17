@@ -158,6 +158,74 @@ int main() {
 }
 '''
 
+LIVE = r'''
+// Both ends with their real threads and codec in one process: peer 1 fights at cabinet 3 against peer 2, peer 3 watches.
+#define NOMINMAX
+#include <windows.h>
+#include "lounge_spectate.h"
+#include <cstdio>
+#include <cmath>
+#include <cstdlib>
+#include <mutex>
+#include <thread>
+using namespace lounge_spectate;
+#define CHECK(x) do { ++checks; if (!(x)) { std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); std::fflush(stderr); std::_Exit(1); } } while (0)
+std::atomic<int> sent{0}, lost{0}, lossPct{0}, refused{0}; std::atomic<uint64_t> bytes{0};
+bool XSocketSendLounge(uint64_t peer, const void* d, size_t n) {
+    const uint8_t* p = static_cast<const uint8_t*>(d);
+    if (p[1] == RefuseMsg) { ++refused; return Handle(1, p, n); }
+    return peer == 1 && Handle(3, p, n);                                  // peer 2 never answers: an older build
+}
+bool XSocketSendLoungeVideo(uint64_t peer, const void* d, size_t n) {
+    ++sent; bytes += n;
+    if (std::rand() % 100 < lossPct) { ++lost; return true; }
+    return Handle(1, static_cast<const uint8_t*>(d), n);
+}
+int main() {
+    int checks = 0;
+    std::vector<uint32_t> px(Width * Height), got; uint64_t serial = 0;
+    Table table{true, 7, {1, 2}};
+    int f = 0, shown = 0;
+    auto run = [&](int ms) {                                              // a 60 Hz game
+        shown = 0;
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (std::chrono::steady_clock::now() < until) {
+            ++f;
+            if (CaptureDue()) {
+                for (int y = 0; y < Height; ++y) for (int x = 0; x < Width; ++x)
+                    px[y * Width + x] = 0xFF000000u | uint32_t(x * 255 / Width) << 16 | uint32_t(y * 255 / Height) << 8 | (std::abs(x - f * 3 % Width) < 20 ? 255 : 60);
+                Captured(reinterpret_cast<const uint8_t*>(px.data()), Width * 4, 0);
+            }
+            Tick(table, 1);
+            const uint64_t before = serial;
+            if (Picture(got, serial) && serial != before) ++shown;
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+    };
+    SetFight(3, 7, false, {2, 3}); Watch(3); run(1500);
+    CHECK(Status() == Phase::Starting && !CaptureDue() && refused > 0);    // still picking fighters
+    SetFight(3, 7, true, {2, 3}); run(3000);
+    CHECK(Status() == Phase::Live && shown > 45);
+    double error = 0;
+    for (int y = 0; y < Height; ++y) error += std::abs(int(got[y * Width + 320] >> 8 & 255) - y * 255 / Height) + std::abs(int(got[y * Width + 320] >> 16 & 255) - 127);
+    CHECK(error / Height < 12);
+    std::printf("live: %d pictures in 3 s, %d frames sent, %.0f kB\n", shown, sent.load(), bytes / 1000.0);
+    lossPct = 5; run(6000);
+    std::printf("5%% loss: %d pictures in 6 s, %d of %d lost\n", shown, lost.load(), sent.load());
+    CHECK(Status() == Phase::Live && shown > 60);
+    lossPct = 0; StopWatching(); Tick(table, 1);
+    CHECK(Watching() == -1 && !Picture(got, serial));
+    run(200); const int after = sent; run(700); CHECK(sent == after && !CaptureDue());   // a goodbye stops the fighter's work
+    Watch(3); run(2500); CHECK(Status() == Phase::Live);
+    SetFight(-1, 0, false, {}); table.playing = false; run(300); CHECK(Status() == Phase::Between && !Picture(got, serial) && !CaptureDue());
+    SetFight(3, 8, true, {2, 3}); table = {true, 8, {1, 2}}; run(2500); CHECK(Status() == Phase::Live && shown > 25);   // the next match, by itself
+    state::sending = false; StopWatching(); Tick(table, 1); Watch(3); run(400); CHECK(Status() == Phase::Asking && !CaptureDue());
+    run(5500); CHECK(Status() == Phase::NoVideo);                        // switched off here, and the other never answers
+    state::sending = true; SetFight(3, 9, true, {2}); table.match = 9; run(300); CHECK(!CaptureDue());                   // not a member: not served
+    std::printf("PASS %d live checks\n", checks); std::fflush(stdout); std::_Exit(0);
+}
+'''
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -167,6 +235,7 @@ def main():
         runs = [("rules", RULES, "")]
         if not args.rules_only:
             runs.append(("codec", CODEC + '\n#include "lounge_video.cpp"\n', "/link ole32.lib mfuuid.lib wmcodecdspuuid.lib"))
+            runs.append(("live", LIVE + '\n#include "lounge_video.cpp"\n#include "lounge_spectate.cpp"\n', runs[-1][2]))
         for name, source, link in runs:
             exe = compile_one(Path(folder), name, source, [KERNEL], link)
             result = subprocess.run([str(exe)], capture_output=True, text=True, timeout=120)
