@@ -176,6 +176,7 @@ void LoadLocked()
         // TTT2_LOUNGE_RENDERER=legacy|native overrides the file for this run (tests, a quick comparison)
         if (const char* e = std::getenv("TTT2_LOUNGE_RENDERER"); e && *e) g_loungeNative = _stricmp(e, "legacy") != 0 ? 1 : 0;
         lounge_view::state::nativeWanted = g_loungeNative.load() != 0;
+        lounge_spectate::state::sending = GetPrivateProfileIntA("Game", "LoungeSpectate", 1, ini.c_str()) != 0;
         char fighter[8] = "";
         GetPrivateProfileStringA("Game", "LoungeFighter", "", fighter, sizeof(fighter), ini.c_str());
         g_loungeFighter = int(lounge_fighters::CodeOf(lounge_fighters::EntryOf(lounge_fighters::Pack(fighter))));   // a known code or none
@@ -261,6 +262,7 @@ void SaveLocked()
         char fighter[4];
         lounge_fighters::Unpack(uint32_t(g_loungeFighter.load()), fighter);
         WritePrivateProfileStringA("Game", "LoungeFighter", fighter, ini.c_str());
+        WritePrivateProfileStringA("Game", "LoungeSpectate", lounge_spectate::state::sending.load() ? "1" : "0", ini.c_str());
     }
     auto put = [&](const char* key, int v) {
         std::snprintf(value, sizeof(value), "%d", v);

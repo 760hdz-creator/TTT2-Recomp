@@ -3,6 +3,7 @@
 #include <windows.h>
 #include "lounge_avatar_build.h"
 #include "lounge.h"
+#include "lounge_spectate.h"
 #include "lounge_view.h"
 #include "button_prompts.h"
 #include "display_settings.h"
@@ -708,6 +709,9 @@ struct Ui
     int fighterSel = 0;
     uint32_t fighterBefore = 0;                           // the fighter to go back to when the menu is cancelled
     uint64_t fighterHave = 1;                             // the entries with a model on this PC, read when the menu opens
+    bool watchMenu = false, watchFull = false;            // the big screen's list of matches; its picture over the whole view
+    int watchSel = -1;                                    // the list's cursor: a cabinet, -1 stop watching
+    std::pair<int, bool> fightShown{ -1, false };         // this game's match as last given to lounge_spectate
     uint32_t fighterSeen = 0;                             // and again when another is built (lounge_avatar_build.h)
     int selected = 0, seatCab = -1, seatSlot = -1;
     int64_t viewTickMs = 0;
@@ -896,8 +900,14 @@ lounge_view::View LoungeView()
         {
             view.nearCabinet = lounge_view::NearestCabinet(ui.local.position);
             if (view.nearCabinet < 0 && ui.local.bench < 0) view.nearBench = lounge_view::NearestBench(ui.local.position);
+            view.nearScreen = view.nearCabinet < 0 && view.nearBench < 0 && ui.local.bench < 0 && !ui.local.seated &&
+                              lounge_view::NearScreen(ui.local.position);
         }
     }
+    view.watching = lounge_spectate::Watching();
+    view.watch = lounge_spectate::Status();
+    view.watchMenu = ui.watchMenu; view.watchSel = ui.watchSel;
+    view.watchFull = ui.watchFull && view.watch == lounge_spectate::Phase::Live;
     std::lock_guard l(g_m);
     view.connected = g.phase == Phase::In;
     view.host = g.host;
@@ -1090,6 +1100,33 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         }
         return;
     }
+    // A match over the whole view: A / B / Esc go back, chat goes on working, nothing else does. It also ends with
+    // the picture (the match is over, or its video stopped).
+    if (ui.watchFull && !view.watchFull) ui.watchFull = false;
+    if (ui.watchFull && !ui.wheel && !(hit & ChatKey) && !(pressed & 0x0200))
+    {
+        if (back || (hit & (AcceptKey | InteractKey)) || (pressed & kA)) ui.watchFull = false;
+        return;
+    }
+    // The big screen's list takes every press while it is open.
+    if (ui.watchMenu)
+    {
+        const std::vector<int> list = lounge_view::LiveMatches(view.cards, view.watching >= 0);
+        if (back || !view.connected || ui.grid) { ui.watchMenu = false; return; }
+        if (list.empty()) { ui.watchSel = -1; return; }
+        const auto it = std::find(list.begin(), list.end(), ui.watchSel);
+        const bool there = it != list.end();              // its match may have ended: a press meant for it chooses nothing
+        const int dy = int(bool((hit & DownKey) || (pressed & kDown))) - int(bool((hit & UpKey) || (pressed & kUp)));
+        const int count = int(list.size());
+        ui.watchSel = list[size_t(((there ? int(it - list.begin()) : 0) + dy + count) % count)];
+        if (there && ((hit & (AcceptKey | InteractKey)) || (pressed & kA)))
+        {
+            if (ui.watchSel < 0) lounge_spectate::StopWatching();
+            else if (ui.watchSel != view.watching) lounge_spectate::Watch(ui.watchSel);
+            ui.watchMenu = false;
+        }
+        return;
+    }
     // The emote wheel takes every press while it is open. Pad: hold the left trigger, point the left stick at a
     // slice, let the trigger go. Keyboard: G opens it, 1..8 play a slice, Left / Right choose and Enter (or G again)
     // plays. LB / RB or Up / Down turn the page. Back closes it.
@@ -1246,6 +1283,18 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     ui.local.emote = (std::max)(0.0f, ui.local.emote - dt);
     int nearest = lounge_view::NearestCabinet(ui.local.position);
     if (nearest >= 0) ui.selected = nearest;
+    if (view.nearScreen)
+    {
+        const bool use = (hit & InteractKey) || accept, change = (hit & LeaveKey) || (pressed & kX);
+        if (use && view.watch == lounge_spectate::Phase::Live) { ui.watchFull = true; ui.speed = 0; return; }
+        if (use || (change && view.watching >= 0))
+        {
+            const std::vector<int> list = lounge_view::LiveMatches(view.cards, view.watching >= 0);
+            ui.watchSel = list.empty() ? -1 : list.front();
+            ui.watchMenu = true; ui.speed = 0;
+            return;
+        }
+    }
     if ((hit & LeaveKey) || (pressed & kX)) { CabinetAction(ui.selected, true); return; }
     if ((hit & QueueKey) && nearest >= 0) CabinetAction(nearest, false, true);
     if ((hit & InteractKey) || accept)
@@ -2052,6 +2101,44 @@ void PublishRemotes()
     lounge_view::PublishRemotes(remotes);
 }
 
+// The matches' video (lounge_spectate.h): this game's own fight for its viewers, and the match watched here.
+void SpectateFrame()
+{
+    if (!ui.pageUp || ui.walk != Walk::None)              // on the way to a match, or out of the lounge
+    {
+        ui.watchMenu = ui.watchFull = false;
+        lounge_spectate::StopWatching();
+    }
+    const int watched = lounge_spectate::Watching();
+    lounge_spectate::Table table;
+    std::vector<uint64_t> members;
+    int cabinet = -1;
+    uint32_t match = 0;
+    bool started = false, in = false;
+    {
+        std::lock_guard l(g_m);
+        in = g.phase == Phase::In;
+        if (in && g.matchCab >= 0)
+        {
+            cabinet = g.matchCab; match = g.match;
+            started = g.matchStarted && !g.overPending;
+            for (const Member& m : g.members) if (m.peer != Self()) members.push_back(m.peer);
+        }
+        if (in && watched >= 0 && watched < kCabinets)
+        {
+            const Cabinet& c = g.cab[watched];
+            table = { c.state == Playing, c.match, { c.seat[0], c.seat[1] } };
+        }
+    }
+    if (cabinet >= 0 || ui.fightShown != std::pair{ cabinet, started })
+    {
+        ui.fightShown = { cabinet, started };
+        lounge_spectate::SetFight(cabinet, match, started, std::move(members));
+    }
+    if (!in) lounge_spectate::StopWatching();
+    lounge_spectate::Tick(table, kVersion);
+}
+
 } // namespace
 
 bool IsLoungeRecord(const mm::SessionRecord& record)
@@ -2065,6 +2152,7 @@ void PeerMessage(uint64_t from, const uint8_t* data, size_t size)
 {
     lounge_view::state::netReceived += size;
     if (size < 2 || data[0] != kVersion) return;
+    if (lounge_spectate::Handle(from, data, size)) return;
     Reader r(data + 2, size - 2);
     const Msg type = Msg(data[1]);
     std::vector<Out> out;
@@ -2425,6 +2513,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
         ui.fighterMenu = false;
         lounge_view::state::fighterMenu = false;
     }
+    SpectateFrame();
     PublishRemotes();
     if (!ui.pageUp || ui.walk != Walk::None)
         lounge_view::Publish({});

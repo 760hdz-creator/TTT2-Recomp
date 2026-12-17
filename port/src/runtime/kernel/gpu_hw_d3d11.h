@@ -3384,6 +3384,55 @@ private:
         context_->PSSetConstantBuffers(0, 1, &b);
         context_->Draw(3, 0);
     }
+    // The fight for the lounge players who watch it (lounge_spectate.h): the game's picture, without this PC's notes
+    // and counters, drawn small and read back some frames later. Nothing here waits for the GPU.
+    static constexpr int kWatchRing = 4;
+    ComPtr<ID3D11Texture2D> watchTex_, watchRead_[kWatchRing];
+    ComPtr<ID3D11RenderTargetView> watchRtv_;
+    int watchNext_ = 0, watchOldest_ = 0, watchPending_ = 0;
+    bool watchFailed_ = false;
+    void CaptureForViewers(ID3D11PixelShader* ps, ID3D11ShaderResourceView* srv, UINT srcW, UINT srcH, PostCB cb)
+    {
+        using namespace lounge_spectate;
+        if (watchFailed_ || !CaptureDue()) return;
+        const auto t0 = std::chrono::steady_clock::now();
+        if (!watchRtv_)
+        {
+            D3D11_TEXTURE2D_DESC d{};
+            d.Width = Width; d.Height = Height; d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+            d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET;
+            HRESULT hr = device_->CreateTexture2D(&d, nullptr, &watchTex_);
+            if (SUCCEEDED(hr)) hr = device_->CreateRenderTargetView(watchTex_.Get(), nullptr, &watchRtv_);
+            d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            for (auto& read : watchRead_) if (SUCCEEDED(hr)) hr = device_->CreateTexture2D(&d, nullptr, &read);
+            if (FAILED(hr)) { watchFailed_ = true; std::fprintf(stderr, "[lounge] video: no capture (%08X)\n", unsigned(hr)); return; }
+        }
+        // after a pause the copies left over are another match's
+        if (std::chrono::duration<double>(t0 - watchAt_).count() > 0.5) { watchPending_ = 0; watchOldest_ = watchNext_; }
+        watchAt_ = t0;
+        // the oldest one first: its copy has had a frame or more to finish
+        if (watchPending_)
+        {
+            D3D11_MAPPED_SUBRESOURCE map{};
+            if (SUCCEEDED(context_->Map(watchRead_[watchOldest_].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &map)))
+            {
+                Captured(static_cast<const uint8_t*>(map.pData), map.RowPitch, watchMs_);
+                context_->Unmap(watchRead_[watchOldest_].Get(), 0);
+                watchOldest_ = (watchOldest_ + 1) % kWatchRing; --watchPending_;
+            }
+        }
+        if (watchPending_ < kWatchRing)
+        {
+            cb.srcSize[0] = float(srcW); cb.srcSize[1] = float(srcH); cb.srcSize[2] = 1.0f / float(srcW); cb.srcSize[3] = 1.0f / float(srcH);
+            cb.dstSize[0] = float(Width); cb.dstSize[1] = float(Height); cb.dstSize[2] = 1.0f / Width; cb.dstSize[3] = 1.0f / Height;
+            PostPass(ps, srv, watchRtv_.Get(), D3D11_VIEWPORT{ 0, 0, float(Width), float(Height), 0, 1 }, cb);
+            context_->CopyResource(watchRead_[watchNext_].Get(), watchTex_.Get());
+            watchNext_ = (watchNext_ + 1) % kWatchRing; ++watchPending_;
+        }
+        watchMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();   // told with the next one
+    }
+    double watchMs_ = 0;
+    std::chrono::steady_clock::time_point watchAt_{};
     void PresentScaled(ID3D11Texture2D* source, ID3D11Texture2D* back, bool swap)
     {
         pipe_.valid = false;     // the passes below set the pipeline themselves: the next draw sets all of it again (ApplyPipe)
@@ -3515,6 +3564,7 @@ private:
             else
                 PostPass(downsamplePs_.Get(), cur->srv.Get(), rtv, vp, cb);
         }
+        CaptureForViewers(ps.Get(), srv.Get(), sd.Width, sd.Height, cb);
         if (gfx_.fpsCounter)
         {
             const float cell = std::max(2.0f, std::floor(vh / 200.0f));

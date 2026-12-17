@@ -12,6 +12,7 @@
 #include "lounge_fighters.h"
 #include "lounge_level.h"
 #include "lounge_pose.h"
+#include "lounge_spectate.h"
 
 namespace lounge_view {
 constexpr int Width = 1280, Height = 720, Cabinets = 20;
@@ -38,6 +39,14 @@ inline int NearestBench(Vec3 p) {
         if (float d = DistanceSq(p, BenchPosition(i)); d < distance) { distance = d; nearest = i; }
     return nearest;
 }
+// In front of the featured screen, near enough to look at it.
+inline bool NearScreen(Vec3 p) {
+    const auto& level = lounge_level::Active();
+    const Vec3 f = lounge_level::Forward(level.screen.yaw);
+    const float dx = p.x - level.screen.position.x, dz = p.z - level.screen.position.z;
+    const float ahead = dx * f.x + dz * f.z, aside = std::abs(dx * f.z - dz * f.x);
+    return ahead > 0 && ahead < 10 && aside < level.screenWidth * .5f + 1;
+}
 inline int Select(int selected, int dx, int dy) {
     return ((selected / 5 + dy + 4) % 4) * 5 + (selected % 5 + dx + 5) % 5;
 }
@@ -63,6 +72,14 @@ inline int Featured(const std::array<Card, Cabinets>& cards) {
     for (int i = 0; i < Cabinets; ++i)
         if (cards[i].status == CabinetStatus::Playing && (best < 0 || cards[i].queue > cards[best].queue)) best = i;
     return best;
+}
+// The matches to watch: the cabinets being played, in order; then -1 (stop) while one is watched.
+inline std::vector<int> LiveMatches(const std::array<Card, Cabinets>& cards, bool watching) {
+    std::vector<int> live;
+    for (int i = 0; i < Cabinets; ++i)
+        if (cards[i].status == CabinetStatus::Playing && cards[i].mine < 0) live.push_back(i);
+    if (watching) live.push_back(-1);
+    return live;
 }
 struct Local {
     Vec3 position{0, 0, -28};
@@ -146,6 +163,11 @@ struct View {
     // does not repaint; the prompt needs only what is near.
     bool native = false;
     int nearCabinet = -1, nearBench = -1;
+    // Watching a match (lounge_spectate.h): near the screen, the cabinet watched (-1 none) and how that goes, the
+    // list of matches and the one under its cursor (a cabinet, -1 stop watching), and the picture over the whole view.
+    bool nearScreen = false, watchMenu = false, watchFull = false;
+    int watching = -1, watchSel = -1;
+    lounge_spectate::Phase watch = lounge_spectate::Phase::Off;
     // The fighter menu (lounge_fighters.h): the entry under the cursor, the one chosen, and which have a model here.
     bool wheel = false;           // the wheel is open (lounge.cpp): its slice under the stick (-1 none) and its page
     int wheelSel = -1, wheelPage = 0;
@@ -162,6 +184,11 @@ struct View {
     std::string fighterNote;      // how far the building of the models is (lounge_avatar_build.h), empty when nothing runs
     bool operator==(const View&) const = default;
 };
+inline const char* WatchNote(lounge_spectate::Phase p) {
+    using P = lounge_spectate::Phase;
+    return p == P::Starting ? "The match is about to start" : p == P::Between ? "Waiting for the next match"
+        : p == P::NoVideo ? "No video from this match" : p == P::Live ? "LIVE" : "Connecting...";
+}
 // The quick chat lines of the pad's wheel, top first, clockwise.
 inline constexpr const char* kPhrases[lounge_anim::WheelSlices] = {"Hello!", "Good game!", "Rematch?", "One more!", "Nice one!",
     "Come play at my cabinet", "Be right back", "Thanks!"};
@@ -177,20 +204,26 @@ inline std::array<float, 3> CabinetColor(const Card& c) {
 // What the native renderer needs of the published view, with no heap data: copied each frame without allocating.
 constexpr int ScreenLines = 4, ScreenLineLength = 64;
 struct Native {
-    bool visible = false, grid = true;
+    bool visible = false, grid = true, watchFull = false;
     float cabinetColor[Cabinets][3] = {};
     char screen[ScreenLines][ScreenLineLength] = {};   // the featured screen: real runtime data only
 };
 inline Native NativeOf(const View& v) {
     Native n;
-    n.visible = v.visible; n.grid = v.grid;
+    n.visible = v.visible; n.grid = v.grid; n.watchFull = v.watchFull;
     for (int i = 0; i < Cabinets; ++i) {
         const auto color = CabinetColor(v.cards[i]);
         for (int k = 0; k < 3; ++k) n.cabinetColor[i][k] = color[k];
     }
     auto put = [&](int line, const std::string& text) { std::snprintf(n.screen[line], ScreenLineLength, "%s", text.c_str()); };
     char number[8];
-    if (const int f = Featured(v.cards); f >= 0) {
+    if (v.watching >= 0) {                                  // until its picture is there, which takes the words' place
+        const Card& c = v.cards[v.watching];
+        std::snprintf(number, sizeof(number), "%02d", v.watching + 1);
+        put(0, std::string("WATCHING CABINET ") + number);
+        if (!c.players[0].empty() && !c.players[1].empty()) put(1, c.players[0] + "  VS  " + c.players[1]);
+        put(2, WatchNote(v.watch));
+    } else if (const int f = Featured(v.cards); f >= 0) {
         const Card& c = v.cards[f];
         std::snprintf(number, sizeof(number), "%02d", f + 1);
         put(0, std::string("FEATURED MATCH  /  CABINET ") + number);

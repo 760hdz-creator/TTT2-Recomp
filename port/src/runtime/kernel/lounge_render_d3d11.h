@@ -32,6 +32,8 @@ struct Frame {
     Avatar avatars[MaxAvatars];
     int avatarCount = 0;
     char screen[ScreenLines][LineLength] = {};                     // the featured screen's text: real runtime data only
+    ID3D11ShaderResourceView* video = nullptr;                     // a watched match's picture (16:9), in place of that text
+    bool videoFull = false;                                        // and over the whole view instead of on the screen
     ID3D11ShaderResourceView* hud = nullptr;                       // premultiplied overlay, stretched over the viewport
     float hudBars = 1;                                // 0..1: the dark bands behind the overlay's top and bottom text
     bool devOverlay = false;

@@ -139,6 +139,7 @@ void SetUnlockAllItems(bool on);
 // or the earlier painted courtyard. The legacy one is also the fallback when the level or the renderer fails.
 bool GetLoungeNative();
 void SetLoungeNative(bool on);
+// [Game] LoungeSpectate=0: this PC sends no video of its lounge matches to viewers (lounge_spectate.h); default 1.
 // [Game] LoungeFighter=<code>, default none: the lounge avatar's fighter (lounge_fighters.h), a packed code. Read
 // at load into lounge_view::state::fighter; the lounge's fighter menu sets it.
 void SetLoungeFighter(uint32_t packed);

@@ -353,6 +353,25 @@ struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 c : COLOR0; 
 Texture2D atlas : register(t0); SamplerState smp : register(s0);
 float4 main(VO i) : SV_Target { return float4(i.c.rgb, i.c.a * atlas.Sample(smp, i.uv).r); })";
 
+// A match's video on the featured screen: drawn into the scene so that the tone pass gives its own colours back
+// (that curve, undone), a little short of full white so that it does not flood the bloom.
+const char kVideoPs[] = R"(
+struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 c : COLOR0; };
+Texture2D video : register(t0); SamplerState smp : register(s0);
+float4 main(VO i) : SV_Target {
+    float3 y = min(pow(saturate(video.Sample(smp, i.uv).rgb), 2.2), .88);
+    float3 a = 2.51 - 2.43 * y, b = .03 - .59 * y;
+    return float4((sqrt(b * b + .56 * a * y) - b) / (2 * a) / max(horizon.w, .01), 1);
+})";
+// The same over the whole view, with the overlay on top.
+const char kVideoFullPs[] = R"(
+Texture2D video : register(t0); Texture2D hud : register(t1); SamplerState smp : register(s0);
+float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
+    float3 c = video.SampleLevel(smp, uv, 0).rgb;
+    if (params.w > .5) { float4 h = hud.SampleLevel(smp, uv, 0); c = c * (1 - h.a) + h.rgb; }
+    return float4(c, 1);
+})";
+
 struct FrameCB {
     Mat4 viewProj;
     float eye[4], sunDir[4], sunColor[4], skyColor[4], groundColor[4], fog[4];
@@ -419,7 +438,7 @@ struct Renderer::Impl {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<ID3D11VertexShader> sceneVs, screenVs, textVs, shadowVs, skinVs, skinShadowVs;
-    ComPtr<ID3D11PixelShader> scenePs, skyPs, tonePs, textPs, brightPs, blurPs;
+    ComPtr<ID3D11PixelShader> scenePs, skyPs, tonePs, textPs, brightPs, blurPs, videoPs, videoFullPs;
     ComPtr<ID3D11InputLayout> sceneLayout, textLayout, skinLayout;
     ComPtr<ID3D11Buffer> boneCb;
     ComPtr<ID3D11Buffer> frameCb, materialCb, textCb, vertexBuffer, indexBuffer, instanceBuffer, textBuffer, casterBuffer;
@@ -652,10 +671,15 @@ bool Renderer::Init(ID3D11Device* device, ID3D11DeviceContext* context, std::str
     auto skinShadowVs = Compile(kSkinShadowVs, "vs_5_0", "lounge skin shadow vs", error);
     auto brightPs = Compile(kBrightPs, "ps_5_0", "lounge bloom bright ps", error);
     auto blurPs = Compile(kBlurPs, "ps_5_0", "lounge bloom blur ps", error);
+    auto videoPs = Compile(kVideoPs, "ps_5_0", "lounge video ps", error);
+    auto videoFullPs = Compile(kVideoFullPs, "ps_5_0", "lounge full video ps", error);
+    if (!videoPs || !videoFullPs) { Shutdown(); return false; }
     if (!sceneVs || !scenePs || !screenVs || !skyPs || !tonePs || !textVs || !textPs || !shadowVs || !brightPs || !blurPs || !skinVs || !skinShadowVs) { Shutdown(); return false; }
     HRESULT hr = device->CreateVertexShader(sceneVs->GetBufferPointer(), sceneVs->GetBufferSize(), nullptr, &r.sceneVs);
     if (SUCCEEDED(hr)) hr = device->CreateVertexShader(shadowVs->GetBufferPointer(), shadowVs->GetBufferSize(), nullptr, &r.shadowVs);
     if (SUCCEEDED(hr)) hr = device->CreatePixelShader(brightPs->GetBufferPointer(), brightPs->GetBufferSize(), nullptr, &r.brightPs);
+    if (SUCCEEDED(hr)) hr = device->CreatePixelShader(videoPs->GetBufferPointer(), videoPs->GetBufferSize(), nullptr, &r.videoPs);
+    if (SUCCEEDED(hr)) hr = device->CreatePixelShader(videoFullPs->GetBufferPointer(), videoFullPs->GetBufferSize(), nullptr, &r.videoFullPs);
     if (SUCCEEDED(hr)) hr = device->CreatePixelShader(blurPs->GetBufferPointer(), blurPs->GetBufferSize(), nullptr, &r.blurPs);
     if (SUCCEEDED(hr)) hr = device->CreatePixelShader(scenePs->GetBufferPointer(), scenePs->GetBufferSize(), nullptr, &r.scenePs);
     if (SUCCEEDED(hr)) hr = device->CreateVertexShader(screenVs->GetBufferPointer(), screenVs->GetBufferSize(), nullptr, &r.screenVs);
@@ -1300,6 +1324,12 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
     const float white[4] = {2.6f, 2.6f, 2.6f, 1}, gold[4] = {2.8f, 2.0f, .7f, 1};
     const Vec3 worldY{0, 1, 0};
     char line[128];
+    if (frame.video) {                                  // the watched match, as large as the screen holds it: first in the buffer
+        const Vec3 f = lounge_level::Forward(level.screen.yaw), tr = Cross(worldY, f * -1.0f);
+        const float tall = (std::min)(level.screenHeight * .97f, level.screenWidth * .97f * 9 / 16), wide = tall * 16 / 9;
+        r.AddQuad(level.screen.position + f * .08f - tr * (wide / 2) - worldY * (tall / 2), tr * wide, worldY * tall, 0, 0, 1, 1, white);
+    }
+    const uint32_t videoEnd = r.textCount;
     for (int i = 0; i < lounge_level::Cabinets; ++i) {
         const Vec3 f = lounge_level::Forward(level.cabinets[size_t(i)].yaw), tr = Cross(worldY, f * -1.0f);
         std::snprintf(line, sizeof(line), "%02d", i + 1);
@@ -1319,7 +1349,7 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
         const float heights[ScreenLines] = {.85f, .62f, .5f, .42f};
         float y = level.screenHeight * .26f;
         for (int i = 0; i < ScreenLines; ++i) {
-            if (frame.screen[i][0]) {
+            if (frame.screen[i][0] && !frame.video) {
                 const float fit = (std::min)(1.0f, level.screenWidth * .9f / (std::max)(r.TextWidth(frame.screen[i], heights[i]), .01f));
                 r.AddText(frame.screen[i], level.screen.position + Vec3{0, y, 0} + f * .08f, tr, worldY, heights[i] * fit, i == 0 ? gold : white);
             }
@@ -1556,7 +1586,12 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
     c->PSSetShaderResources(0, 1, &atlas);
     c->RSSetState(r.cullNone.Get());
     c->OMSetDepthStencilState(r.depthRead.Get(), 0);
-    textPass(0, worldText, r.alpha.Get(), viewProj);
+    if (videoEnd) {
+        c->PSSetShader(r.videoPs.Get(), nullptr, 0); c->PSSetShaderResources(0, 1, &frame.video);
+        textPass(0, videoEnd, r.opaque.Get(), viewProj);
+        c->PSSetShader(r.textPs.Get(), nullptr, 0); c->PSSetShaderResources(0, 1, &atlas);
+    }
+    textPass(videoEnd, worldText - videoEnd, r.alpha.Get(), viewProj);
     textPass(worldText, glowEnd - worldText, r.additive.Get(), viewProj);
 
     // ---- resolve, tone map and HUD onto the caller's target
@@ -1595,6 +1630,7 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
     c->RSSetViewports(1, &vp);
     c->PSSetShader(r.tonePs.Get(), nullptr, 0);
     ID3D11ShaderResourceView* post[3] = {r.resolveSrv.Get(), frame.hud ? frame.hud : r.whiteSrv.Get(), frame.bloom ? r.bloomSrv[0].Get() : r.whiteSrv.Get()};
+    if (frame.video && frame.videoFull) { post[0] = frame.video; c->PSSetShader(r.videoFullPs.Get(), nullptr, 0); }
     c->PSSetShaderResources(0, 3, post);
     c->Draw(3, 0);
     ++draws;

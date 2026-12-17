@@ -196,6 +196,28 @@ int main(int argc, char** argv)
     frame.dim = 1; frame.devOverlay = false;
     shoot("08_dimmed_for_panel");
     frame.dim = 0;
+    {   // a watched match (a test picture: bars, a grey ramp, a white corner) on the screen and over the whole view
+        std::vector<uint32_t> px(640 * 360);
+        const uint32_t bars[] = {0xFFC0C0C0, 0xFFC0C000, 0xFF00C0C0, 0xFF00C000, 0xFFC000C0, 0xFFC00000, 0xFF0000C0, 0xFF101010};
+        for (int y = 0; y < 360; ++y) for (int x = 0; x < 640; ++x)
+            px[size_t(y) * 640 + x] = y < 60 && x < 120 ? 0xFFFFFFFF : y < 260 ? bars[x / 80] : 0xFF000000u | uint32_t(x * 255 / 639) * 0x010101u;
+        D3D11_TEXTURE2D_DESC t{};
+        t.Width = 640; t.Height = 360; t.MipLevels = t.ArraySize = t.SampleDesc.Count = 1;
+        t.Format = DXGI_FORMAT_B8G8R8A8_UNORM; t.Usage = D3D11_USAGE_IMMUTABLE; t.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        const D3D11_SUBRESOURCE_DATA init{px.data(), 640 * 4, 0};
+        ComPtr<ID3D11Texture2D> texture;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        if (FAILED(device->CreateTexture2D(&t, &init, &texture)) || FAILED(device->CreateShaderResourceView(texture.Get(), nullptr, &srv))) { std::fprintf(stderr, "FAIL video texture\n"); return 1; }
+        frame.video = srv.Get();
+        const auto& screen = scene.level.screen;
+        const lounge_level::Vec3 out2 = lounge_level::Forward(screen.yaw);
+        frame.eye = {screen.position.x + out2.x * 13, 3.2f, screen.position.z + out2.z * 13};
+        frame.target = screen.position; frame.fovDegrees = 60;
+        shoot("22_watched_match");
+        frame.videoFull = true;
+        shoot("23_watched_match_full");
+        frame.video = nullptr; frame.videoFull = false;
+    }
     // TTT2_LOUNGE_SHOT_EYE="x,y,z,tx,ty,tz": one more view from there to there
     if (const char* at = std::getenv("TTT2_LOUNGE_SHOT_EYE")) {
         float v[6];

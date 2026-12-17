@@ -76,6 +76,8 @@ target_compile_definitions(tekken_recomp PRIVATE TTT2_D3D11_MOVIE_BACKEND=1)
 # Hardware renderer (gpu_hw_d3d11.h); still opt-in at run time with TTT2_GPU_HW=1 / compare.
 target_compile_definitions(tekken_recomp PRIVATE TTT2_GPU_HW_BACKEND=1)
 target_link_libraries(tekken_recomp PRIVATE d3d11 dxgi d3dcompiler)
+# lounge_video.cpp: GUIDs only, mfplat.dll itself is loaded when a match is watched
+target_link_libraries(tekken_recomp PRIVATE mfuuid wmcodecdspuuid)
 # The runtime is ~10 hand-written files, so optimising it costs seconds of build time - and it
 # carries the software rasterizer, which interprets a pixel shader PER PIXEL and shades about
 # 2.5 M pixels a frame. At -O0 that was slow enough that the opening video's white fade-in

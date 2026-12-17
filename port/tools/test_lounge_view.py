@@ -556,6 +556,23 @@ int main(int argc, char** argv) {
         talk.chatting = true; talk.draft = "see you at cabinet 4"; Publish(talk);
         CHECK(PaintOverlay(overlay, overlaySerial) && overlay != said && opaque(20, 552, 780, 596) > 8000 && (overlay[530 * Width + 640] >> 24) == 0);   // the line's box in place of the prompt
         if (argc > 1) std::ofstream(std::string(argv[1])+"/chat.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
+        {   // the big screen: its prompt, its list, and a match over the whole view
+            View w = talk; w.chatting = false; w.draft.clear(); w.wheel = false; w.grid = false; w.native = true; w.connected = true; w.nearCabinet = w.nearBench = -1;
+            for (auto& c : w.cards) c = {};
+            for (int i : {2, 8, 17}) { w.cards[i].status = CabinetStatus::Playing; w.cards[i].players = {"PLAYER ONE", "PLAYER TWO"}; }
+            auto shot = [&](const char* name) {
+                Publish(w);
+                if (!PaintOverlay(overlay, overlaySerial)) return false;
+                if (argc > 1) std::ofstream(std::string(argv[1])+"/"+name+".bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
+                return true;
+            };
+            w.nearScreen = true; CHECK(shot("screen"));
+            w.watching = 8; w.watch = lounge_spectate::Phase::Starting; CHECK(shot("screen_wait"));
+            Native n; CHECK(CurrentNative(n) && !n.watchFull && std::string(n.screen[0]) == "WATCHING CABINET 09" && std::string(n.screen[2]) == "The match is about to start");
+            w.watchMenu = true; w.watchSel = 17; CHECK(shot("matches"));
+            w.watchMenu = false; w.watch = lounge_spectate::Phase::Live; w.watchFull = true; CHECK(shot("full") && CurrentNative(n) && n.watchFull);
+            CHECK((overlay[size_t(300) * Width + 640] >> 24) == 0);          // the match itself stays clear
+        }
         Publish(view);
         CHECK(PaintOverlay(overlay, overlaySerial));
     }
@@ -742,6 +759,7 @@ INPUT = r'''
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include "lounge_avatar_build.h"
 #include "lounge_view.h"
 #include <atomic>
 #include <chrono>
@@ -754,6 +772,12 @@ namespace xlive { uint64_t LocalPeerId() { return 1; } }
 namespace toast { struct Note { std::string title; std::vector<std::string> lines; }; void Show(const Note&, int) {} }
 void XSocketSendLounge(uint64_t, const uint8_t*, size_t) {}
 @CORE@
+// the watched match, as lounge_spectate.cpp would report it
+int watched = -1; lounge_spectate::Phase watchPhase = lounge_spectate::Phase::Off;
+void lounge_spectate::Watch(int cabinet) { watched = cabinet; watchPhase = Phase::Asking; }
+void lounge_spectate::StopWatching() { watched = -1; watchPhase = Phase::Off; }
+int lounge_spectate::Watching() { return watched; }
+lounge_spectate::Phase lounge_spectate::Status() { return watchPhase; }
 struct PPCContext {};
 @UI@
 std::array<bool, 256> keys{};
@@ -855,6 +879,43 @@ int main() {
         lounge_level::UseFallback();
         tick();
     }
+    {   // the big screen: its list, the full view, and the way back; nothing else acts meanwhile
+        lounge_level::LevelData level = lounge_level::Fallback();
+        level.spawn = {{0, 0, 17}, 0};
+        level.walk.push_back({{0, -.5f, 0}, {50, .5f, 50}});
+        lounge_level::SetActive(level); lounge_view::state::nativeReady = true;
+        for (auto& c : g.cab) c = {};
+        ui.grid = false; ui.courtyardShown = true;
+        auto press = [&](int key) { keys.fill(false); tick(); keys[key] = true; tick(); keys.fill(false); tick(); };
+        keys.fill(false); physical = 0; tick();
+        const auto place = ui.local.position;
+        CHECK(LoungeView().nearScreen && !LoungeView().watchFull);
+        press('E'); CHECK(ui.watchMenu && watched < 0);                     // no match: an empty list that closes again
+        press('E'); CHECK(ui.watchMenu && watched < 0);
+        press(VK_ESCAPE); CHECK(!ui.watchMenu && !ui.grid);
+        for (int i : {4, 11}) { g.cab[i].state = Playing; g.cab[i].seat[0] = 20 + i; g.cab[i].seat[1] = 40 + i; }
+        press('E'); CHECK(ui.watchMenu && ui.watchSel == 4);
+        press(VK_DOWN); CHECK(ui.watchSel == 11);
+        press(VK_DOWN); CHECK(ui.watchSel == 4);                            // around, with no "stop" while none is watched
+        press(VK_UP); g.cab[11] = {};                                       // the match under the cursor ends as A is pressed
+        keys[VK_RETURN] = true; tick(); CHECK(ui.watchMenu && watched < 0 && ui.watchSel == 4);
+        press(VK_RETURN); CHECK(!ui.watchMenu && watched == 4);
+        press('E'); CHECK(ui.watchMenu && !ui.watchFull); press(VK_ESCAPE);  // no picture yet: the list, not a black view
+        watchPhase = lounge_spectate::Phase::Live;
+        press('E'); CHECK(ui.watchFull && LoungeView().watchFull);
+        keys['W'] = true; tick(); tick(); CHECK(ui.local.position == place); keys.fill(false);
+        press('C'); CHECK(ui.chatting); press(VK_ESCAPE); CHECK(!ui.chatting && ui.watchFull);
+        press(VK_ESCAPE); CHECK(!ui.watchFull && !ui.grid && watched == 4);
+        physical = 0x1000; tick(); CHECK(ui.watchFull); physical = 0; tick();
+        watchPhase = lounge_spectate::Phase::Between; tick(); CHECK(!ui.watchFull);       // the match ended under it
+        press('X'); CHECK(ui.watchMenu && watched == 4);
+        press(VK_UP); CHECK(ui.watchSel == -1); press(VK_RETURN); CHECK(!ui.watchMenu && watched < 0);
+        g.cab[4].seat[0] = 1;                                               // the player's own match is not offered
+        CHECK(lounge_view::LiveMatches(LoungeView().cards, false).empty());
+        for (auto& c : g.cab) c = {};
+        lounge_view::state::nativeReady = false; lounge_level::UseFallback(); tick();
+        CHECK(!lounge_view::NearScreen({0, 0, 5}) && !lounge_view::NearScreen({0, 0, 24}) && !lounge_view::NearScreen({12, 0, 20}) && lounge_view::NearScreen({3, 0, 18}));
+    }
     {   // the fighter menu: F / LB opens it, the cursor previews a fighter that has a model, Esc puts the old one
         // back, Enter keeps the choice; while it is open nothing else acts
         using namespace lounge_fighters;
@@ -942,7 +1003,7 @@ def main():
             result.check_returncode()
         if args.capture and args.paint:
             from PIL import Image
-            for name in ("grid", "grid_ps", "grid_kb", "courtyard", "overlay", "fighters", "wheel", "wheel_kb", "quick", "chat"):
+            for name in ("grid", "grid_ps", "grid_kb", "courtyard", "overlay", "fighters", "wheel", "wheel_kb", "quick", "chat", "screen", "screen_wait", "matches", "full"):
                 raw = (Path(folder) / (name + ".bgra")).read_bytes()
                 Image.frombytes("RGBA", (1280, 720), raw, "raw", "BGRA").save(args.work_dir / ("lounge-" + name + ".png"))
 

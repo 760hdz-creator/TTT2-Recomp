@@ -482,6 +482,14 @@ bool XSocketSendLounge(uint64_t peer, const void* data, size_t size)
            SendPacket(peer, net::Channel::Reliable, Op::Lounge, 0, false, 0, 0, 0, static_cast<const uint8_t*>(data), size);
 }
 
+// lounge_spectate.cpp: a frame of a match's video. Unreliable: a late one is worth nothing.
+bool XSocketSendLoungeVideo(uint64_t peer, const void* data, size_t size)
+{
+    if (peer) lounge_view::state::netSent += size;
+    return peer && EnsureTransport() &&
+           SendPacket(peer, net::Channel::Unreliable, Op::Lounge, 0, false, 0, 0, 0, static_cast<const uint8_t*>(data), size);
+}
+
 // rollback_session.cpp: a frame-advantage report to the match's peer (the last one whose datagrams
 // arrived - a 1v1 match has one).
 int XSocketAskPeersForFile(uint64_t owner, const std::string& item, std::vector<uint8_t>& data, int timeoutMs)

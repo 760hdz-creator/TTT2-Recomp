@@ -6,6 +6,7 @@
 #include "lounge_avatar_build.h"
 #include "lounge_mobs.h"
 #include "lounge_render_d3d11.h"
+#include "lounge_spectate.h"
 #include "lounge_view.h"
 #include <windows.h>
 #include <objbase.h>
@@ -40,6 +41,10 @@ ID3D11Device* g_device = nullptr;             // the device the renderer was bui
 ComPtr<ID3D11Texture2D> g_hudTexture;
 ComPtr<ID3D11ShaderResourceView> g_hudSrv;
 std::vector<uint32_t> g_hudPixels;
+ComPtr<ID3D11Texture2D> g_videoTexture;       // the watched match (lounge_spectate.h)
+ComPtr<ID3D11ShaderResourceView> g_videoSrv;
+std::vector<uint32_t> g_videoPixels;
+uint64_t g_videoSerial = 0, g_videoUploaded = 0;
 uint64_t g_hudSerial = 0, g_hudUploaded = 0;   // painted / in the texture
 bool g_failed = false, g_levelActive = false;
 std::atomic<bool> g_deviceLost{false};
@@ -172,7 +177,7 @@ void Fail(const std::string& why)
 void DropGpu()
 {
     g_renderer.Shutdown();
-    g_hudTexture.Reset(); g_hudSrv.Reset();
+    g_hudTexture.Reset(); g_hudSrv.Reset(); g_videoSrv.Reset(); g_videoTexture.Reset();
     g_hudSerial = g_hudUploaded = 0; g_hudPixels.clear();
     g_device = nullptr;
 }
@@ -255,6 +260,24 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
     std::memcpy(frame.cabinetColor, view.cabinetColor, sizeof(frame.cabinetColor));
     static_assert(sizeof(frame.screen) == sizeof(view.screen), "featured screen text layout");
     std::memcpy(frame.screen, view.screen, sizeof(frame.screen));
+    frame.video = nullptr;
+    frame.videoFull = view.watchFull;
+    if (lounge_spectate::Picture(g_videoPixels, g_videoSerial)) {
+        if (!g_videoTexture) {
+            D3D11_TEXTURE2D_DESC d{};
+            d.Width = lounge_spectate::Width; d.Height = lounge_spectate::Height;
+            d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+            d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            if (FAILED(device->CreateTexture2D(&d, nullptr, &g_videoTexture)) ||
+                FAILED(device->CreateShaderResourceView(g_videoTexture.Get(), nullptr, &g_videoSrv))) { g_videoTexture.Reset(); g_videoSrv.Reset(); }
+            g_videoUploaded = 0;
+        }
+        if (g_videoSrv && g_videoUploaded != g_videoSerial) {
+            context->UpdateSubresource(g_videoTexture.Get(), 0, nullptr, g_videoPixels.data(), lounge_spectate::Width * 4, 0);
+            g_videoUploaded = g_videoSerial;
+        }
+        frame.video = g_videoSrv.Get();
+    }
     const auto& level = lounge_level::Active();
     const lounge_view::Local local = lounge_view::Avatar();
     frame.avatarCount = 1;

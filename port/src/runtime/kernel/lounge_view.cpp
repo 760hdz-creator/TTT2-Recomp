@@ -355,11 +355,60 @@ public:
                 const Hint hints[] = {{PadA, "E", c.players[0].empty() || c.players[1].empty() ? "Sit down" : "Join the queue"}, {NoButton, "Q", "Queue"}, {PadX, "X", "Leave"}};
                 Hints(358, 582, hints);
             }
+        } else if (v.nearScreen && !v.watchMenu) {
+            const bool live = v.watch == lounge_spectate::Phase::Live, any = !LiveMatches(v.cards, false).empty();
+            Round(390, 556, 500, 46, 14, Panel, Accent);
+            if (v.watching >= 0) {
+                if (live) { const Hint hints[] = {{PadA, "E", "Full screen"}, {PadX, "X", "Change match"}}; Hints(408, 579, hints); }
+                else {
+                    const int x = Chip(408, 579, {PadX, "X", "Change match"}) + 22;
+                    TextAt(x, 567, 880 - x, WatchNote(v.watch), Muted);
+                }
+            } else if (any) Chip(408, 579, {PadA, "E", "Watch a live match"});
+            else TextAt(408, 567, 470, "The big screen: no match is being played now", Muted);
         } else if (v.nearBench >= 0) {
             Round(440, 556, 400, 46, 14, Panel, Accent);
             const Hint hints[] = {{PadA, "E", "Sit on the bench"}, {PadDpad, "WASD", "Stand up"}};
             Hints(458, 579, hints);
         }
+    }
+    // The matches to watch, as the big screen offers them.
+    void Matches(const View& v) {
+        const std::vector<int> list = LiveMatches(v.cards, v.watching >= 0);
+        constexpr int Rows = 9;
+        int at = 0;
+        for (size_t i = 0; i < list.size(); ++i) if (list[i] == v.watchSel) at = int(i);
+        const int first = (std::max)(0, (std::min)(at - Rows / 2, int(list.size()) - Rows)), shown = (std::min)(int(list.size()), Rows);
+        const int h = 106 + 38 * (std::max)(shown, 1), y = 330 - h / 2;
+        Round(330, y, 620, h, 14, Panel, Accent);
+        TextAt(352, y + 12, 570, "WATCH A LIVE MATCH", Accent, 1);
+        if (list.empty()) TextAt(352, y + 56, 570, "No match is being played now.", Muted);
+        for (int i = 0; i < shown; ++i) {
+            const int cabinet = list[size_t(first + i)], top = y + 50 + 38 * i;
+            const bool lit = first + i == at;
+            if (lit) Round(344, top, 592, 34, 10, Border, Accent);
+            if (cabinet < 0) { TextAt(358, top + 5, 560, "Stop watching", lit ? Accent : Text); continue; }
+            const Card& c = v.cards[cabinet];
+            TextAt(358, top + 5, 130, Name(cabinet), lit ? Accent : Muted);
+            TextAt(496, top + 5, 350, c.players[0] + "  vs  " + c.players[1], Text);
+            if (cabinet == v.watching) TextAt(850, top + 8, 80, "WATCHING", Accent, 3);
+        }
+        const Hint hints[] = {{PadDpad, "Up / Down", "Select"}, {PadA, "Enter", "Watch"}, {PadB, "Esc", "Close"}};
+        Hints(352, y + h - 26, hints);
+    }
+    // A match over the whole view: the chat's lines, and the way back.
+    void FullScreen(const View& v) {
+        outlined = true;
+        int y = 654;
+        for (size_t i = v.chatLog.size(); i-- > 0;) {
+            if (v.chatLog[i].empty()) continue;
+            Outlined(24, y, 900, v.chatLog[i], Text);
+            y -= 24;
+        }
+        if (v.chatting) Draft(v, 20, y - 16, 760);
+        const Hint hints[] = {{PadB, "Esc", "Back to the lounge"}, {PadRB, "C", "Chat"}};
+        Hints(24, 696, hints, 20);
+        outlined = false;
     }
     // The emote wheel: eight emotes of a page around a hub, the one under the stick lit. Top first, clockwise.
     void Wheel(const View& v) {
@@ -440,6 +489,7 @@ public:
     void Draw(const View& v) {
         style = v.prompts;
         Box(0, 0, Width, Height, key, key);
+        if (v.watchFull) { FullScreen(v); if (v.wheel) Wheel(v); return; }
         const bool courtyard = v.native && !v.grid && !v.fighterMenu && v.connected;
         if (!courtyard) {
             TextAt(24, 18, 800, "FIGHTING LOUNGE", Text, 2);
@@ -453,6 +503,7 @@ public:
         }
         if (v.fighterMenu) Fighters(v); else if (v.grid) Grid(v); else if (v.native) { if (!v.wheel && !v.chatting) Prompts(v); } else Scene(v);
         if (v.wheel && !v.fighterMenu) Wheel(v);
+        if (v.watchMenu) Matches(v);
         if (courtyard) { Courtyard(v); return; }
         // the chat's last line, and how to write one
         Round(16, 612, 1248, 34, 12, Panel, Border);
