@@ -964,8 +964,11 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         TabKey=64, LeaveKey=128, ChatKey=256, InteractKey=512, QueueKey=1024, EmoteKey=2048, FighterKey=4096, KeepKey=8192 };
     DWORD pid = 0;
     if (HWND front = GetForegroundWindow()) GetWindowThreadProcessId(front, &pid);
-    const bool focused = pid == GetCurrentProcessId();
-    auto down = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
+    // TTT2_LOUNGE_PAD_ONLY=1 (tests with several games on one PC): the lounge listens to the pad without the focus,
+    // and never to the keyboard, which is another window's
+    static const bool padOnly = [] { const char* e = std::getenv("TTT2_LOUNGE_PAD_ONLY"); return e && *e == '1'; }();
+    const bool focused = padOnly || pid == GetCurrentProcessId();
+    auto down = [&](int key) { return focused && !padOnly && (GetAsyncKeyState(key) & 0x8000) != 0; };
     const int vk[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_TAB, 'X', 'C', 'E', 'Q', 'G', 'F', 'R'};
     uint32_t held = 0;
     for (int i = 0; i < 14; ++i) if (down(vk[i])) held |= 1u << i;

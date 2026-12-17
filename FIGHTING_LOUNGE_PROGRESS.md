@@ -532,7 +532,7 @@ new renderer, the fighter menu with two players.
 - Tests compile with clang-cl through `port/tools/test_vcmpgtuh.py` `compile_one`.
 - texconv, gltfpack and KTX tools are still not installed (not needed before phase 4).
 
-## Watching a match on the big screen (2026-12-17, branch `lounge-spectate`, NOT seen in the game yet)
+## Watching a match on the big screen (2026-12-17, branch `lounge-spectate`)
 
 - A fighter's game sends 640x360 H.264 video (Media Foundation, 30 fps, at most about 1 Mbps) to each lounge player who
   asks, four at most; `lounge_spectate.h` (rules), `lounge_spectate.cpp` (threads), `lounge_video.cpp` (codec),
@@ -540,8 +540,13 @@ new renderer, the fighter menu with two players.
 - At the screen: A / E the list, then full screen; X changes the match. Between matches it waits for the cabinet's next.
 - Passed without the game: `test_lounge_spectate.py` (rules, codec, both ends with threads and 5% loss),
   `test_lounge_view.py` (all modes; `--input` was broken before this, repaired), `lounge_shot` views 22 and 23.
-- Not checked: the capture in a real fight, its cost on the presenter (logged as `[lounge] video: stopped (...)`), three
-  instances, Steam, an Intel laptop. Design and plan: `docs/superpowers/` (local).
+- Seen in the game (three loopback instances on one PC): the prompt, the list, "about to start", the live match on the
+  screen and in full screen, leaving and joining again mid-match, "waiting for the next match" after it.
+- Cost on the fighter's game (dev PC, 1280x720): presenter 0.10 ms a frame (most 0.35), encoder 1.5 ms on its own thread,
+  about 0.9 Mbps. Over 251 s the sending game had 2 slow frames, its opponent (same match, not sending) 3.
+- `TTT2_LOUNGE_PAD_ONLY=1`: the lounge takes injected pad presses without the focus, and no keyboard (for such tests).
+- Not checked: Steam between two PCs, an Intel laptop, several viewers at once, the next match at the same cabinet in the
+  game (passed in the test harness). Design and plan: `docs/superpowers/` (local).
 
 ## Next steps
 
