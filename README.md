@@ -142,10 +142,13 @@ ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around 
 | Cabinet list | **Y** | **Triangle** | `Tab` |
 | Sit down / Ready | **A** | **Cross** | `E` |
 | Leave the seat | **X** | **Square** | `X` |
+| At the big screen: choose a match, then full screen | **A** | **Cross** | `E` |
+| At the big screen: change the match | **X** | **Square** | `X` |
 
 - **Your fighter as your avatar:** pick one of 54 fighters in the fighter menu. The game builds the models from your own installed game files the first time you open the lounge. Each fighter can be picked as soon as it lights up. It takes about a minute on a fast PC and 360 MB in `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars`, and it pauses while the lounge is closed. A player whose fighter isn't built on your PC yet is drawn as a block figure until it is.
 - **Cabinets:** both seated players press Ready, the match starts. The winner stays, the loser goes to the back of the queue. Two players alone at a cabinet keep playing each other until one leaves.
 - **Same fighters next match:** a cabinet remembers the fighters you picked. **BACK** / `R` before the match lets you pick again.
+- **Watch a match on the big screen:** walk up to the screen, pick a cabinet where a match is being played, and it shows live on the screen or over your whole view. There is no sound. The video comes from a fighter's game, which sends it to up to four viewers (about 1 Mbps each at most). `LoungeSpectate=0` under `[Game]` in `settings.ini` stops your game from sending. The fighters need 0.2.23 too.
 - **Also in the courtyard:** benches to sit on and a hot pool.
 - The old lounge list is still there: `LoungeRenderer=legacy` under `[Game]` in `settings.ini`. Linux uses the list for now.
 
@@ -170,6 +173,11 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.23
+
+- **Watch a live match on the big screen in the Fighting Lounge (beta).** Walk up to the screen, choose a cabinet, and watch there or in full screen. See [Fighting Lounge (beta)](#fighting-lounge-beta). Tested with three copies of the game on one PC, not yet between PCs over Steam.
+- Online play is unchanged: 0.2.23 meets 0.2.12 to 0.2.22 players. Watching needs 0.2.23 on both sides. Linux keeps the 0.2.17 build.
 
 ## What's new in 0.2.22
 
