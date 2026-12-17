@@ -54,7 +54,7 @@ NORMAL_GREEN = 1.0                                            # the sign of a no
 HEAD, EYES = 106, (113, 116)                                   # body bones: ATAMA_Joint, L_Eye_Joint, R_Eye_Joint
 NOT_OFFERED = ('ogr',)                                        # not in the lounge's list (lounge_fighters.h): Ogre renders too dark
 HIDDEN = ('nondisplay', '_Dummy', '_dummy', '_sim_', '_Calc')    # meshes for the cloth simulation, never drawn
-VERSION = 10                                                   # of the model files written: 2 = one skinned mesh
+VERSION = 11                                                   # of the model files written: 2 = one skinned mesh
 
 
 def _key(pos):
@@ -348,7 +348,8 @@ class Game:
                 score = float(np.linalg.norm(pos - s['world'][top], axis=1).mean())
             if best is None or score < best[0]:
                 best = (score, i, at, s, score if extra else 0.0)
-            if exact and (i, at) == tuple(exact) and best[4] <= 2 * EXTRA_FIT:
+            # only when it comes first: met again in the list, a better one may still follow (Feng's trousers)
+            if exact and s is candidates[0][2] and (i, at) == tuple(exact) and best[4] <= 2 * EXTRA_FIT:
                 break
         return best
 

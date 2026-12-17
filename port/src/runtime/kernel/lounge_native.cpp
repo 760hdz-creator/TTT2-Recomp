@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "lounge_native.h"
+#include "lounge_avatar_build.h"
 #include "lounge_mobs.h"
 #include "lounge_render_d3d11.h"
 #include "lounge_view.h"
@@ -33,6 +34,7 @@ struct Load {
     std::string error, path;
 };
 std::shared_ptr<Load> g_load;                 // kept after loading: a new device needs the scene again
+std::shared_ptr<Load> g_artLoad;              // the same level again, once the game's art was built (lounge_avatar_build.h)
 lounge_render::Renderer g_renderer;
 ID3D11Device* g_device = nullptr;             // the device the renderer was built on (compared, never used)
 ComPtr<ID3D11Texture2D> g_hudTexture;
@@ -57,7 +59,8 @@ struct FighterLoad {
     std::string error, path, name;                 // name: what the renderer keeps the model under
 };
 std::shared_ptr<FighterLoad> g_fighterLoad;
-std::vector<uint32_t> g_fightersFailed;    // codes whose file is missing or bad: not tried again
+std::vector<std::pair<uint32_t, std::string>> g_fightersFailed;    // code and file, missing or bad: not tried again until a new one is built
+uint32_t g_fightersBuilt = 0;              // lounge_avatar_build::progress.changed as last seen
 Vec3 g_walkFrom{};
 float g_speed = 0;                             // the local avatar's ground speed, smoothed
 double g_animAt = -1, g_cameraAt = 0;
@@ -142,6 +145,22 @@ void Shot(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
     }
     context->Unmap(staging.Get(), 0);
 }
+std::shared_ptr<Load> StartLoad(const std::string& path)
+{
+    auto load = std::make_shared<Load>();
+    load->path = path;
+    std::thread([load] {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        bool ok = lounge_assets::LoadGlb(load->path, load->scene, load->error);
+        if (ok) {
+            lounge_assets::UseGameArt(load->scene, lounge_fighters::Folder());
+            ok = lounge_render::DecodeImages(load->scene, load->images, load->error);
+        }
+        if (SUCCEEDED(com)) CoUninitialize();
+        load->done = ok ? 1 : 2;
+    }).detach();
+    return load;
+}
 void Fail(const std::string& why)
 {
     g_failed = true;
@@ -175,20 +194,9 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
     if (g_failed) return false;
     if (!g_load) {
         if (!lounge_view::state::pageUp.load()) return false;     // nothing is loaded before the lounge is first opened
-        auto load = std::make_shared<Load>();
-        load->path = LevelPath();
-        if (load->path.empty()) { Fail("level file lounge/environments/temple_courtyard/temple_courtyard.glb not found"); return false; }
-        g_load = load;
-        std::thread([load] {
-            const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            bool ok = lounge_assets::LoadGlb(load->path, load->scene, load->error);
-            if (ok) {
-                lounge_assets::UseGameArt(load->scene, lounge_fighters::Folder());
-                ok = lounge_render::DecodeImages(load->scene, load->images, load->error);
-            }
-            if (SUCCEEDED(com)) CoUninitialize();
-            load->done = ok ? 1 : 2;
-        }).detach();
+        const std::string path = LevelPath();
+        if (path.empty()) { Fail("level file lounge/environments/temple_courtyard/temple_courtyard.glb not found"); return false; }
+        g_load = StartLoad(path);
         return false;
     }
     const int done = g_load->done.load();
@@ -202,6 +210,18 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
         for (const auto& warning : g_load->scene.warnings) std::fprintf(stderr, "[lounge] %s\n", warning.c_str());
         std::fprintf(stderr, "[lounge] native courtyard ready: %s (%zu meshes, %zu instances, %zu triangles)\n", g_load->path.c_str(),
             g_load->scene.meshes.size(), g_load->scene.instances.size(), g_load->scene.triangles);
+    }
+    // the game's art came after the level was loaded: the same level with it takes the scene's place (the players stay)
+    if (lounge_avatar_build::progress.art.exchange(false)) g_artLoad = StartLoad(g_load->path);
+    if (g_artLoad && g_artLoad->done.load()) {
+        const std::shared_ptr<Load> load = std::move(g_artLoad);
+        g_artLoad.reset();
+        if (load->done.load() == 1) {
+            g_load = load;
+            std::string error;
+            if (!g_renderer.SetScene(g_load->scene, g_load->images, error)) { DropGpu(); Fail(error); return false; }
+            std::fprintf(stderr, "[lounge] courtyard now with the game's art\n");
+        }
     }
     if (!g_levelActive) {
         lounge_level::SetActive(g_load->scene.level);
@@ -242,10 +262,19 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
     lounge_view::Remotes(g_remotes);
     me.position = local.position; me.yaw = local.yaw; me.emote = local.emote;
     me.seated = local.seated || local.bench >= 0;
+    lounge_avatar_build::Start();
+    if (const uint32_t built = lounge_avatar_build::progress.changed.load(); built != g_fightersBuilt) {
+        g_fightersBuilt = built;
+        std::erase_if(g_fightersFailed, [](const auto& f) {       // those that have their file now
+            std::FILE* file = std::fopen(f.second.c_str(), "rb");
+            if (file) std::fclose(file);
+            return file != nullptr;
+        });
+    }
     // the chosen fighter: loaded once per choice, the box figure until it is there (or when its file is missing)
     me.fighter[0] = 0;
     {
-        auto failed = [](uint32_t code) { return std::find(g_fightersFailed.begin(), g_fightersFailed.end(), code) != g_fightersFailed.end(); };
+        auto failed = [](uint32_t code) { return std::any_of(g_fightersFailed.begin(), g_fightersFailed.end(), [code](const auto& f) { return f.first == code; }); };
         if (g_fighterLoad && g_fighterLoad->done.load()) {       // a finished load goes to the renderer
             std::shared_ptr<FighterLoad> load = std::move(g_fighterLoad);
             g_fighterLoad.reset();
@@ -254,7 +283,7 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
             if (load->done.load() == 1 && g_renderer.SetFighter(loaded, load->scene, load->images, error)) {
                 std::fprintf(stderr, "[lounge] fighter %s ready (%zu meshes, %zu vertices)\n", loaded, load->scene.meshes.size(), load->scene.vertices.size());
             } else {
-                if (!failed(load->code)) g_fightersFailed.push_back(load->code);
+                if (!failed(load->code)) g_fightersFailed.emplace_back(load->code, load->path);
                 std::fprintf(stderr, "[lounge] fighter %s unavailable: %s\n", loaded, error.c_str());
             }
         }

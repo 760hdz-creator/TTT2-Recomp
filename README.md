@@ -69,7 +69,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 | 🎮 **Every controller** | Xbox, DualShock 4, DualSense, Switch Pro / Joy-Con, 8BitDo, Steam Controller, arcade sticks, generic USB pads and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
 | 🖥️ **PC graphics** | Up to 4K at 60 fps, windowed / borderless / fullscreen, FSR 1, SMAA / FXAA, presets, V-Sync, render scale |
 | 🎙️ **Voice and text chat** | Open mic or push-to-talk, per-player mute, text chat in lobbies |
-| 🏯 **Fighting Lounge (beta)** | A 3D courtyard you walk around in with other players: 20 arcade cabinets, emotes, chat |
+| 🏯 **Fighting Lounge (beta)** | A 3D courtyard you walk around in with other players: your fighter as your avatar, 20 arcade cabinets, emotes, chat |
 | 🕹️ **Classic Offline** | An arcade-style mode where you unlock 37 fighters one ARCADE clear at a time |
 | 🔄 **Built-in updates** | The game tells you when a new version is out and installs it for you |
 
@@ -129,7 +129,7 @@ ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around 
 ![A bank of five cabinets in the Fighting Lounge, with two players](.github/assets/lounge-cabinets.jpg)
 
 > [!NOTE]
-> **This is a beta.** Players are drawn as simple block figures for now. Showing your fighter as your avatar works on our test machines but isn't in this release yet. Controller controls are new and little tested: please [report](#reporting-bugs) what doesn't work.
+> **This is a beta.** Controller controls are new and little tested: please [report](#reporting-bugs) what doesn't work.
 
 | | Xbox | PlayStation | Keyboard |
 |---|---|---|---|
@@ -138,10 +138,12 @@ ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around 
 | Turn the camera | Right stick | Right stick | `Left` / `Right` |
 | Emote wheel (16 emotes) | Hold **LT**, point the left stick, let go | Hold **L2**, point, let go | `G`, then `1` to `8` |
 | Chat | **RB**: quick lines | **R1**: quick lines | `C`: type a line, `Enter` sends |
+| Choose your fighter | **LB** | **L1** | `F` |
 | Cabinet list | **Y** | **Triangle** | `Tab` |
 | Sit down / Ready | **A** | **Cross** | `E` |
 | Leave the seat | **X** | **Square** | `X` |
 
+- **Your fighter as your avatar:** pick one of 54 fighters in the fighter menu. The game builds the models from your own installed game files the first time you open the lounge. Each fighter can be picked as soon as it lights up. It takes about a minute on a fast PC and 360 MB in `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars`, and it pauses while the lounge is closed. A player whose fighter isn't built on your PC yet is drawn as a block figure until it is.
 - **Cabinets:** both seated players press Ready, the match starts. The winner stays, the loser goes to the back of the queue. Two players alone at a cabinet keep playing each other until one leaves.
 - **Same fighters next match:** a cabinet remembers the fighters you picked. **BACK** / `R` before the match lets you pick again.
 - **Also in the courtyard:** benches to sit on and a hot pool.
@@ -168,6 +170,12 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.21
+
+- **Choose your fighter as your avatar in the Fighting Lounge.** All 54 fighters can be picked now. The game builds the models from your own installed files the first time you open the lounge. See [Fighting Lounge (beta)](#fighting-lounge-beta).
+- **The courtyard shows the game's own art:** the logo on the cabinets, fighter banners, and four characters at the pool. They are built from your files too.
+- Online is unchanged: 0.2.21 meets 0.2.12 to 0.2.20 players. Linux keeps the 0.2.17 build.
 
 ## What's new in 0.2.20
 

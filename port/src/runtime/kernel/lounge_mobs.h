@@ -12,7 +12,7 @@
 
 namespace lounge_mobs {
 // Who sits at marker 0, 1, ...; then round again. Each in her swimsuit: the model <code>_swim.glb that
-// port/tools/lounge_re/avatars.py --swim builds next to the avatars. `name` is what the renderer keeps it under,
+// lounge_avatar_build.h builds next to the avatars. `name` is what the renderer keeps it under,
 // apart from the same fighter as a player's avatar.
 struct Mob { const char* code; const char* name; };
 inline constexpr Mob kMobs[] = {{"nin", "nin_s"}, {"ann", "ann_s"}, {"chr", "chr_s"}, {"knm", "knm_s"}};

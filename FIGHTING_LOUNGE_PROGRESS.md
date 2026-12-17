@@ -547,8 +547,16 @@ new renderer, the fighter menu with two players.
    - stderr: `[lounge] native courtyard ready`, `[lounge] input held / free (...)`.
 2. Still to check in the game (ask the user before a run): see "Not done" above. Two more loopback instances (`TTT2_INSTANCE=B`, own save root)
    cover the second player and the match.
-3. Port the fighter builder (`port/tools/lounge_re/avatars.py`: NDXR, NTXR, BONE, face and bare-skin pairing, tint,
-   GLB) to C++ so the game builds the models itself on first use. Then the game's own motions: the MOTA decoder
+3. Done 2026-12-16 (released in 0.2.21): the fighter builder is in the game (`lounge_avatar_build.cpp`, worker in
+   `lounge_avatar_worker.cpp`). The first time the lounge opens, a low-priority thread builds the missing fighters from
+   the installed game (about 12 s to read the archives and 22 s for everything on the dev PC, about 340 MB on disk); it stops
+   while the lounge is closed. `port/tools/test_lounge_avatars.py` compares it with `avatars.py`: 59 of 59 the same
+   (model version 11: Feng's trousers had a wrong skeleton; an older `fen.glb` is built again by itself)
+   (54 fighters, 4 pool mobs, the art).
+   Checked without a window: the worker, the models in the off-screen renderer. Seen in the game with an empty
+   folder: the menu's progress line, fighters lighting up, picking one, the banners appearing live. The pool mobs and the art (cabinet logo, banners) are built too;
+   the open lounge takes the art in by loading its level again.
+   Next: the game's own motions: the MOTA decoder
    (`port/tools/lounge_re/mota.py`) is not reliable yet; `lounge_anim.h` only needs joint angles from it.
 3. Packaging: ship the GLB and its `textures` folder with the build (installer, `tools/publish.sh`, updater file list).
 4. A `LOUNGE RENDERER` row in the settings menu (the getter and setter exist).

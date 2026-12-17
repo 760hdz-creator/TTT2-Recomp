@@ -159,6 +159,7 @@ struct View {
     bool fighterMenu = false;
     int fighterSel = 0, fighter = 0;
     uint64_t fighterHave = 1;
+    std::string fighterNote;      // how far the building of the models is (lounge_avatar_build.h), empty when nothing runs
     bool operator==(const View&) const = default;
 };
 // The quick chat lines of the pad's wheel, top first, clockwise.

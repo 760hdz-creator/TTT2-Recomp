@@ -1,6 +1,7 @@
 // ONLINE MODE -> FIGHTING LOUNGE (lounge.h).
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "lounge_avatar_build.h"
 #include "lounge.h"
 #include "lounge_view.h"
 #include "button_prompts.h"
@@ -707,6 +708,7 @@ struct Ui
     int fighterSel = 0;
     uint32_t fighterBefore = 0;                           // the fighter to go back to when the menu is cancelled
     uint64_t fighterHave = 1;                             // the entries with a model on this PC, read when the menu opens
+    uint32_t fighterSeen = 0;                             // and again when another is built (lounge_avatar_build.h)
     int selected = 0, seatCab = -1, seatSlot = -1;
     int64_t viewTickMs = 0;
     uint32_t keys = 0;
@@ -873,6 +875,16 @@ lounge_view::View LoungeView()
     view.chatting = ui.chatting; view.draft = ui.draft;
     view.fighterSel = ui.fighterSel;
     view.fighterHave = ui.fighterHave;
+    if (ui.fighterMenu)
+    {
+        using Build = lounge_avatar_build::Phase;
+        const auto& progress = lounge_avatar_build::progress;
+        const Build phase = progress.phase.load();
+        if (phase == Build::Scanning) view.fighterNote = "Reading the fighters from your game files: " + std::to_string(progress.percent.load()) + "%";
+        else if (phase == Build::Building && progress.built.load() < progress.total.load())
+            view.fighterNote = "Building the fighters: " + std::to_string(progress.built.load()) + " of " + std::to_string(progress.total.load()) + ". You can choose each one as soon as it lights up.";
+        else if (phase == Build::Failed) view.fighterNote = "The fighters could not be built from your game files. %LOCALAPPDATA%\\TTT2Recomp\\log.txt says why.";
+    }
     view.fighter = lounge_fighters::EntryOf(ui.fighterMenu ? ui.fighterBefore : lounge_view::state::fighter.load());
     view.local = ui.local;
     // the native renderer draws the courtyard and the avatar itself (lounge_view.h View::native)
@@ -995,6 +1007,12 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     // returns to the one before, Accept keeps it (saved by the page's frame). Local only: nothing is sent.
     if (ui.fighterMenu)
     {
+        if (const uint32_t built = lounge_avatar_build::progress.changed.load(); built != ui.fighterSeen)
+        {
+            ui.fighterSeen = built;
+            ui.fighterHave = lounge_fighters::Installed();
+            if ((ui.fighterHave >> ui.fighterSel) & 1) lounge_view::state::fighter = lounge_fighters::CodeOf(ui.fighterSel);
+        }
         const int dx = int(bool((hit & RightKey) || (pressed & 0x0008))) - int(bool((hit & LeftKey) || (pressed & 0x0004)));
         const int dy = int(bool((hit & DownKey) || (pressed & kDown))) - int(bool((hit & UpKey) || (pressed & kUp)));
         const int next = lounge_fighters::Select(ui.fighterSel, dx, dy);

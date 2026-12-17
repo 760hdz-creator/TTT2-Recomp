@@ -1,5 +1,5 @@
 // The fighters a lounge avatar can be. Their models are never shipped: each is built on the player's own PC from
-// the installed game (port/tools/lounge_re/avatars.py) into Folder(), one <code>.glb per fighter, and loaded from
+// the installed game (lounge_avatar_build.h) into Folder(), one <code>.glb per fighter, and loaded from
 // there at run time. A fighter with no file cannot be chosen; the avatar is then the box figure.
 #pragma once
 #include <cstdint>

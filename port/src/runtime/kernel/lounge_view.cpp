@@ -462,7 +462,7 @@ public:
         if (v.fighterMenu) {
             const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Choose"}, {PadB, "Esc", "Cancel"}};
             Hints(24, 668, hints);
-            TextAt(24, 688, 1232, v.fighterHave == 1 ? "No fighter models on this PC yet. They are built from your own game files: python port/tools/lounge_re/avatars.py --all"
+            TextAt(24, 688, 1232, !v.fighterNote.empty() ? v.fighterNote
                 : v.native ? "Fighter models are read from your own game files. Other players see your fighter if they have its model."
                 : "Fighters show in the 3D courtyard (Options: LOUNGE RENDERER native).", Muted);
             return;
