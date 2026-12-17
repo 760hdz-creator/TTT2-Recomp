@@ -6247,6 +6247,10 @@ private:
         ID3D11ShaderResourceView* fallback = array ? defaultArraySrv_.Get() : defaultSrv_.Get();
         if (!t.valid || t.width > 8192 || t.height > 8192)
             return { fallback, 0x688, 0, 1, 1, 1.0f, 1.0f, 1, 1, 0 };
+        // With packed mips a texture whose shorter side is 16 texels or less keeps level 0 in the packed tile too, beside
+        // the tile's corner. Read from the corner, it showed what the memory held before: the 16x16 tint over the water of
+        // Fontana di Trevi came out as green, purple and red squares (forge #13).
+        if (MipLevel m; t.packedMips && TextureMipLevel(t, 0, m)) { t.originX = m.x; t.originY = m.y; }
         // Depth textures (24_8 / 24_8_FLOAT) over a GPU depth resolve: the R32F copy, depth
         // replicated (mode 3). TTT2's shadow map and scene-depth passes read these.
         if (!array && (t.format == FMT_24_8 || t.format == FMT_24_8_FLOAT))
@@ -6329,7 +6333,7 @@ private:
         const bool fast = t.format == FMT_8_8_8_8 || t.format == FMT_8 ||
                           t.format == FMT_DXT1 || t.format == FMT_DXT2_3 || t.format == FMT_DXT4_5;
         TexKey key{ t.base, t.format, t.width, t.height, t.pitch, t.tiled ? 1u : 0u, t.endian, fast ? 0xFFFFFFFFu : t.swizzle,
-                    slices | (array ? 0x100u : 0u), levels > 1 ? t.mipBase : 0u, levels | (levels > 1 && t.packedMips ? 0x100u : 0u) };
+                    slices | (array ? 0x100u : 0u), levels > 1 ? t.mipBase : 0u, levels | ((levels > 1 || t.originX || t.originY) && t.packedMips ? 0x100u : 0u) };
         dirty_.SyncOnce(t.base, bytes, "texture");
         if (mipSize) dirty_.SyncOnce(mipStart, mipSize, "texture mips");
         GpuNoteMemory(5, t.base, bytes);

@@ -171,6 +171,11 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
 
+## What's new in 0.2.22
+
+- **Fixed: green, purple and red patches on the water in Fontana di Trevi.** The game read a small texture from the wrong place in memory, so the colors depended on what had been loaded before. Other stages that use such small textures can look slightly different now too.
+- Online is unchanged: 0.2.22 meets 0.2.12 to 0.2.21 players. Linux keeps the 0.2.17 build.
+
 ## What's new in 0.2.21
 
 - **Choose your fighter as your avatar in the Fighting Lounge.** All 54 fighters can be picked now. The game builds the models from your own installed files the first time you open the lounge. See [Fighting Lounge (beta)](#fighting-lounge-beta).
