@@ -36,6 +36,7 @@ uint16_t SelectStep(uint8_t* base, int cell, int target);
 }
 
 extern "C" PPC_FUNC(__imp__sub_826A5C30);                     // lib::ExitOnlineLobby (the arena mode back to ONLINE MODE)
+extern "C" PPC_FUNC(__imp__sub_82668C90);     // the stage draw (the hook at the end of this file)
 
 namespace lounge {
 namespace {
@@ -76,7 +77,33 @@ constexpr int kReturnToMenuPlace = 3;
 // A build without them drops both (an unknown message is ignored), so the version stays.
 enum Msg : uint8_t { Hello = 1, Snapshot = 2, Chat = 3, ChatOut = 4, Act = 5, Bye = 6, Start = 7, Result = 8, Closed = 9, Ping = 10,
                      PoseMsg = 11, PosesMsg = 12 };
-enum Action : uint8_t { Sit = 1, Leave = 2, Ready = 3 };
+enum Action : uint8_t { Sit = 1, Leave = 2, Ready = 3, StageNext = 4, StagePrev = 5 };
+// A cabinet's stage (the user, 2026-12-18: "add the ability to chose a map"): the game's stage numbers with the names
+// of its own table (sub_826E79E8: a switch over 0..50), in the stage select's order. kStageRandom: the game draws one.
+constexpr uint8_t kStageRandom = 0xFF;
+struct StageName { uint8_t id; const char* name; };
+constexpr StageName kStages[] = {
+    { 0, "Arena" }, { 1, "Festive Parade" }, { 2, "Eternal Paradise" }, { 3, "Historic Town Square" }, { 4, "Condor Canyon" },
+    { 5, "Arctic Dream" }, { 6, "Dusk after the Rain" }, { 7, "Bountiful Sea" }, { 8, "Moonlit Wilderness" }, { 9, "Wayang Kulit" },
+    { 10, "Fontana di Trevi" }, { 11, "Sakura Schoolyard" }, { 12, "Tempest" }, { 13, "Winter Palace" }, { 14, "Hall of Judgement" },
+    { 15, "Naraku" }, { 16, "Heavenly Garden" }, { 17, "Fallen Garden" }, { 25, "Strategic Space" }, { 40, "Fireworks Over Barcelona" },
+    { 41, "Coastline Sunset" }, { 42, "Riverside Promenade" }, { 43, "Tropical Rainforest" }, { 44, "Moai Excavation" },
+    { 45, "Extravagant Underground" }, { 46, "Tulip Festival" }, { 47, "Modern Oasis" }, { 48, "Snoop Dogg" }, { 50, "Odeum of Illusions" },
+};
+constexpr int kStageCount = int(sizeof(kStages) / sizeof(kStages[0]));
+int StageAt(uint8_t stage)
+{
+    for (int i = 0; i < kStageCount; ++i)
+        if (kStages[i].id == stage) return i;
+    return -1;
+}
+const char* StageText(uint8_t stage) { const int at = StageAt(stage); return at < 0 ? "Random" : kStages[at].name; }
+// The next choice (step +1 / -1): Random, then the stages in order, around.
+uint8_t StageStep(uint8_t stage, int step)
+{
+    const int n = kStageCount + 1, at = (StageAt(stage) + 1 + step + n) % n;       // 0: Random
+    return at == 0 ? kStageRandom : kStages[at - 1].id;
+}
 enum CabinetState : uint8_t { Open = 0, Playing = 1 };
 
 int64_t NowMs()
@@ -137,6 +164,7 @@ struct Cabinet
     bool ready[2] = {};
     std::vector<uint64_t> queue;
     uint8_t state = Open;
+    uint8_t stage = kStageRandom;                         // the match's stage, the seated players' choice
     uint32_t match = 0;
     std::string last;                                     // the last match's result, as the page shows it
     // the host's view of the match being played: the reports so far
@@ -180,6 +208,7 @@ struct State
     // this game's cabinet match: told by the host (Start), walked to on the main thread
     bool startPending = false;
     int matchCab = -1;
+    uint8_t matchStage = kStageRandom;                    // that match's stage (the cabinet's choice at its start)
     uint32_t match = 0;
     uint64_t opponent = 0;
     int winnerSide = -1;
@@ -240,6 +269,8 @@ Writer SnapshotLocked()
         w.U8(uint8_t(c.queue.size()));
         for (uint64_t q : c.queue) w.U64(q);
     }
+    // the cabinets' stages, after everything a game without them reads (it ignores what follows)
+    for (const Cabinet& c : g.cab) w.U8(c.stage);
     return w;
 }
 void BroadcastLocked(const Writer& w, std::vector<Out>& out)
@@ -322,8 +353,10 @@ void StartLocked(int i, std::vector<Out>& out)
         w.U8(uint8_t(i));
         w.U32(c.match);
         w.U64(c.seat[1 - s]);
+        w.U8(c.stage);                                    // after what a game without stages reads
         if (c.seat[s] == Self())
         {
+            g.matchStage = c.stage;
             g.startPending = true;
             g.matchCab = i;
             g.match = c.match;
@@ -453,6 +486,7 @@ void HostHandleLocked(uint64_t from, Msg type, Reader& r, std::vector<Out>& out)
         if (action == Sit && seat < 0 && std::find(c.queue.begin(), c.queue.end(), from) == c.queue.end())
         {
             UnseatLocked(from);                       // one cabinet at a time
+            if (c.state == Open && !c.seat[0] && !c.seat[1]) c.stage = kStageRandom;   // a new pair: its own choice
             if (c.state == Open && !c.seat[0]) c.seat[0] = from;
             else if (c.state == Open && !c.seat[1]) c.seat[1] = from;
             else c.queue.push_back(from);
@@ -469,6 +503,16 @@ void HostHandleLocked(uint64_t from, Msg type, Reader& r, std::vector<Out>& out)
         {
             c.ready[seat] = !c.ready[seat];
             if (c.ready[0] && c.ready[1]) StartLocked(i, out);
+            changed = true;
+        }
+        else if ((action == StageNext || action == StagePrev) && seat >= 0 && c.state == Open)
+        {
+            // either seated player chooses; both ready up again, so nobody starts on a stage it did not see
+            c.stage = StageStep(c.stage, action == StageNext ? 1 : -1);
+            c.ready[0] = c.ready[1] = false;
+            CancelAgainLocked(c);
+            std::fprintf(stderr, "[lounge] cabinet %s: stage %s (%d), by %016llX\n", CabinetName(i).c_str(), StageText(c.stage),
+                         c.stage == kStageRandom ? -1 : int(c.stage), (unsigned long long)from);
             changed = true;
         }
         break;
@@ -538,6 +582,8 @@ bool ApplySnapshotLocked(Reader& r)
         for (uint64_t& q : c.queue) q = r.U64();
     }
     if (!r.ok) return false;
+    if (r.at + kCabinets <= r.n)                          // a host without stages sends none: the game's draw
+        for (Cabinet& c : cab) c.stage = r.U8();
     for (Member& m : members)                             // the poses are not in a snapshot: kept
         if (const Member* old = MemberOf(m.peer)) { m.pose = old->pose; m.poseMs = old->poseMs; }
     g.members = std::move(members);
@@ -693,6 +739,8 @@ struct Ui
 {
     std::string frame, candidate;
     bool arena = false;                                    // the page was opened from WORLD ARENA's lobby list (game mode 36)
+    bool arenaReturn = false;                              // a match left the arena mode: the way back goes through it again
+    int arenaTries = 0;                                    // Walk::ToLounge: A presses on the lounge's row
     int candidateFrames = 0;
     bool pageUp = false, drawn = false;
     int settle = 0, top = 0;
@@ -945,6 +993,7 @@ lounge_view::View LoungeView()
         card.mine = SeatOf(c, Self());
         card.queue = int(c.queue.size());
         card.last = c.last;
+        card.stage = StageText(c.stage);
         for (size_t q = 0; q < c.queue.size(); ++q)
         {
             if (q < 3) card.next[q] = NameOf(c.queue[q]);
@@ -973,10 +1022,27 @@ void CabinetAction(int i, bool leave, bool queueOnly = false)
     Request(w);
 }
 
+// The stage of the cabinet this player sits at: the next one / the one before (a request to the host).
+void CabinetStage(int step)
+{
+    int at = -1;
+    {
+        std::lock_guard l(g_m);
+        if (g.phase != Phase::In) return;
+        for (int i = 0; i < kCabinets; ++i)
+            if (g.cab[i].state == Open && SeatOf(g.cab[i], Self()) >= 0) at = i;
+    }
+    if (at < 0) return;
+    Writer w(Act);
+    w.U8(uint8_t(at)); w.U8(step > 0 ? StageNext : StagePrev);
+    Request(w);
+}
+
 void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
 {
     enum : uint32_t { UpKey=1, DownKey=2, LeftKey=4, RightKey=8, AcceptKey=16, BackKey=32,
-        TabKey=64, LeaveKey=128, ChatKey=256, InteractKey=512, QueueKey=1024, EmoteKey=2048, FighterKey=4096, KeepKey=8192 };
+        TabKey=64, LeaveKey=128, ChatKey=256, InteractKey=512, QueueKey=1024, EmoteKey=2048, FighterKey=4096, KeepKey=8192,
+        StageNextKey=16384, StagePrevKey=32768 };
     DWORD pid = 0;
     if (HWND front = GetForegroundWindow()) GetWindowThreadProcessId(front, &pid);
     // TTT2_LOUNGE_PAD_ONLY=1 (tests with several games on one PC): the lounge listens to the pad without the focus,
@@ -984,9 +1050,9 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     static const bool padOnly = [] { const char* e = std::getenv("TTT2_LOUNGE_PAD_ONLY"); return e && *e == '1'; }();
     const bool focused = padOnly || pid == GetCurrentProcessId();
     auto down = [&](int key) { return focused && !padOnly && (GetAsyncKeyState(key) & 0x8000) != 0; };
-    const int vk[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_TAB, 'X', 'C', 'E', 'Q', 'G', 'F', 'R'};
+    const int vk[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_TAB, 'X', 'C', 'E', 'Q', 'G', 'F', 'R', 'M', 'N'};
     uint32_t held = 0;
-    for (int i = 0; i < 14; ++i) if (down(vk[i])) held |= 1u << i;
+    for (int i = 0; i < 16; ++i) if (down(vk[i])) held |= 1u << i;
     const uint32_t hit = ui.overlayInput ? held & ~ui.keys : 0;
     ui.keys = held;
     const bool devKey = down(VK_F3);
@@ -1218,6 +1284,9 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     }
     if ((hit & TabKey) || (pressed & 0x8000)) { ui.grid = !ui.grid; return; }
     if ((hit & KeepKey) || (pressed & 0x0020)) ui.keepFighters = !ui.keepFighters;      // R / BACK: the same fighters next match, or pick anew
+    // M / the right stick's click: the next stage of this player's cabinet; N / the left stick's click: the one before
+    if ((hit & StageNextKey) || (pressed & 0x0080)) CabinetStage(1);
+    else if ((hit & StagePrevKey) || (pressed & 0x0040)) CabinetStage(-1);
     if (back)
     {
         if (!ui.grid) { ui.grid = true; return; }
@@ -1561,7 +1630,7 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
     {
     case Walk::LeavePage:
         // from the arena mode: out of it first (lib::ExitOnlineLobby, sub_826A5C30 - the game returns to ONLINE MODE)
-        if (frame == kFrame && ui.arena) { ui.arena = false; lounge_view::Publish({}); menu_host::ShowFrame(ctx, base, kArenaAreas); __imp__sub_826A5C30(ctx, base); ui.nextPulseMs = t + 1500; }
+        if (frame == kFrame && ui.arena) { ui.arena = false; ui.arenaReturn = true; ui.arenaTries = 0; lounge_view::Publish({}); menu_host::ShowFrame(ctx, base, kArenaAreas); __imp__sub_826A5C30(ctx, base); ui.nextPulseMs = t + 1500; }
         else if (frame == kFrame) { menu_host::ShowFrame(ctx, base, kOnlineMenu); ui.nextPulseMs = t + 1500; }
         else if (frame == kOnlineMenu) { ui.walk = Walk::ToPlayerMatch; ui.nextPulseMs = t + 400; }
         break;
@@ -1666,8 +1735,40 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
         else { HostPulseButtons(kA); ui.nextPulseMs = t + 700; }          // a question on the way: its first answer
         break;
     case Walk::ToLounge:
-        if (frame == kFrame) { ui.walk = Walk::None; break; }
-        if (frame == kOnlineMenu) { menu_host::ShowFrame(ctx, base, kFrame); ui.nextPulseMs = t + 1500; }
+        if (frame == kFrame) { ui.walk = Walk::None; ui.arenaReturn = false; break; }
+        // The lounge was open in the arena mode: back into it by the lounge's row of ONLINE MODE (A: the game's own
+        // entry, mode 36 and its hello), then from the area menu straight to the page - B then leaves by the lobby
+        // list and the area menu again, not to ONLINE MODE in one press (the user, 2026-12-18). Three A's without
+        // the area menu (the arena's server not answered): the page at once, as before.
+        if (ui.arenaReturn && menu_doc::MenuLoungeArena() && ui.arenaTries < 3)
+        {
+            if (frame == kArenaAreas)
+            {
+                if (t - ui.frameSinceMs < 800) break;
+                ui.arenaReturn = false;
+                ui.arena = true;
+                std::fprintf(stderr, "[lounge] back in the arena mode: the page\n");
+                menu_host::ShowFrame(ctx, base, kFrame);
+                ui.nextPulseMs = t + 1500;
+            }
+            else if (frame == kOnlineMenu && t - ui.frameSinceMs >= 1500)
+            {
+                if (menu_host::WindowShowing(ctx, base)) { ui.nextPulseMs = t + 500; break; }   // "Communicating..."
+                const int place = menu_doc::MenuPairPlayRow() ? 3 : 2;                         // the lounge's row
+                const int at = menu_host::Cursor(ctx, base, kOnlineMenuItems);
+                if (at >= 0 && at != place) { HostPulseButtons(at > place ? kUp : kDown); ui.nextPulseMs = t + 250; }
+                else
+                {
+                    HostPulseButtons(kA);
+                    ++ui.arenaTries;
+                    ui.walkUntilMs = (std::max)(ui.walkUntilMs, int64_t(t + 20000));
+                    ui.nextPulseMs = t + 4000;
+                    std::fprintf(stderr, "[lounge] FIGHTING LOUNGE chosen (press %d)\n", ui.arenaTries);
+                }
+            }
+            break;
+        }
+        if (frame == kOnlineMenu) { ui.arenaReturn = false; menu_host::ShowFrame(ctx, base, kFrame); ui.nextPulseMs = t + 1500; }
         break;
     case Walk::InMatch:
     {
@@ -2277,6 +2378,7 @@ void PeerMessage(uint64_t from, const uint8_t* data, size_t size)
                 const uint32_t match = r.U32();
                 const uint64_t opponent = r.U64();
                 if (!r.ok || i >= kCabinets) break;
+                g.matchStage = r.at < r.n ? r.U8() : kStageRandom;
                 g.startPending = true;
                 g.matchCab = i;
                 g.match = match;
@@ -2569,4 +2671,25 @@ void KeyHints(PPCContext& ctx, uint8_t* base)
 
 bool CabinetWalkActive() { return g_walkActive.load(); }
 
+int MatchStage()
+{
+    std::lock_guard l(g_m);
+    return g.matchCab >= 0 && StageAt(g.matchStage) >= 0 ? int(g.matchStage) : -1;
+}
+
 } // namespace lounge
+
+// The stage draw of a found match (r3: where the drawn stage goes; QUICK MATCH's only call is sub_82612D58's at
+// 0x82612DDC, which puts it in S+772 right after and sends this PC's entry). A cabinet's match with a chosen stage
+// takes that one on both PCs - the game host's is the match's. The draw itself runs as always: the game's random
+// numbers step as in every match.
+PPC_FUNC(sub_82668C90)
+{
+    const uint32_t lr = uint32_t(ctx.lr);
+    __imp__sub_82668C90(ctx, base);
+    if (lr != 0x82612DE0u) return;
+    const int stage = lounge::MatchStage();
+    if (stage < 0 || !ctx.r3.u32) return;
+    std::fprintf(stderr, "[lounge] stage: the cabinet's choice %d in place of the game's draw %d\n", stage, int32_t(PPC_LOAD_U32(ctx.r3.u32)));
+    PPC_STORE_U32(ctx.r3.u32, uint32_t(stage));
+}

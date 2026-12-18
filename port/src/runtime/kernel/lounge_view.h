@@ -63,6 +63,7 @@ struct Card {
     std::array<std::string, 3> next;
     int queue = 0, mine = -1, queued = 0;
     std::string last;
+    std::string stage;            // the match's stage: its name, or "Random" (lounge.cpp kStages)
     bool operator==(const Card&) const = default;
 };
 // The player's own cabinet plays again by itself (lounge.cpp AgainLocked): the host says so in the `last` text.

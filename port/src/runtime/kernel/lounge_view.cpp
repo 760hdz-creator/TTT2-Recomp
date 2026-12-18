@@ -220,10 +220,15 @@ public:
         y += 32;
         if (c.mine >= 0 || c.queued) { Chip(940, y, {PadX, "X", Again(c) ? "Leave the cabinet to stop" : "Leave the cabinet"}); y += 32; }
         if (c.mine >= 0) { Chip(940, y, {PadBack, "R", v.keepFighters ? "Next match: same fighters" : "Next match: pick fighters"}, v.keepFighters ? Text : RGB(255, 190, 80)); y += 32; }
+        // the seated players' stage (lounge.cpp CabinetStage): one more row, NEXT UP a row lower and a name shorter
+        const bool stageRow = c.mine >= 0 && c.status != CabinetStatus::Playing;
+        const std::string stageText = "Stage: " + c.stage;
+        if (stageRow) { Chip(940, y, {PadRightStick, "M", stageText.c_str()}, c.stage == "Random" ? Text : Accent); y += 32; }
         Chip(940, y, {PadY, "Tab", "Walk the courtyard"});
-        Box(940, 462, 296, 1, Border, Border);
-        TextAt(940, 474, 296, "NEXT UP", Accent, 3);
-        for (int i = 0; i < 3; ++i) TextAt(940, 498+i*28, 296, c.next[i].empty() ? "-" : std::to_string(i+1)+".  "+c.next[i], c.next[i].empty() ? Border : Text);
+        const int down = stageRow ? 32 : 0;
+        Box(940, 462+down, 296, 1, Border, Border);
+        TextAt(940, 474+down, 296, "NEXT UP", Accent, 3);
+        for (int i = 0; i < (stageRow ? 2 : 3); ++i) TextAt(940, 498+down+i*28, 296, c.next[i].empty() ? "-" : std::to_string(i+1)+".  "+c.next[i], c.next[i].empty() ? Border : Text);
     }
 
     struct Face { std::vector<Vec3> vertices; COLORREF color; float depth = 0; };
@@ -349,7 +354,9 @@ public:
                 const Hint hints[] = {{PadX, "X", "Leave to stop"}, {PadBack, "R", v.keepFighters ? "Same fighters" : "Pick fighters"}};
                 Hints(358, 582, hints);
             } else if (c.mine >= 0) {
-                const Hint hints[] = {{PadA, "E", c.status == CabinetStatus::Playing ? "Playing" : "Ready"}, {PadX, "X", "Leave"}, {PadBack, "R", v.keepFighters ? "Same fighters" : "Pick fighters"}};
+                const std::string stage = "Stage: " + c.stage;
+                const Hint hints[] = {{PadA, "E", c.status == CabinetStatus::Playing ? "Playing" : "Ready"}, {PadX, "X", "Leave"}, {PadBack, "R", v.keepFighters ? "Same fighters" : "Pick fighters"},
+                                      {PadRightStick, "M", stage.c_str()}};
                 Hints(358, 582, hints);
             } else {
                 const Hint hints[] = {{PadA, "E", c.players[0].empty() || c.players[1].empty() ? "Sit down" : "Join the queue"}, {NoButton, "Q", "Queue"}, {PadX, "X", "Leave"}};

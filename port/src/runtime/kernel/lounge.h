@@ -28,6 +28,8 @@ void PeerMessage(uint64_t from, const uint8_t* data, size_t size);
 void Frame(PPCContext& ctx, uint8_t* base);
 // lib::LoungeArenaEnter (menu_ext.cpp): a lobby of WORLD ARENA's list was chosen - the lounge's page opens in the arena mode.
 void ArenaEnter(PPCContext& ctx, uint8_t* base);
+// The stage the players of this game's cabinet match chose (the game's stage number; -1: none, the game draws one).
+int MatchStage();
 // The buttons the game may see (0xFFFF = all): the page answers A / X itself and scrolls at its ends.
 uint16_t GameButtonMask();
 // The page's key hints, in front of its own (menu_ext.cpp NativeLoungeKeyInfo).
