@@ -11,6 +11,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <bcrypt.h>
+#include "menu_doc.h"
+#include "arena_spike.h"
 #include "kernel_shared.h"
 #include "kernel_trace.h"
 #include "kernel_content.h"
@@ -290,6 +292,15 @@ PPC_FUNC(__imp__NetDll_XNetServerToInAddr)
         ctx.r3.u64 = 0;
         return;
     }
+    if ((menu_doc::MenuArenaSpike() || menu_doc::MenuLoungeArena()) && ctx.r5.u32 == arena_spike::kLobbyService && ctx.r6.u32)
+    {
+        arena_spike::Start();
+        const uint32_t ina = xlive::AddrOfPeer(arena_spike::kLobbyPeer);
+        GWrite32(base, ctx.r6.u32, ina);
+        std::fprintf(stderr, "[xlive] XNetServerToInAddr(server %08X, service %08X) -> arena spike %08X (lr %08X)\n", ctx.r4.u32, ctx.r5.u32, ina, uint32_t(ctx.lr));
+        ctx.r3.u64 = 0;
+        return;
+    }
     Trace("server2inaddr", "XNetServerToInAddr(server %08X, service %08X) -> unavailable", ctx.r4.u32, ctx.r5.u32);
     if (ctx.r6.u32) GWrite32(base, ctx.r6.u32, 0);
     ctx.r3.u64 = 10065;                                     // WSAEHOSTUNREACH
@@ -428,7 +439,16 @@ bool XLiveEnumerate(uint8_t* base, uint32_t handle, uint32_t buffer, uint32_t by
             e.done = true;
             count = 1;
             result = 0;
-            std::fprintf(stderr, "[xlive] title servers: 1 (TTT2, GIN service)\n");
+            // The lounge's arena mode (and TTT2_ARENA_SPIKE=1): a second title server, "Pudding2" - the other server name in the game's image (820E03A8,
+            // right before "TTT2"): WORLD ARENA's lobby server by the look of it.
+            if ((menu_doc::MenuArenaSpike() || menu_doc::MenuLoungeArena()) && bytes >= 416 && XamGuestRange(buffer, 416, 1))
+            {
+                std::memset(base + buffer + 208, 0, 208);
+                GWrite32(base, buffer + 208, 0x0A4FD308u);
+                std::memcpy(base + buffer + 216, "Pudding2", 8);
+                count = 2;
+            }
+            std::fprintf(stderr, "[xlive] title servers: %u (TTT2, GIN service%s), buffer %u bytes\n", count, count == 2 ? "; Pudding2" : "", bytes);
         }
     }
     return true;

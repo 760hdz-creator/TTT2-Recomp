@@ -7,6 +7,7 @@
 #include "lounge_view.h"
 #include "button_prompts.h"
 #include "display_settings.h"
+#include "menu_doc.h"
 #include "menu_host.h"
 #include "net_transport.h"
 #include "profiles.h"
@@ -34,6 +35,8 @@ int ScreenSide(uint8_t* base);
 uint16_t SelectStep(uint8_t* base, int cell, int target);
 }
 
+extern "C" PPC_FUNC(__imp__sub_826A5C30);                     // lib::ExitOnlineLobby (the arena mode back to ONLINE MODE)
+
 namespace lounge {
 namespace {
 
@@ -54,6 +57,9 @@ const char* const kFrame = "FrameOnlineLounge";
 const char* const kMenu = "MenuOnlineLounge";
 const char* const kOnlineMenu = "FrameOnlineMenu";
 const char* const kOnlineMenuItems = "MenuOnlineMenu";
+// WORLD ARENA's pages (game mode 36; menu_doc.cpp AddLoungeArena): the area menu and the first area's lobby list.
+const char* const kArenaAreas = "FrameLobbyMenu";
+const char* const kArenaLobbies = "FrameLobby01";
 const char* const kPlayerMatchFrame = "FrameOnline0201-quick_match";   // PLAYER MATCH's page: QUICK MATCH first
 const char* const kPlayerMatchMenu = "MenuOnline0201-quick_match";     // (a guessed name reads -1: taken as row 0)
 // QUICK MATCH's page: BEGIN SEARCH first (A), then character select; the search runs after the pick (MEASURED 2026-11-06)
@@ -576,6 +582,11 @@ void PublishLocked()
     r.maxPublic = kMaxMembers;
     r.filledPublic = uint32_t(g.members.size());
     r.contexts.push_back({ kLoungeContext, kVersion });
+    // XSESSION_INFO: the session id (XNKID) and, in its XNADDR's abOnline (+0x20), the host's peer id, both
+    // big-endian - a community server refuses a record whose info names another session or host and drops the
+    // player (server/internal/record; MEASURED 2026-12-17 on the official server)
+    for (int k = 0; k < 8; ++k) r.info[k] = uint8_t(r.id >> (56 - 8 * k));
+    for (int k = 0; k < 8; ++k) r.info[0x20 + k] = uint8_t(r.hostPeer >> (56 - 8 * k));
     std::thread([r] { mm::Publish(r); }).detach();
 }
 
@@ -681,6 +692,7 @@ struct RowText { std::string label, value, help; bool visible = false; };
 struct Ui
 {
     std::string frame, candidate;
+    bool arena = false;                                    // the page was opened from WORLD ARENA's lobby list (game mode 36)
     int candidateFrames = 0;
     bool pageUp = false, drawn = false;
     int settle = 0, top = 0;
@@ -757,6 +769,9 @@ struct Ui
     int64_t nextPoseMs = 0, poseSentMs = 0;               // this game's own Pose to the host
     lounge_pose::Pose poseSent;
 } ui;
+
+// Where B leads from the page: the arena's lobby list when it opened from there, else the ONLINE MODE menu.
+const char* LeaveFrame() { return ui.arena ? kArenaLobbies : kOnlineMenu; }
 
 std::string Two(int i) { return std::string(i < 10 ? "0" : "") + std::to_string(i); }
 
@@ -1208,7 +1223,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         if (!ui.grid) { ui.grid = true; return; }
         menu_host::PlaySound(ctx, base, menu_host::SoundCancel);
         lounge_view::Publish({});
-        menu_host::ShowFrame(ctx, base, kOnlineMenu);
+        menu_host::ShowFrame(ctx, base, LeaveFrame());
         return;
     }
     // Chat stays in the lounge: the keyboard types a line here, the pad picks one of the quick lines from a wheel.
@@ -1358,7 +1373,7 @@ void PageFrame(PPCContext& ctx, uint8_t* base)
         {
             // the page's own B does nothing (MEASURED 2026-10-24): back to the ONLINE MODE menu from here
             menu_host::PlaySound(ctx, base, menu_host::SoundCancel);
-            menu_host::ShowFrame(ctx, base, kOnlineMenu);
+            menu_host::ShowFrame(ctx, base, LeaveFrame());
         }
         else if (entry == 0 && (pressed & kA))
         {
@@ -1545,7 +1560,9 @@ void WalkFrame(PPCContext& ctx, uint8_t* base, const std::string& frame)
     switch (ui.walk)
     {
     case Walk::LeavePage:
-        if (frame == kFrame) { menu_host::ShowFrame(ctx, base, kOnlineMenu); ui.nextPulseMs = t + 1500; }
+        // from the arena mode: out of it first (lib::ExitOnlineLobby, sub_826A5C30 - the game returns to ONLINE MODE)
+        if (frame == kFrame && ui.arena) { ui.arena = false; lounge_view::Publish({}); menu_host::ShowFrame(ctx, base, kArenaAreas); __imp__sub_826A5C30(ctx, base); ui.nextPulseMs = t + 1500; }
+        else if (frame == kFrame) { menu_host::ShowFrame(ctx, base, kOnlineMenu); ui.nextPulseMs = t + 1500; }
         else if (frame == kOnlineMenu) { ui.walk = Walk::ToPlayerMatch; ui.nextPulseMs = t + 400; }
         break;
     case Walk::ToPlayerMatch:
@@ -2144,6 +2161,14 @@ void SpectateFrame()
 
 } // namespace
 
+void ArenaEnter(PPCContext& ctx, uint8_t* base)
+{
+    if (menu_host::Cursor(ctx, base, "MenuLobby01") != 0) { menu_host::PlaySound(ctx, base, menu_host::SoundCancel); return; }   // only LOBBY 1 is open
+    ui.arena = true;
+    std::fprintf(stderr, "[lounge] opened from the arena's lobby list\n");
+    menu_host::ShowFrame(ctx, base, kFrame);
+}
+
 bool IsLoungeRecord(const mm::SessionRecord& record)
 {
     for (const mm::Context& c : record.contexts)
@@ -2358,6 +2383,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
         ui.frameSinceMs = NowMs();
         if (ui.frame == kMatchResultFrame) { ui.resultSteps = 0; ui.resultCursorSeen = false; }
         if (ui.walk != Walk::None) std::fprintf(stderr, "[lounge] walk %d: frame %s\n", int(ui.walk), ui.frame.c_str());
+        if (ui.frame == kOnlineMenu) ui.arena = false;
     }
     const std::string& frame = ui.frame;
 

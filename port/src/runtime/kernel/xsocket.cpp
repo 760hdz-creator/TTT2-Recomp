@@ -758,9 +758,32 @@ static int SendCommon(uint8_t* base, uint32_t handle, uint32_t buffer, uint32_t 
     TraceBytes("sendto", handle, xlive::AddrOfPeer(peer), port, base + buffer, int(length));
     return int(length);
 }
+// TTT2_ARENA_SPIKE=1 (development): who sends and receives on streams (the arena's lobby protocol).
+static int AppendBacktrace(const PPCContext& ctx, uint8_t* base, char* line, int n, int size)   // as xma.cpp's
+{
+    uint32_t frame = ctx.r1.u32;
+    for (int i = 0; i < 12 && frame && frame < 0xFFFFFFF0u && n < size - 12; ++i)
+    {
+        const uint32_t prev = GRead32(base, frame);
+        if (!prev || prev <= frame || prev - frame > 0x10000) break;
+        n += std::snprintf(line + n, size - n, " %08X", GRead32(base, prev - 8));
+        frame = prev;
+    }
+    return n;
+}
+static void ArenaSpikeBt(const char* what, PPCContext& ctx, uint8_t* base, uint32_t bytes)
+{
+    static const bool on = [] { const char* e = std::getenv("TTT2_ARENA_SPIKE"); return e && *e == '1'; }();
+    if (!on) return;
+    char line[256];
+    int n = std::snprintf(line, sizeof(line), "[arena-bt] %s %u bytes, lr %08X bt:", what, bytes, uint32_t(ctx.lr));
+    n = AppendBacktrace(ctx, base, line, n, int(sizeof(line)));
+    std::fprintf(stderr, "%s\n", line);
+}
 PPC_FUNC(__imp__NetDll_send)
 {
     KTrace("NetDll_send");
+    ArenaSpikeBt("send", ctx, base, ctx.r6.u32);
     ctx.r3.u64 = uint32_t(SendCommon(base, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, 0));
 }
 bool RollbackSuppressSend();   // rollback.cpp: an online task's send in a re-simulated frame
@@ -823,7 +846,9 @@ static int RecvCommon(uint8_t* base, uint32_t handle, uint32_t buffer, uint32_t 
 PPC_FUNC(__imp__NetDll_recv)
 {
     KTrace("NetDll_recv");
+    const uint32_t buffer = ctx.r5.u32, want = ctx.r6.u32;
     ctx.r3.u64 = uint32_t(RecvCommon(base, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, 0, 0));
+    if (int32_t(ctx.r3.u32) > 0) { ArenaSpikeBt("recv", ctx, base, ctx.r3.u32); std::fprintf(stderr, "[arena-bt]   into %08X (asked %u)\n", buffer, want); }
 }
 PPC_FUNC(__imp__NetDll_recvfrom)
 {

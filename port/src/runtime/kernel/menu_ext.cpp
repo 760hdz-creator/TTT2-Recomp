@@ -2463,6 +2463,8 @@ PPC_FUNC(NativeServerListKeyInfo)
 
 // lib::LoungeKeyInfo - the FIGHTING LOUNGE page's lib::WindowPrintKeyInfo (menu_doc.cpp AddLoungeFrame): the page's own
 // hints, with the lounge's in front of the first of each frame.
+PPC_FUNC(NativeLoungeArenaEnter) { lounge::ArenaEnter(ctx, base); }
+
 PPC_FUNC(NativeLoungeKeyInfo)
 {
     static uint32_t lastFrame = 0;
@@ -2533,6 +2535,8 @@ const HostNative kNatives[] = {
     // the server list's key hints (its OnTick's lib::WindowPrintKeyInfo, same signature)
     { "ServerListKeyInfo", 0x8209FB64, NativeServerListKeyInfo },
     { "LoungeKeyInfo", 0x8209FB64, NativeLoungeKeyInfo },
+    // WORLD ARENA's lobby list: A on a lobby (lib::SelectLobbyNo in the game, the same signature) opens the lounge
+    { "LoungeArenaEnter", kVoid, NativeLoungeArenaEnter },
 };
 // Guest code addresses routed to the host natives: the interior of the development menu loader
 // sub_823450B0 (never called in retail; nothing indirect-calls into a function's middle).

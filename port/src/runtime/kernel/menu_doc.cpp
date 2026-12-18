@@ -11,6 +11,7 @@
 #include "menu_doc.h"
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <functional>
@@ -1292,15 +1293,55 @@ void AddServerRow(Doc& d)
 // frame) opens the lounge's page, under the arena row's own name: the menu's OnFocus names its rows
 // ("MenuItemOnline03-lobby", "StaticOnlineMode003", "StaticOnlineModeValue003" - MEASURED in the document). The
 // arena's place, icon (the menu's icon arrays go by place) and help / value texts are the lounge's; no row is added.
+// TTT2_LOUNGE_ARENA=0: the row opens the lounge's page at once, as before 2026-12-17 (a copy of LEADERBOARDS).
+bool LoungeArena() { static const bool on = [] { const char* e = std::getenv("TTT2_LOUNGE_ARENA"); return !(e && *e == '0'); }(); return on; }
+
+// The lounge through the game's own WORLD ARENA mode (the user, 2026-12-17: its own section, not a page of ONLINE MODE):
+// the row keeps its OnEnter (lib::MenuEnableWorldArena, TurnTo2D, OnlineEnterLobby - game mode 36, whose lobby server
+// the port answers, arena_spike.cpp). The arena's area menu has one area, "8GRAM LABS SERVER" (lounge.cpp hides the
+// other rows), and a lobby of its list opens the lounge's page: lib::SelectLobbyNo, the join the game would ask its
+// server for, is the port's LoungeArenaEnter (menu_ext.cpp, the same signature).
+void AddLoungeArena(Doc& d)
+{
+    Node& area = d.Find("MenuItemLobby01");
+    d.Set(area, "text", "8GRAM LABS SERVER");
+    d.Set(area, "textid", nullptr);
+    d.Set(area, "textid360", nullptr);
+    Node& help = d.Find("StaticLobbyMenu02");                 // help texts by place; CHAMPIONSHIP ARENA is the first row
+    d.Set(help, "text", "Meet other players in the Fighting Lounge.");
+    d.Set(help, "textid", nullptr);
+    d.Set(help, "textid360", nullptr);
+    // the other six areas leave the menu (the user, 2026-12-17), with their help and value texts - the menu's movie
+    // draws a bar for each of those (by place; 01 is CHAMPIONSHIP ARENA's, which the game hides itself)
+    for (const char* name : { "MenuItemLobby02", "MenuItemLobby03", "MenuItemLobby04", "MenuItemLobby05", "MenuItemLobby06", "MenuItemLobby07",
+                              "StaticLobbyMenu03", "StaticLobbyMenu04", "StaticLobbyMenu05", "StaticLobbyMenu06", "StaticLobbyMenu07", "StaticLobbyMenu08",
+                              "StaticLobbyValue03", "StaticLobbyValue04", "StaticLobbyValue05", "StaticLobbyValue06", "StaticLobbyValue07", "StaticLobbyValue08" })
+    {
+        size_t at = 0;
+        std::vector<Node>& items = d.ListOf(name, at);
+        items.erase(items.begin() + std::ptrdiff_t(at));
+    }
+    XtalRename(d.Event(d.Find("MenuLobby01"), "OnEnter").text, "SelectLobbyNo", "LoungeArenaEnter");
+}
+
 void AddLoungeRow(Doc& d)
 {
-    Node row = d.Find("MenuItemOnline07-leaderboard");
-    d.Set(row, "name", "MenuItemOnline03-lobby");
-    d.Set(row, "text", "FIGHTING LOUNGE");
-    d.Set(row, "textid", nullptr);
-    d.Set(row, "textid360", nullptr);
-    XtalRename(d.Event(row, "OnEnter").text, "FrameOnline07", "FrameOnlineLounge");
+    if (LoungeArena())
     {
+        Node& row = d.Find("MenuItemOnline03-lobby");
+        d.Set(row, "text", "FIGHTING LOUNGE");
+        d.Set(row, "textid", nullptr);
+        d.Set(row, "textid360", nullptr);
+        AddLoungeArena(d);
+    }
+    else
+    {
+        Node row = d.Find("MenuItemOnline07-leaderboard");
+        d.Set(row, "name", "MenuItemOnline03-lobby");
+        d.Set(row, "text", "FIGHTING LOUNGE");
+        d.Set(row, "textid", nullptr);
+        d.Set(row, "textid360", nullptr);
+        XtalRename(d.Event(row, "OnEnter").text, "FrameOnline07", "FrameOnlineLounge");
         size_t at = 0;
         std::vector<Node>& items = d.ListOf("MenuItemOnline03-lobby", at);
         items[at] = std::move(row);
@@ -1446,6 +1487,10 @@ void AddListFrame(Doc& d, const ListPage& page)
 
 namespace { std::atomic<bool> g_pairPlayRow{ false }, g_rematchFrames{ false }, g_pairNamesFrame{ false }, g_loungeRow{ false }; }
 bool MenuLoungeRow() { return g_loungeRow.load(); }
+bool MenuLoungeArena() { return g_loungeRow.load() && LoungeArena(); }
+// TTT2_ARENA_SPIKE=1 (development): the game's own WORLD ARENA row, open - to see how far its pages get with no lobby
+// service. The FIGHTING LOUNGE row is left out.
+bool MenuArenaSpike() { static const bool on = [] { const char* e = std::getenv("TTT2_ARENA_SPIKE"); return e && *e == '1'; }(); return on; }
 bool MenuPairNamesFrame() { return g_pairNamesFrame.load(); }
 bool MenuPairPlayRow() { return g_pairPlayRow.load(); }
 bool MenuRematchFrames() { return g_rematchFrames.load(); }
@@ -1480,7 +1525,7 @@ std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, st
             AddFriendInvite(d);
             // FIGHTING LOUNGE edits a copy: if the online menu is not as measured, only the lounge is left out
             Doc withLounge = d;
-            try { AddLoungeRow(withLounge); AddListFrame(withLounge, kLoungePage); d = std::move(withLounge); g_loungeRow = true; }
+            try { if (MenuArenaSpike()) throw Fail("TTT2_ARENA_SPIKE"); AddLoungeRow(withLounge); AddListFrame(withLounge, kLoungePage); d = std::move(withLounge); g_loungeRow = true; }
             catch (const Fail& e) { if (note) *note = std::string("ONLINE MODE FIGHTING LOUNGE left out: ") + e.what(); }
             // Upstream 0.2.0's room REMATCH MENU row, the rematch menu, PAIR PLAY's names and its ONLINE MODE row: each
             // an edit of a copy, so a part that does not fit leaves only itself out (the lounge's row stays as it is).

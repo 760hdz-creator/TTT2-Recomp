@@ -557,7 +557,7 @@ new renderer, the fighter menu with two players.
      (second monitor), `TTT2_FBDUMP=request`, `TTT2_AUDIO_SILENT=1`, `TTT2_AUTO_SIGNIN=1`, `TTT2_GPU_HW=1`,
      `TTT2_VFS_ROOT=<installed game>\game`, `TTT2_LOUNGE_SHOT=<folder>`; argument `<installed game>\game\tekken.img`;
      working folder `port`. (`re/game_files_x` no longer exists, so `tools/run_port.cmd` cannot start the game.)
-   - Presses: `python port/tools/nav.py START`, `START`, `A`, `A` (wait 12 s), `DOWN DOWN DOWN A` enters the lounge (the WORLD ARENA row's place since 2026-12-17); `Y` courtyard.
+   - Presses: `python port/tools/nav.py START`, `START`, `A`, `A` (wait 12 s), `DOWN DOWN DOWN A` opens the lounge's arena mode (the WORLD ARENA row since 2026-12-17), `A` picks 8GRAM LABS SERVER (wait 5 s), `A` on LOBBY 1 enters the lounge (`TTT2_LOUNGE_ARENA=0`: the first `A` enters it at once); `Y` courtyard.
    - Frames: create a file named `request` in the `TTT2_LOUNGE_SHOT` folder; the next presented lounge frame is
      written as `lounge_native_NN.bmp`. `fbdump` does not contain the lounge.
    - stderr: `[lounge] native courtyard ready`, `[lounge] input held / free (...)`.

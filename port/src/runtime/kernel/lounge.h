@@ -26,6 +26,8 @@ namespace lounge {
 void PeerMessage(uint64_t from, const uint8_t* data, size_t size);
 // The game's main thread, every frame (menu_ext.cpp UiFrame): the page, the lounge's upkeep, the walk to a match.
 void Frame(PPCContext& ctx, uint8_t* base);
+// lib::LoungeArenaEnter (menu_ext.cpp): a lobby of WORLD ARENA's list was chosen - the lounge's page opens in the arena mode.
+void ArenaEnter(PPCContext& ctx, uint8_t* base);
 // The buttons the game may see (0xFFFF = all): the page answers A / X itself and scrolls at its ends.
 uint16_t GameButtonMask();
 // The page's key hints, in front of its own (menu_ext.cpp NativeLoungeKeyInfo).

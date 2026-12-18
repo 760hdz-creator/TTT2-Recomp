@@ -1137,13 +1137,16 @@ void Frame(PPCContext& ctx, uint8_t* base)
         g_status = std::move(status);
     }
 
+    // The lounge's arena mode (and TTT2_ARENA_SPIKE=1): the arena server's state reads RUN (lib::GetServerState(SERVER_TYPE_ARENA) = [82E16A90 + 20];
+    // lib::MenuEnableWorldArena, sub_82571B88, wants 1 - MEASURED 2026-12-17: 0 here, "Online service ... has not yet started")
+    if ((menu_doc::MenuArenaSpike() || menu_doc::MenuLoungeArena()) && frame == kOnlineMenu) PPC_STORE_U32(0x82E16A90u + 20, 1);
     // the rows that need a server: selectable on a server only (again whenever the menu shows or the network changes)
     if (frame != kOnlineMenu) g.rowsSet = false;
     else if (!g.job && (!g.rowsSet || g.rowsNetwork != g.address))
     {
         const bool onServer = !g.address.empty();
         for (const char* row : kServerOnlyRows) menu_host::SetFocusable(ctx, base, row, onServer);
-        menu_host::SetFocusable(ctx, base, kWorldArenaRow, menu_doc::MenuLoungeRow());   // the FIGHTING LOUNGE's row, or the arena's own
+        menu_host::SetFocusable(ctx, base, kWorldArenaRow, menu_doc::MenuLoungeRow() || menu_doc::MenuArenaSpike());   // the FIGHTING LOUNGE's row, or the arena's own
         g.rowsSet = true;
         g.rowsNetwork = g.address;
         g.nextStep = 0;
@@ -1173,7 +1176,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
     if (frame == kOnlineMenu && g.rowsSet && !g.job && NowMs() >= g.nextStep)
     {
         const int at = menu_host::Cursor(ctx, base, kOnlineMenuItems);
-        bool off = !menu_doc::MenuLoungeRow() && at == Place(kWorldArenaPlace);
+        bool off = !menu_doc::MenuLoungeRow() && !menu_doc::MenuArenaSpike() && at == Place(kWorldArenaPlace);
         for (int place : kServerOnlyPlaces) off = off || (g.address.empty() && at == Place(place));
         if (off)
         {
