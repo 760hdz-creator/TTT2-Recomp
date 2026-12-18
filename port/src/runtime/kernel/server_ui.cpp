@@ -52,7 +52,8 @@ const char* const kOnlineMenu = "FrameOnlineMenu";
 // The ONLINE MODE menu's rows a community server is needed for (the user: "Gray out ranked and other stuff that
 // needs server if player selected playing on steam"): on Steam they are not selectable - the game draws a row it
 // cannot open grayed and its cursor passes it, as VS BATTLE with one controller. WORLD ARENA needs Namco's lobby
-// service, which no network offers: never selectable. Rows of "MenuOnlineMenu" by place: 0 RANKED MATCH, 1 PLAYER
+// service, which no network offers: never selectable. Its row is the FIGHTING LOUNGE's when menu_doc.cpp made it so
+// (MenuLoungeRow): open on every network. Rows of "MenuOnlineMenu" by place: 0 RANKED MATCH, 1 PLAYER
 // MATCH, 2 PAIR PLAY, 3 WORLD ARENA, 4 TEAM, 5 TEKKEN CHANNEL, 6 LEADERBOARDS, 7 SERVER - without the PAIR PLAY row
 // (menu_doc.cpp MenuPairPlayRow) those after PLAYER MATCH one place up.
 // RANKED MATCH is open on Steam too (the user, 2026-10-28): there each player plays with the rank on their PC and
@@ -1142,7 +1143,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
     {
         const bool onServer = !g.address.empty();
         for (const char* row : kServerOnlyRows) menu_host::SetFocusable(ctx, base, row, onServer);
-        menu_host::SetFocusable(ctx, base, kWorldArenaRow, false);
+        menu_host::SetFocusable(ctx, base, kWorldArenaRow, menu_doc::MenuLoungeRow());   // the FIGHTING LOUNGE's row, or the arena's own
         g.rowsSet = true;
         g.rowsNetwork = g.address;
         g.nextStep = 0;
@@ -1172,7 +1173,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
     if (frame == kOnlineMenu && g.rowsSet && !g.job && NowMs() >= g.nextStep)
     {
         const int at = menu_host::Cursor(ctx, base, kOnlineMenuItems);
-        bool off = at == Place(kWorldArenaPlace);
+        bool off = !menu_doc::MenuLoungeRow() && at == Place(kWorldArenaPlace);
         for (int place : kServerOnlyPlaces) off = off || (g.address.empty() && at == Place(place));
         if (off)
         {

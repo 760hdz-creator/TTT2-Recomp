@@ -24,6 +24,8 @@ std::string ApplyPcEdits(const uint8_t* doc, size_t size, const PcLists& lists, 
 
 // The ONLINE MODE menu has the PAIR PLAY row (after PLAYER MATCH: the rows after it one place down).
 bool MenuPairPlayRow();
+// The ONLINE MODE menu's WORLD ARENA row is the FIGHTING LOUNGE's (same name and place); false: the arena's own, grayed.
+bool MenuLoungeRow();
 // The online document has the rematch menu (FrameRematch5 / FrameRematch6, online_rematch.cpp) and the room's REMATCH
 // MENU row.
 bool MenuRematchFrames();
