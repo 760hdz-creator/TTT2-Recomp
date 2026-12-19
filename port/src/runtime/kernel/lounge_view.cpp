@@ -549,7 +549,7 @@ public:
             const int w = TextWidth(players, 3) + 30;
             Pill(1256 - w, 26, w, players, Accent);
         }
-        if (v.fighterMenu) Fighters(v); else if (v.grid) Grid(v); else if (v.native) { if (!v.wheel && !v.chatting) Prompts(v); } else Scene(v);
+        if (v.fighterMenu) Fighters(v); else if (v.grid) Grid(v); else if (v.native) { if (!v.wheel && !v.chatting && !v.pauseMenu) Prompts(v); } else Scene(v);
         if (v.wheel && !v.fighterMenu) Wheel(v);
         if (v.watchMenu) Matches(v);
         if (courtyard) { Courtyard(v); return; }

@@ -128,6 +128,18 @@ ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around 
 
 ![A bank of five cabinets in the Fighting Lounge, with two players](.github/assets/lounge-cabinets.jpg)
 
+![The hot tub in the open east side of the courtyard, with the cabinets behind it](.github/assets/lounge-hot-tub.jpg)
+
+![A player sitting on one of the garden benches](.github/assets/lounge-bench.jpg)
+
+![The lounge's pause menu: RESUME, RESPAWN, SETTINGS, QUIT THE LOUNGE](.github/assets/lounge-pause-menu.jpg)
+
+![The pause menu's settings: a music volume slider](.github/assets/lounge-settings.jpg)
+
+![The lobby list: five lobbies, each showing its players of 32](.github/assets/lounge-lobbies.jpg)
+
+![The ratings site: players online, the five lobbies, top players and latest matches](.github/assets/ranked-site.jpg)
+
 > [!NOTE]
 > **This is a beta.** Controller controls are new and little tested: please [report](#reporting-bugs) what doesn't work.
 
