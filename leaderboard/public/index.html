@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTT2 Recomp Leaderboard</title>
+<meta name="description" content="Ratings, player pages, match history and the Fighting Lounge of the TTT2 Recomp official server.">
+<meta property="og:title" content="TTT2 Recomp Leaderboard">
+<meta property="og:description" content="Ratings, player pages, match history and the Fighting Lounge of the TTT2 Recomp official server.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0c0e14">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#/"><span class="mark" aria-hidden="true">T2</span><span>TTT2 Recomp <b>Leaderboard</b></span></a>
+    <nav aria-label="Sections" id="nav">
+      <a href="#/leaderboard/ranked" data-nav="leaderboard">Leaderboard</a>
+      <a href="#/lounge" data-nav="lounge">Lounge</a>
+      <a href="#/matches" data-nav="matches">Matches</a>
+      <a href="#/fighters/ranked" data-nav="fighters">Fighters</a>
+      <a href="#/tournaments" data-nav="tournaments">Tournaments</a>
+    </nav>
+    <form class="search" id="search" role="search" autocomplete="off">
+      <label class="sr" for="q">Find a player</label>
+      <input id="q" name="q" type="search" placeholder="Find a player" minlength="2" maxlength="32" aria-controls="found" aria-expanded="false">
+      <ul id="found" class="found" hidden></ul>
+    </form>
+  </div>
+</header>
+<main id="main" class="wrap" tabindex="-1"><p class="note">Loading…</p></main>
+<footer class="wrap foot">
+  <p>Fan-made ratings for online play on the <a href="https://8gramlabs.com">8gram Labs</a> official server of TTT2 Recomp. Not affiliated with, approved or supported by Bandai Namco. <i>Tekken</i> is a trademark of its owner.</p>
+  <p>Ratings are Glicko-2. A player is ranked after about ten rated matches. Players appear under their in-game profile name.</p>
+</footer>
+<script src="/names.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -146,6 +146,45 @@ var migrations = []string{
 		last_quit      INTEGER NOT NULL DEFAULT 0,
 		cooldown_until INTEGER NOT NULL DEFAULT 0
 	) STRICT;`,
+	// 10: match results and ratings (ratings.go): who won a match, with which fighters, on which stage (MATCH_RESULT),
+	// each player's Glicko-2 rating per board, and the ids the public pages name players by (never a Steam ID).
+	// `rated`: 0 not looked at yet, 1 rated, 2 never (no winner known, or not a rated kind of match)
+	`ALTER TABLE matches ADD COLUMN stage INTEGER;
+	ALTER TABLE matches ADD COLUMN lounge INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE matches ADD COLUMN rated INTEGER NOT NULL DEFAULT 0;
+	UPDATE matches SET rated = 2;
+	CREATE INDEX matches_unrated ON matches (id) WHERE rated = 0;
+	ALTER TABLE match_players ADD COLUMN rounds INTEGER;
+	ALTER TABLE match_players ADD COLUMN rating REAL;
+	ALTER TABLE match_players ADD COLUMN delta REAL;
+	CREATE TABLE match_chars (
+		match_id INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+		steam_id INTEGER NOT NULL,
+		slot     INTEGER NOT NULL,
+		char_id  INTEGER NOT NULL,
+		PRIMARY KEY (match_id, steam_id, slot)
+	) STRICT;
+	CREATE INDEX match_chars_char ON match_chars (char_id, match_id);
+	CREATE INDEX match_chars_player ON match_chars (steam_id, char_id);
+	CREATE TABLE ratings (
+		board       TEXT    NOT NULL,
+		steam_id    INTEGER NOT NULL,
+		rating      REAL    NOT NULL,
+		deviation   REAL    NOT NULL,
+		vol         REAL    NOT NULL,
+		games       INTEGER NOT NULL DEFAULT 0,
+		wins        INTEGER NOT NULL DEFAULT 0,
+		streak      INTEGER NOT NULL DEFAULT 0,
+		best_streak INTEGER NOT NULL DEFAULT 0,
+		peak        REAL    NOT NULL DEFAULT 0,
+		last        INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (board, steam_id)
+	) STRICT;
+	CREATE INDEX ratings_board ON ratings (board, rating DESC);
+	CREATE TABLE public_ids (
+		steam_id INTEGER PRIMARY KEY,
+		pid      TEXT    NOT NULL UNIQUE
+	) STRICT;`,
 }
 
 // Store is the open database.

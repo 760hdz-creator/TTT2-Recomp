@@ -483,6 +483,62 @@ uint64_t XSessionCurrentId()
     return id;
 }
 
+// How the match in play went, for the community server's match results (server/PROTOCOL.md "Match results"): taken
+// at the match's end (gin_trace.cpp, the ghost step, which knows the side that won) and sent at once, for the session
+// whose match start was reported last. MEASURED 2026-12-19 (two loopback instances, a cabinet match): the ghost step
+// comes after the rollback session's end, so after the match's END event - the server takes a result for a match
+// closed a moment ago. Both PCs logged the same winner side, own side 0 on the room's host and 1 on the guest, the
+// fighters picked and the stage played.
+//  - this PC's side: the save holder's side ([0x82E70F04 + 12], online_2v2_rewards.cpp);
+//  - each side's fighters: the side's player record ([[0x82E6C5A8] + 256] + 60 + 4 * side), the character at the
+//    start of its two fighter slots (+640, +4928; 63 and above: none).
+namespace {
+struct MatchResult
+{
+    bool have = false;
+    int winner = -1, localSide = -1, stage = -1;
+    std::vector<uint8_t> fighters[2];
+};
+std::mutex g_resultMutex;
+uint64_t g_resultSession = 0;      // the session of the match whose start was reported last; 0: its result was sent
+}
+
+int RollbackLastStage();   // rollback.cpp: the stage loaded last (-1: none)
+
+void XSessionMatchWinner(uint8_t* base, int side)
+{
+    MatchResult r;
+    r.winner = side;
+    const uint32_t game = GRead32(base, 0x82E6C5A8u), pm = game ? GRead32(base, game + 256) : 0;
+    if (const uint32_t local = GRead32(base, 0x82E70F04u + 12); local <= 1 && !GRead8(base, 0x82E70F04u + 8)) r.localSide = int(local);
+    for (int s = 0; s < 2 && pm; ++s)
+    {
+        const uint32_t rec = GRead32(base, pm + 60 + 4 * uint32_t(s));
+        if (!rec) continue;
+        for (const uint32_t slot : { 640u, 4928u })
+            if (const uint8_t c = GRead8(base, rec + slot); c < 63) r.fighters[s].push_back(c);
+    }
+    const int stage = lounge::MatchStage() >= 0 ? lounge::MatchStage() : RollbackLastStage();
+    r.stage = stage >= 0 && stage < 255 ? stage : -1;
+    r.have = (side == 0 || side == 1) && r.localSide >= 0;
+    const auto text = [&](int s) {
+        std::string t;
+        for (const uint8_t c : r.fighters[s]) t += (t.empty() ? "" : "+") + std::to_string(c);
+        return t.empty() ? std::string("-") : t;
+    };
+    std::fprintf(stderr, "[matchresult] match end: side %d won, this PC is side %d, fighters %s / %s, stage %d%s\n", side, r.localSide,
+                 text(0).c_str(), text(1).c_str(), r.stage, r.have ? "" : " (not reported: no winner or own side)");
+    uint64_t session = 0;
+    {
+        std::lock_guard l(g_resultMutex);
+        std::swap(session, g_resultSession);   // once a match
+    }
+    const std::shared_ptr<community::Client> server = net::Community();
+    if (!r.have || !session || !server || !server->Connected()) return;
+    server->ReportResult(session, r.winner == r.localSide, 0xFF, 0xFF, r.stage < 0 ? uint8_t(0xFF) : uint8_t(r.stage),
+                         lounge::CabinetWalkActive(), r.fighters[r.localSide], r.fighters[1 - r.localSide]);
+}
+
 // A match of the room session starts / ends (rollback.cpp: an online fight's rollback session): the community server
 // keeps the matches played on it (its match history; only a server that asks for them, community_net.h).
 void XSessionReportMatch(bool started)
@@ -504,6 +560,11 @@ void XSessionReportMatch(bool started)
     const uint64_t opponent = XSocketMatchPeer();
     std::vector<uint64_t> peers;
     if (opponent) peers.push_back(opponent);
+    if (started)
+    {
+        std::lock_guard l(g_resultMutex);
+        g_resultSession = id;              // XSessionMatchWinner: this match's result goes to this session
+    }
     server->ReportMatch(id, started, (std::max)(local, uint8_t(1)), peers);
     Log(started ? "matchstart" : "matchend", "match %s in session %016llX (opponent %016llX) reported to the server",
         started ? "start" : "end", (unsigned long long)id, (unsigned long long)opponent);

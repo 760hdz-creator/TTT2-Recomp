@@ -258,6 +258,49 @@ in a burst, then one every 20 s (joining an open match does not count), the serv
 ones. Malformed (an event other than 1 / 2, players outside 1..4, more than 7 peers, session 0, bytes missing or
 left over): error 8. Matches older than `keep_matches_days` (365 by default; 0 = for ever) are deleted once a day.
 
+## Match results
+
+A server whose WELCOME has flag bit 7 keeps how each match went (it needs the match history, bit 3). At the end of a
+match each game sends MATCH_RESULT (type 23): u64 session, u8 outcome (0 no winner,
+1 the sender's PC won, 2 the other PC won), u8 rounds the sender's PC won, u8 rounds the other PC won (255: not
+known), u8 stage (255: not known), u8 flags (bit 0: a Fighting Lounge cabinet match), u8 count + u8 fighters of the
+sender's PC, u8 count + u8 fighters of the other PC (at most 2 each: a tag team). The game sends the frame only to a
+server that set the bit (to any other it is an unknown frame type, which closes the connection).
+
+- The result belongs to the sender's match of that session: the open one, or the one closed last (it takes results 2
+  more minutes - the game knows the result a moment after it reported the end). A result within 10 s of a new match's start is the previous
+  match's when that one has none from the sender yet. A player's first result for a match counts; later ones are
+  ignored.
+- A result is kept only for a match of two PCs, once both games sent theirs and name the same winner: the server sees
+  no match traffic, so one game alone is not believed. Kept then: who won (`match_players.won`); the rounds and the
+  stage when both said the same; each PC's fighters as its own game named them (`match_chars`). Games that disagree on
+  the winner leave the match without a result (logged).
+- Ratings: every 30 s the server rates the ended matches with a kept winner, in the order they ended, each once -
+  a ranked match whose ranked results were `agreed` on the board `ranked`, a match both games flagged as a
+  cabinet match on the board `lounge` (whatever kind its room is); other matches are not rated. Glicko-2, one game at a time (`internal/glicko`):
+  a new player starts at 1500 with deviation 350; a rating is ranked once its deviation is 110 or less (about ten
+  games), and the deviation grows again while the player is away. A ranked match a player left (`forfeit`) is not rated.
+
+Limits: MATCH_RESULT 1 per second (burst 4), beyond that ignored. Malformed (an outcome above 2, an unknown flag,
+more than 2 fighters, session 0, bytes missing or left over): error 8.
+
+## Public API
+
+With `public_api = true` the server answers read-only JSON over plain HTTP on `public_api_port` (28280), for a
+leaderboard site. Players are named by their profile name and a random 13-character id (`public_ids`), never by
+Steam ID. GET only; every answer is kept a few seconds; an address may ask 5 times a second (burst 30), beyond that
+HTTP 429. `board` is `ranked` (the default) or `lounge`.
+
+- `/v1/home`: the server's name and region, players online and in matches, each board's totals.
+- `/v1/leaderboard?board=&page=`: 50 ranked players a page, best first, with rating, deviation, games, wins, losses,
+  win rate, streak, best streak, peak and the two fighters played most.
+- `/v1/player?id=`: a player's name, first and last visit, rating on each board (null without one) and fighters.
+- `/v1/player/matches?id=&before=`, `/v1/matches?before=`: the newest 50 matches with a kept winner (a player's, or
+  everyone's) - board, times, stage, and per side the player, rounds, fighters, the rating after it and its change;
+  `next` is the `before` of the next page (0: no more).
+- `/v1/fighters?board=`: each fighter's picks, wins and win rate.
+- `/v1/search?q=`: players by a part of their name (2 to 32 characters).
+
 ## Player files
 
 The game views a player's license (ranks, ranked record) by downloading their `licence.dat` from Xbox LIVE title

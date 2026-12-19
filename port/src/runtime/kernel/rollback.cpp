@@ -51,6 +51,8 @@
 #include <thread>
 #include <vector>
 
+std::atomic<int> g_lastStage{ -1 };            // the stage loaded last (RollbackLastStage)
+int RollbackLastStage() { return g_lastStage.load(std::memory_order_relaxed); }
 extern std::atomic<uint32_t> g_stageLoads;   // kernel_video.cpp: read by the renderer (gpu_hw_d3d11.h FollowStageLoad)
 
 extern "C" PPC_FUNC(__imp__sub_825EF0B8);
@@ -4095,6 +4097,7 @@ PPC_FUNC(sub_8250F070)
                          GRead32(base, ctx.r4.u32), GRead32(base, ctx.r4.u32 + 4));
         }
         g_stageLoads.fetch_add(1, std::memory_order_relaxed);
+        g_lastStage.store(int(GRead32(base, ctx.r4.u32)), std::memory_order_relaxed);
         std::fprintf(stderr, "[stage] loading stage %u's resources (descriptor %08X: %u, %08X; caller lr %08X)\n",
                      GRead32(base, ctx.r4.u32), ctx.r4.u32, GRead32(base, ctx.r4.u32), GRead32(base, ctx.r4.u32 + 4),
                      uint32_t(ctx.lr));

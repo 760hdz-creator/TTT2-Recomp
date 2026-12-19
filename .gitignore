@@ -25,6 +25,8 @@
 !/tools/
 !/re/
 !/server/
+!/leaderboard/
+/leaderboard/.wrangler/
 
 /port/*
 !/port/CMakeLists.txt

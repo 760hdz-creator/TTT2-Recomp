@@ -14,6 +14,8 @@
 // see 1st dan).
 #include "kernel_shared.h"
 #include "lounge.h"
+
+void XSessionMatchWinner(uint8_t* base, int side);   // xsession.cpp: the match's end, for the server's match results
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
@@ -245,6 +247,7 @@ PPC_FUNC(sub_825590F8)
         PPCContext c = ctx;
         __imp__sub_825B7370(c, base);
         if (c.r3.u32) lounge::MatchWinner(base[c.r3.u32 + 666]);
+        if (c.r3.u32) XSessionMatchWinner(base, base[c.r3.u32 + 666]);   // the server's match results (xsession.cpp)
     }
     if (On())
     {

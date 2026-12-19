@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"ttt2-server/internal/api"
 	"ttt2-server/internal/config"
 	"ttt2-server/internal/gin"
 	"ttt2-server/internal/hub"
@@ -132,6 +133,20 @@ func main() {
 	udp, err := net.ListenUDP("udp", udpAddr)
 	if err != nil {
 		logger.Fatalf("UDP port %d: %v", cfg.Port, err)
+	}
+	// the public API (read-only JSON for a leaderboard site): a port that cannot be had is said, and the game runs on
+	if cfg.PublicAPI {
+		addr := net.JoinHostPort(cfg.PublicAPIBind, fmt.Sprint(cfg.PublicAPIPort))
+		if l, err := net.Listen("tcp", addr); err != nil {
+			logger.Printf("WARNING: public API not running: TCP port %d: %v", cfg.PublicAPIPort, err)
+		} else {
+			pub := api.New(db, func() api.Live {
+				c, st := h.Config(), h.Stats()
+				return api.Live{Name: c.Name, Region: c.Region, Online: st.Online, InMatches: st.InMatches}
+			}, logger)
+			go func() { logger.Printf("public API stopped: %v", pub.Serve(l)) }()
+			logger.Printf("public API on http://%s/v1/ (plain HTTP)", addr)
+		}
 	}
 	// the game's ports are this server's now (a second server on the same data folder stopped above): the matches a
 	// stopped server left open are closed, and the admin port's token is this server's

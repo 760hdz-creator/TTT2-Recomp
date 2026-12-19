@@ -81,7 +81,7 @@ type Player struct {
 
 	// rates, used by the player's reader goroutine only
 	frames, puts, lists, invites, gins, statWrites, statReadRate, arbs, logs, peerChecks, names bucket
-	matchEvents, matchOpens, filePuts, fileGets, rankedLefts, conductReads                      bucket
+	matchEvents, matchResults, matchOpens, filePuts, fileGets, rankedLefts, conductReads                      bucket
 	ownXUID                                                                                     uint64       // the online XUID the player's game reported (statistics), reader goroutine only
 	rankedUntil                                                                                 atomic.Int64 // the end of the player's ranked cooldown (unix seconds; conduct.go)
 	// The ranks are this server's own (config ranks = "server", told in WELCOME: fixed for the connection), and the
@@ -587,6 +587,9 @@ func (h *Hub) login(c *tls.Conn, raw net.Conn, ip, prefix string) (*Player, erro
 	if p.serverRanks {
 		flags |= 64 // the ranks are this server's own: OWN_RANKS, FILE_DEL ("Ranks")
 	}
+	if h.matchDB != nil {
+		flags |= 128 // match results are kept: the game sends MATCH_RESULT
+	}
 	w.U8(flags)
 	w.Str(cfg.Name)
 	w.Str(cfg.Region)
@@ -860,6 +863,20 @@ func (h *Hub) frame(p *Player, typ uint8, payload []byte) error {
 			return nil
 		}
 		h.matchEvent(p, ev, now)
+	case wire.MatchResult:
+		// how a match went (PROTOCOL.md "Match results"): only sent to a server whose WELCOME says it keeps them
+		if h.matchDB == nil {
+			return errors.New("match results are not kept here")
+		}
+		f, err := readMatchResult(&r)
+		if err != nil {
+			return err
+		}
+		if !p.matchResults.take(1, 4, now) {
+			h.logPlayer(p, "match results from %q dropped: too many", p.Name)
+			return nil
+		}
+		h.matchResult(p, f, now)
 	case wire.FilePut, wire.FileGet:
 		if !h.keepsFiles() {
 			return errors.New("player files are not kept here")
