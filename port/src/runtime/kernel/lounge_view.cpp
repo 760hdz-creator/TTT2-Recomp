@@ -505,7 +505,7 @@ public:
     // The pause menu, over everything else.
     void Pause(const View& v) {
         const bool settings = v.pauseMenu == 2;
-        const int x = 440, y = 210, w = 400, h = settings ? 250 : 262;
+        const int x = 440, y = 200, w = 400, h = settings ? 250 : 306;
         Round(x, y, w, h, 14, Panel, Accent);
         TextAt(x + 28, y + 18, w - 56, settings ? "SETTINGS" : "PAUSED", Text, 1);
         Box(x + 30, y + 58, 56, 3, Accent, Accent);
@@ -515,7 +515,7 @@ public:
             TextAt(x + 36, top + 8, w - 72, label, selected ? Accent : Text);
         };
         if (!settings) {
-            row(0, y + 78, "RESUME"); row(1, y + 122, "SETTINGS"); row(2, y + 166, "QUIT THE LOUNGE");
+            row(0, y + 78, "RESUME"); row(1, y + 122, "RESPAWN"); row(2, y + 166, "SETTINGS"); row(3, y + 210, "QUIT THE LOUNGE");
             const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "OK"}, {PadB, "Esc", "Resume"}};
             Hints(x + 28, y + h - 26, hints, 16);
             return;

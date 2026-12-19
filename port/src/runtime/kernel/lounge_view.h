@@ -226,7 +226,7 @@ struct View {
     int prompts = 0;              // whose button names the hints show: button_prompts::Style (0 Xbox, 1 PS4, 2 PS5, 3 keyboard)
     bool keepFighters = true;     // a next match against the same opponent keeps the fighters (lounge.cpp)
     bool fighterMenu = false;
-    // The pause menu (START): 0 closed, 1 its first page (RESUME / SETTINGS / QUIT), 2 SETTINGS; the row under the
+    // The pause menu (START): 0 closed, 1 its first page (RESUME / RESPAWN / SETTINGS / QUIT), 2 SETTINGS; the row under the
     // cursor; the lounge music's volume in percent and whether the player has a music file (lounge_music.h).
     int pauseMenu = 0, pauseSel = 0, musicVolume = 0;
     bool musicFile = false;

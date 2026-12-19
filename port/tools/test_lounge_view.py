@@ -881,14 +881,21 @@ int main() {
     keys.fill(false); tick(); ui.pause = 0;      // (the Esc held while the focus came back counted as a press)
     keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(backs == 0 && ui.pause == 1 && ui.pauseSel == 0);
     keys.fill(false); tick(); keys[VK_DOWN] = true; tick(); CHECK(ui.pauseSel == 1);
+    const auto seatWas = g.cab[0].seat[0]; g.cab[0].seat[0] = 0;       // off the cabinet: RESPAWN leaves a seated player be
+    ui.local.position = {3, 0, 4};
+    keys.fill(false); tick(); keys[VK_RETURN] = true; tick();                                                 // RESPAWN
+    CHECK(ui.pause == 0 && backs == 0 && ui.local.position.x == lounge_level::Active().spawn.position.x && ui.local.position.z == lounge_level::Active().spawn.position.z);
+    g.cab[0].seat[0] = seatWas;
+    keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(ui.pause == 1);
+    keys.fill(false); tick(); keys[VK_DOWN] = true; tick(); keys.fill(false); tick(); keys[VK_DOWN] = true; tick(); CHECK(ui.pauseSel == 2);
     keys.fill(false); tick(); keys[VK_RETURN] = true; tick(); CHECK(ui.pause == 2 && ui.pauseSel == 0);      // SETTINGS
     keys.fill(false); tick(); keys[VK_LEFT] = true; tick(); CHECK(musicVolume == 65);
     keys.fill(false); tick(); keys[VK_RIGHT] = true; tick(); CHECK(musicVolume == 70);
-    keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(ui.pause == 1 && ui.pauseSel == 1);
+    keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(ui.pause == 1 && ui.pauseSel == 2);
     keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(ui.pause == 0 && !ui.quit.load() && backs == 0);
     keys.fill(false); tick(); physical = 0x2000; tick(); CHECK(ui.pause == 0 && backs == 0 && !ui.quit.load());   // B
     physical = 0; tick(); physical = 0x0010; tick(); CHECK(ui.pause == 1);                                          // START
-    physical = 0; tick(); physical = 0x0002; tick(); physical = 0; tick(); physical = 0x0002; tick(); CHECK(ui.pauseSel == 2);
+    physical = 0; tick(); physical = 0x0002; tick(); physical = 0; tick(); physical = 0x0002; tick(); physical = 0; tick(); physical = 0x0002; tick(); CHECK(ui.pauseSel == 3);
     physical = 0; tick(); physical = 0x1000; tick(); CHECK(ui.pause == 0 && ui.quit.load() && backs == 0);       // QUIT THE LOUNGE
     physical = 0; tick(); ui.quit = false;
     // F3 toggles the metrics overlay on its press only

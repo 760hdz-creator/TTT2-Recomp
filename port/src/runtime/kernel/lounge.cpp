@@ -1268,11 +1268,12 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         lounge_view::state::fighterMenu = ui.fighterMenu;
         return;
     }
-    // The pause menu (START / Esc) takes every press while it is open. RESUME / SETTINGS / QUIT THE LOUNGE, and in
+    // The pause menu (START / Esc) takes every press while it is open. RESUME / RESPAWN (back to where the lounge is
+    // entered, for a player who is stuck) / SETTINGS / QUIT THE LOUNGE, and in
     // SETTINGS the lounge music's volume: left and right change it in steps of 5, heard and saved at once.
     if (ui.pause)
     {
-        const int rows = ui.pause == 1 ? 3 : 2;
+        const int rows = ui.pause == 1 ? 4 : 2;
         const int dx = int(bool((hit & RightKey) || (pressed & 0x0008))) - int(bool((hit & LeftKey) || (pressed & 0x0004)));
         const int dy = int(bool((hit & DownKey) || (pressed & kDown))) - int(bool((hit & UpKey) || (pressed & kUp)));
         const bool ok = (hit & AcceptKey) || (pressed & kA);
@@ -1280,19 +1281,32 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         if (back || (pressed & kStart))
         {
             menu_host::PlaySound(ctx, base, menu_host::SoundCancel);
-            if (ui.pause == 2 && !(pressed & kStart)) { ui.pause = 1; ui.pauseSel = 1; }
+            if (ui.pause == 2 && !(pressed & kStart)) { ui.pause = 1; ui.pauseSel = 2; }
             else ui.pause = 0;
         }
         else if (ui.pause == 1 && ok)
         {
             menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
-            if (ui.pauseSel == 1) { ui.pause = 2; ui.pauseSel = 0; }
-            else { if (ui.pauseSel == 2) ui.quit = true; ui.pause = 0; }
+            if (ui.pauseSel == 2) { ui.pause = 2; ui.pauseSel = 0; }
+            else
+            {
+                if (ui.pauseSel == 1 && seatCab < 0)      // not from a cabinet's seat: X leaves that first
+                {
+                    const auto& spawn = lounge_level::Active().spawn;
+                    ui.local.bench = ui.local.pool = -1;
+                    ui.local.position = spawn.position;
+                    ui.local.yaw = ui.local.cameraYaw = spawn.yaw;
+                    ui.local.emote = 0;
+                    ui.speed = 0;
+                }
+                if (ui.pauseSel == 3) ui.quit = true;
+                ui.pause = 0;
+            }
         }
         else if (ui.pause == 2 && ui.pauseSel == 1 && ok)
         {
             menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
-            ui.pause = 1; ui.pauseSel = 1;
+            ui.pause = 1; ui.pauseSel = 2;
         }
         else if (ui.pause == 2 && ui.pauseSel == 0 && dx)
         {
