@@ -17,6 +17,13 @@ const (
 	loungeMaxMembers  = 32
 	loungeMaxCabinets = 20
 	loungeSilence     = 90 * time.Second // a host says its lounge again at least every 30 s
+
+	// LoungeLobbies is how many lobbies the game's lobby list has: each lounge is in one of them, LoungeCapacity
+	// players at most. The lobby is a context of the lounge's session record (the game's kLobbyContext); a lounge
+	// without it (a game from before the lobbies, or a record not published yet) is in lobby 1.
+	LoungeLobbies      = 5
+	LoungeCapacity     = loungeMaxMembers
+	loungeLobbyContext = 0x7E5E0011
 )
 
 // LoungeCabinet is one cabinet that is not idle.
@@ -42,6 +49,7 @@ type LoungePlayer struct {
 type Lounge struct {
 	ID       uint64
 	Host     uint64
+	Lobby    int // 1..LoungeLobbies
 	Since    time.Time
 	Members  int            // all of them, connected here or not
 	Players  []LoungePlayer // the ones connected here (Cabinets name only these)
@@ -133,7 +141,17 @@ func (h *Hub) loungeSaid(p *Player, s loungeState, now time.Time) {
 	h.lounges[p.Peer] = &s
 }
 
-// Lounges lists the lounges that are open now, the fullest first.
+// lobbyLocked is the lobby of host's lounge id (h.mu held).
+func (h *Hub) lobbyLocked(id, host uint64) int {
+	if s := h.sessions[id]; s != nil && s.host.Peer == host {
+		if v := s.contexts[loungeLobbyContext]; v >= 1 && v <= LoungeLobbies {
+			return int(v)
+		}
+	}
+	return 1
+}
+
+// Lounges lists the lounges that are open now, by lobby, the fullest first.
 func (h *Hub) Lounges() []Lounge {
 	now := time.Now()
 	h.mu.Lock()
@@ -148,8 +166,15 @@ func (h *Hub) Lounges() []Lounge {
 		}
 		hosts = append(hosts, host)
 	}
+	lobby := make(map[uint64]int, len(hosts))
+	for _, host := range hosts {
+		lobby[host] = h.lobbyLocked(h.lounges[host].id, host)
+	}
 	sort.Slice(hosts, func(a, b int) bool {
 		x, y := h.lounges[hosts[a]], h.lounges[hosts[b]]
+		if lobby[hosts[a]] != lobby[hosts[b]] {
+			return lobby[hosts[a]] < lobby[hosts[b]]
+		}
 		if len(x.members) != len(y.members) {
 			return len(x.members) > len(y.members)
 		}
@@ -157,7 +182,7 @@ func (h *Hub) Lounges() []Lounge {
 	})
 	for _, host := range hosts {
 		s := h.lounges[host]
-		l := Lounge{ID: s.id, Host: host, Since: s.since, Members: len(s.members)}
+		l := Lounge{ID: s.id, Host: host, Lobby: lobby[host], Since: s.since, Members: len(s.members)}
 		here := map[uint64]bool{}
 		for _, id := range s.members {
 			if p := h.players[id]; p != nil && !claimed[id] {

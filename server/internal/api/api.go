@@ -39,11 +39,13 @@ type DB interface {
 type Live struct {
 	Name, Region      string
 	Online, InMatches int
-	Lounges           []Lounge // the open Fighting Lounges
+	Lounges           []Lounge // the open Fighting Lounges, by lobby
+	Lobbies, Capacity int      // the lobby list: how many lobbies, and the players one lounge holds
 }
 
 // Lounge is one open lounge (the hub's word; players by Steam ID, which the answers never carry).
 type Lounge struct {
+	Lobby    int // 1..Lobbies of Live
 	Since    time.Time
 	Members  int
 	Players  []LoungePlayer // the members connected to this server
@@ -597,7 +599,14 @@ type jsonCabinet struct {
 	Streak   int         `json:"streak"`
 }
 
+type jsonLobby struct {
+	Lobby   int `json:"lobby"`
+	Players int `json:"players"` // in all its lounges
+	Lounges int `json:"lounges"`
+}
+
 type jsonLounge struct {
+	Lobby    int           `json:"lobby"`
 	Since    int64         `json:"since"`
 	Members  int           `json:"members"`
 	Players  []jsonWho     `json:"players"`
@@ -618,13 +627,22 @@ func (a *API) lounge(_ *http.Request, _ time.Time) (any, error) {
 		return nil, err
 	}
 	out := struct {
-		Players int          `json:"players"`
-		Lounges []jsonLounge `json:"lounges"`
-	}{0, []jsonLounge{}}
+		Players  int          `json:"players"`
+		Capacity int          `json:"capacity"` // players one lounge holds
+		Lobbies  []jsonLobby  `json:"lobbies"`  // every lobby of the game's list, empty ones too
+		Lounges  []jsonLounge `json:"lounges"`
+	}{0, l.Capacity, []jsonLobby{}, []jsonLounge{}}
+	for n := 1; n <= l.Lobbies; n++ {
+		out.Lobbies = append(out.Lobbies, jsonLobby{Lobby: n})
+	}
 	for _, lg := range l.Lounges {
 		out.Players += lg.Members
+		if lg.Lobby >= 1 && lg.Lobby <= len(out.Lobbies) {
+			out.Lobbies[lg.Lobby-1].Players += lg.Members
+			out.Lobbies[lg.Lobby-1].Lounges++
+		}
 		who := map[uint64]jsonWho{}
-		j := jsonLounge{Since: lg.Since.Unix(), Members: lg.Members, Players: []jsonWho{}, Cabinets: []jsonCabinet{}}
+		j := jsonLounge{Lobby: lg.Lobby, Since: lg.Since.Unix(), Members: lg.Members, Players: []jsonWho{}, Cabinets: []jsonCabinet{}}
 		for _, p := range lg.Players {
 			w := jsonWho{ID: pids[p.SteamID], Name: p.Name}
 			who[p.SteamID] = w

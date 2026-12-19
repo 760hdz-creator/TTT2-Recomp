@@ -60,7 +60,7 @@ func TestAPI(t *testing.T) {
 	}
 	now := time.Now()
 	a := New(db, func() Live {
-		return Live{Name: "TEST SERVER", Region: "eu", Online: 5, InMatches: 2, Lounges: []Lounge{{Since: now, Members: 3,
+		return Live{Name: "TEST SERVER", Region: "eu", Online: 5, InMatches: 2, Lobbies: 5, Capacity: 32, Lounges: []Lounge{{Lobby: 3, Since: now, Members: 3,
 			Players:  []LoungePlayer{{steamA, "ALPHA"}, {777, "NEW PLAYER"}},
 			Cabinets: []LoungeCabinet{{Number: 5, Stage: -1, Queue: 1, Matches: 3, Streak: 2, Playing: true, Seats: [2]uint64{steamA, 0}, Champion: steamA}}}}}
 	}, log.New(io.Discard, "", 0))
@@ -89,6 +89,12 @@ func TestAPI(t *testing.T) {
 		t.Fatalf("lounge %d %s", code, body)
 	}
 	lg := lounges[0].(map[string]any)
+	lobbies, _ := v["lobbies"].([]any)
+	if len(lobbies) != 5 || v["capacity"].(float64) != 32 || lg["lobby"].(float64) != 3 ||
+		lobbies[2].(map[string]any)["players"].(float64) != 3 || lobbies[2].(map[string]any)["lounges"].(float64) != 1 ||
+		lobbies[0].(map[string]any)["players"].(float64) != 0 {
+		t.Fatalf("lobbies %s", body)
+	}
 	in := lg["players"].([]any)
 	cab := lg["cabinets"].([]any)[0].(map[string]any)
 	seats := cab["seats"].([]any)

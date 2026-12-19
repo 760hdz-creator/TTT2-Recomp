@@ -301,6 +301,11 @@ word: the public API shows only members who are connected to this server, by the
 each in one lounge; anyone else is a count. Limits: 1 per second (burst 6), beyond that ignored. Malformed (no id,
 more than 32 members or 20 cabinets, a member or cabinet twice, an unknown flag, trailing bytes): ERROR 8.
 
+Lobbies: the game's lobby list has 5 lobbies, each lounge is in one of them and holds 32 players. The lobby is the
+context 7E5E0011 (value 1..5) of the lounge's session record, which the game publishes as any room; the server reads
+it there for the lounge with the same id and host. Without it (a game from before the lobbies) the lounge is in
+lobby 1.
+
 ## Public API
 
 With `public_api = true` the server answers read-only JSON over plain HTTP on `public_api_port` (28280), for a
@@ -317,7 +322,8 @@ HTTP 429. `board` is `ranked` (the default) or `lounge`.
   `next` is the `before` of the next page (0: no more).
 - `/v1/fighters?board=`: each fighter's picks, wins and win rate.
 - `/v1/search?q=`: players by a part of their name (2 to 32 characters).
-- `/v1/lounge`: the open Fighting Lounges ("Lounges"): `players` in all of them, and per lounge `since`, `members`,
+- `/v1/lounge`: the open Fighting Lounges ("Lounges"): `players` in all of them, `capacity` (players one lounge
+  holds), `lobbies` (all 5, each with its `players` and `lounges` count), and per lounge `lobby`, `since`, `members`,
   `players` (name, and `id` when the player has a public page) and `cabinets` (number 1..20, `playing`, the two
   `seats` - null: free, or a player not connected here -, `ready`, `stage` (-1: random), `queue`, `matches`,
   `champion`, `streak`). `/v1/home` carries `inLounge`.

@@ -125,3 +125,44 @@ func TestLoungeStateMalformed(t *testing.T) {
 		})
 	}
 }
+
+// loungeRecord is a session record of a lounge in a lobby (the game's context 7E5E0011).
+func loungeRecord(id, host uint64, lobby uint32) []byte {
+	rec := makeRecord(id, host)
+	var w wire.Writer
+	w.Raw(rec[:len(rec)-12]) // up to the contexts' count
+	w.U32(1)
+	w.U32(loungeLobbyContext)
+	w.U32(lobby)
+	w.Raw(rec[len(rec)-8:])
+	return w.B
+}
+
+// A lounge is in the lobby its session record names; without a record, or with a lobby the list does not have, in
+// lobby 1. Lounges are listed by lobby.
+func TestLoungeLobby(t *testing.T) {
+	s, _ := startHistory(t)
+	a := s.login(t, peerA, "HOST A")
+	b := s.login(t, peerB, "HOST B")
+	const first, second = 0x8000000000000A01, 0x8000000000000B02
+	a.send(wire.SessionPut, func(w *wire.Writer) { w.Blob(loungeRecord(first, peerA, 4)) })
+	a.sync()
+	a.loungeState(first, []uint64{peerA}, nil)
+	b.loungeState(second, []uint64{peerB}, nil) // no record yet
+	a.sync()
+	b.sync()
+	got := s.h.Lounges()
+	if len(got) != 2 || got[0].ID != second || got[0].Lobby != 1 || got[1].ID != first || got[1].Lobby != 4 {
+		t.Fatalf("lounges: %+v", got)
+	}
+	b.send(wire.SessionPut, func(w *wire.Writer) { w.Blob(loungeRecord(second, peerB, 9)) })
+	b.sync()
+	if got = s.h.Lounges(); len(got) != 2 || got[0].ID != second || got[0].Lobby != 1 {
+		t.Fatalf("a lobby the list does not have: %+v", got)
+	}
+	b.send(wire.SessionPut, func(w *wire.Writer) { w.Blob(loungeRecord(second, peerB, 5)) })
+	b.sync()
+	if got = s.h.Lounges(); len(got) != 2 || got[0].ID != first || got[1].ID != second || got[1].Lobby != 5 {
+		t.Fatalf("after the record: %+v", got)
+	}
+}

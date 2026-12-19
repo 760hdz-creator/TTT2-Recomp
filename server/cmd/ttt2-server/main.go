@@ -142,9 +142,10 @@ func main() {
 		} else {
 			pub := api.New(db, func() api.Live {
 				c, st := h.Config(), h.Stats()
-				live := api.Live{Name: c.Name, Region: c.Region, Online: st.Online, InMatches: st.InMatches}
+				live := api.Live{Name: c.Name, Region: c.Region, Online: st.Online, InMatches: st.InMatches,
+					Lobbies: hub.LoungeLobbies, Capacity: hub.LoungeCapacity}
 				for _, l := range h.Lounges() {
-					lg := api.Lounge{Since: l.Since, Members: l.Members}
+					lg := api.Lounge{Lobby: l.Lobby, Since: l.Since, Members: l.Members}
 					for _, p := range l.Players {
 						lg.Players = append(lg.Players, api.LoungePlayer{SteamID: p.Peer, Name: p.Name})
 					}
