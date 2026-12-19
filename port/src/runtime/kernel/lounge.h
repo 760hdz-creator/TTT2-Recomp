@@ -28,6 +28,11 @@ void PeerMessage(uint64_t from, const uint8_t* data, size_t size);
 void Frame(PPCContext& ctx, uint8_t* base);
 // lib::LoungeArenaEnter (menu_ext.cpp): a lobby of WORLD ARENA's list was chosen - the lounge's page opens in the arena mode.
 void ArenaEnter(PPCContext& ctx, uint8_t* base);
+// WORLD ARENA's lobby list shows the lounge's players on LOBBY 1's row ("3/32", lounge.cpp "the lobby list's
+// players"). ArenaCount asks how many there are (a worker thread; the arena mode opens: arena_spike.cpp).
+constexpr int kArenaCapacity = 32;
+void ArenaCount();
+void ArenaFillDrawn(PPCContext& ctx, uint8_t* base);   // the game wrote the list's fill column (the hook of sub_826A5A88)
 // The stage the players of this game's cabinet match chose (the game's stage number; -1: none, the game draws one).
 int MatchStage();
 // The buttons the game may see (0xFFFF = all): the page answers A / X itself and scrolls at its ends.

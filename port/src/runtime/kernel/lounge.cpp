@@ -38,13 +38,14 @@ uint16_t SelectStep(uint8_t* base, int cell, int target);
 
 extern "C" PPC_FUNC(__imp__sub_826A5C30);                     // lib::ExitOnlineLobby (the arena mode back to ONLINE MODE)
 extern "C" PPC_FUNC(__imp__sub_82668C90);     // the stage draw (the hook at the end of this file)
+extern "C" PPC_FUNC(__imp__sub_826A5A88);     // the arena lobby list's fill column (the hook at the end of this file)
 
 namespace lounge {
 namespace {
 
 constexpr uint8_t kVersion = 1;
 constexpr uint32_t kLoungeContext = 0x7E5E0010u;          // a session record's context: "this is a lounge" (port's id)
-constexpr int kCabinets = 20, kMaxMembers = 32, kRows = 8;  // kRows: menu_doc.cpp kLoungeRows
+constexpr int kCabinets = 20, kMaxMembers = kArenaCapacity, kRows = 8;  // kRows: menu_doc.cpp kLoungeRows
 constexpr size_t kChatLength = 80, kChatKept = 20;
 constexpr int64_t kPingMs = 2000, kMemberTimeoutMs = 10000, kHostTimeoutMs = 12000, kSnapshotMs = 3000;
 constexpr int64_t kMigrateJoinMs = 12000;                  // a host migration: how long the elected game has to answer
@@ -2440,6 +2441,54 @@ bool IsLoungeRecord(const mm::SessionRecord& record)
     return false;
 }
 
+// ---- the lobby list's players
+// WORLD ARENA's lobby list has a fill column: the game writes players * 100 / capacity there, rounded up to a
+// multiple of 5 ("100%"; "-----" for a lobby it has no numbers for) - sub_826A5A88, from the entries of the lobby
+// list (arena_spike.cpp). The lounge's row, LOBBY 1, shows the players themselves ("3/32"): those of the lounge this
+// game is in, else of the one it would join (the fullest, as Search picks it) - 0 when there is none and this game
+// would host one. Asked when the arena mode opens and every few seconds while the list is on screen.
+namespace {
+const char* const kArenaFill = "MenuItemLobbyCapacity01-01";   // "%sCapacity0%d-0%d": MenuItemLobby, area 1, lobby 1
+constexpr int64_t kArenaCountMs = 3000;
+std::atomic<int> g_arenaPlayers{ -1 };                     // -1: not known yet
+std::atomic<bool> g_arenaCounting{ false };
+int64_t g_arenaNextMs = 0;                                 // game thread, as g_arenaShown
+std::string g_arenaShown;                                  // the text on the row (empty: the game's own)
+
+std::string ArenaFillText()
+{
+    int players = g_arenaPlayers;
+    {
+        std::lock_guard l(g_m);
+        if (g.phase == Phase::In) players = int(g.members.size());
+    }
+    return (players < 0 ? std::string("-") : std::to_string((std::min)(players, kArenaCapacity))) + "/" + std::to_string(kArenaCapacity);
+}
+
+void ArenaFillShow(PPCContext& ctx, uint8_t* base, bool force)
+{
+    const std::string text = ArenaFillText();
+    if (!force && text == g_arenaShown) return;
+    g_arenaShown = text;
+    menu_host::SetText(ctx, base, kArenaFill, text);
+}
+} // namespace
+
+void ArenaFillDrawn(PPCContext& ctx, uint8_t* base) { ArenaFillShow(ctx, base, true); }
+
+void ArenaCount()
+{
+    if (g_arenaCounting.exchange(true)) return;
+    std::thread([] {
+        XSocketStartTransport();
+        uint32_t most = 0;
+        for (const mm::SessionRecord& r : mm::List(32))
+            if (IsLoungeRecord(r) && r.hostPeer != Self()) most = (std::max)(most, r.filledPublic);
+        g_arenaPlayers = int(most);
+        g_arenaCounting = false;
+    }).detach();
+}
+
 void PeerMessage(uint64_t from, const uint8_t* data, size_t size)
 {
     lounge_view::state::netReceived += size;
@@ -2652,6 +2701,14 @@ void Frame(PPCContext& ctx, uint8_t* base)
     }
     const std::string& frame = ui.frame;
 
+    // the lobby list's players (LOBBY 1's row)
+    if (frame == kArenaLobbies)
+    {
+        if (const int64_t t = NowMs(); t >= g_arenaNextMs) { g_arenaNextMs = t + kArenaCountMs; ArenaCount(); }
+        ArenaFillShow(ctx, base, false);
+    }
+    else g_arenaShown.clear();
+
     // a match to walk to, and the way back
     {
         bool start = false, over = false;
@@ -2855,4 +2912,12 @@ PPC_FUNC(sub_82668C90)
     if (stage < 0 || !ctx.r3.u32) return;
     std::fprintf(stderr, "[lounge] stage: the cabinet's choice %d in place of the game's draw %d\n", stage, int32_t(PPC_LOAD_U32(ctx.r3.u32)));
     PPC_STORE_U32(ctx.r3.u32, uint32_t(stage));
+}
+
+// The arena lobby list's fill column was written (every lobby's percentage, or "-----"): LOBBY 1's row takes the
+// lounge's players in its place ("the lobby list's players" above).
+PPC_FUNC(sub_826A5A88)
+{
+    __imp__sub_826A5A88(ctx, base);
+    lounge::ArenaFillDrawn(ctx, base);
 }

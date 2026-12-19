@@ -4,6 +4,7 @@
 // development hooks below.
 #include "arena_spike.h"
 #include "kernel_shared.h"
+#include "lounge.h"
 #include "xsocket_service.h"
 #include <cstdio>
 #include <chrono>
@@ -31,17 +32,21 @@ public:
         std::fprintf(stderr, "[arena] data conn %08X, %zu bytes: %s| %s\n", conn, size, hex.c_str(), text.c_str());
         std::fflush(stderr);
         // The hello (request M_820E4874, type 0): the lobby list (response M_820E3D3C type 0, result 0, f100 M_820E2BA0
-        // {f1 string, f2 seven int32, repeated f3 {area, lobby, two numbers the list shows as a percentage}}) - one
+        // {f1 string, f2 seven int32, repeated f3 {area, lobby, capacity, players}}) - one
         // area with one lobby, the lounge (port/tools/protoc_dump.py; MEASURED 2026-12-17: the game closes the
         // connection and opens the arena's area menu).
         if (!std::getenv("TTT2_ARENA_REPLY") && size >= 10 && data[8] == 0x08 && data[9] == 0x00)
         {
-            int count = 1, most = 1;
+            // The entry's numbers 3 and 4 are the lobby's capacity and its players, in that order (sub_826794C8 copies
+            // them to the list's node +24 / +28; sub_826A5A88 writes players * 100 / capacity). The lounge's row shows
+            // its players as they are (lounge.cpp "the lobby list's players"), asked for from here on.
+            int count = 0, most = lounge::kArenaCapacity;
             if (const char* c = std::getenv("TTT2_ARENA_COUNT")) std::sscanf(c, "%d,%d", &count, &most);
+            lounge::ArenaCount();
             auto varint = [](std::string& out, uint32_t v) { while (v >= 0x80) { out += char(v | 0x80); v >>= 7; } out += char(v); };
             std::string config, entry, list, body;
             for (int k = 1; k <= 7; ++k) { config += char(k << 3); config += char(1); }
-            const int values[4] = { 1, 1, count, most };
+            const int values[4] = { 1, 1, most, count };
             for (int k = 1; k <= 4; ++k) { entry += char(k << 3); varint(entry, uint32_t(values[k - 1])); }
             list += char(0x0A); list += char(4); list += "TTT2";
             list += char(0x12); varint(list, uint32_t(config.size())); list += config;
