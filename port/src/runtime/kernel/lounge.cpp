@@ -14,6 +14,7 @@
 #include "profiles.h"
 #include "ranked_match.h"
 #include "sys_ui.h"
+#include "lounge_music.h"
 #include "toast.h"
 #include "xlive.h"
 #include <algorithm>
@@ -36,6 +37,8 @@ int ScreenSide(uint8_t* base);
 uint16_t SelectStep(uint8_t* base, int cell, int target);
 }
 
+extern "C" PPC_FUNC(__imp__sub_82649F28);                     // stop all music
+extern "C" PPC_FUNC(__imp__sub_8264B048);                     // play a track (holder, track, two flags)
 extern "C" PPC_FUNC(__imp__sub_826A5C30);                     // lib::ExitOnlineLobby (the arena mode back to ONLINE MODE)
 extern "C" PPC_FUNC(__imp__sub_82668C90);     // the stage draw (the hook at the end of this file)
 extern "C" PPC_FUNC(__imp__sub_826A5A88);     // the arena lobby list's fill column (the hook at the end of this file)
@@ -2728,6 +2731,31 @@ void MatchOver(bool ended)
     g.overEnded = ended;
 }
 
+// The player's own music in the lounge (lounge_music.h). In: the game's music stops and the file plays. Out: the file
+// stops, and on the way back to the menus (not to a cabinet's match, whose stage starts its own track) the menu's
+// track plays again - the game does not start it itself, it never knew it had stopped.
+void LoungeMusic(PPCContext& ctx, uint8_t* base, bool in)
+{
+    if (!lounge_music::Wanted()) return;
+    const PPCContext saved = ctx;
+    if (in)
+    {
+        __imp__sub_82649F28(ctx, base);
+        lounge_music::Start();
+    }
+    else
+    {
+        lounge_music::Stop();
+        uint32_t holder, track, a, b;
+        if (ui.walk == Walk::None && lounge_music::Held(holder, track, a, b))
+        {
+            ctx.r3.u64 = holder; ctx.r4.u64 = track; ctx.r5.u64 = a; ctx.r6.u64 = b;
+            __imp__sub_8264B048(ctx, base);
+        }
+    }
+    ctx = saved;
+}
+
 void Frame(PPCContext& ctx, uint8_t* base)
 {
     // the lounge's share of the game thread's frame, for the metrics overlay (F3)
@@ -2892,12 +2920,14 @@ void Frame(PPCContext& ctx, uint8_t* base)
                 if (g.phase == Phase::Off) { ui.local = {}; ui.grid = true; ui.selected = 0; ui.seatCab = -1; ui.lastOpponent = 0; }
             }
             Enter();
+            LoungeMusic(ctx, base, true);
         }
         PageFrame(ctx, base);
     }
     else if (ui.pageUp && frame.rfind("Frame", 0) == 0)
     {
         ui.pageUp = false;
+        LoungeMusic(ctx, base, false);
         // left by B (not on the way to a match): out of the lounge
         if (ui.walk == Walk::None) LeaveLounge();
     }
