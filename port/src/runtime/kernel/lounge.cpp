@@ -45,6 +45,10 @@ namespace {
 
 constexpr uint8_t kVersion = 1;
 constexpr uint32_t kLoungeContext = 0x7E5E0010u;          // a session record's context: "this is a lounge" (port's id)
+// ... and which of the lobby list's lounges, 1-5 (ArenaEnter). A record without it (a game from before the lobbies)
+// is LOBBY 1's; such a game joins the fullest lounge whatever its lobby.
+constexpr uint32_t kLobbyContext = 0x7E5E0011u;
+std::atomic<int> g_lobby{ 1 };                             // the lobby this game's lounge is (to be) in
 constexpr int kCabinets = 20, kMaxMembers = kArenaCapacity, kRows = 8;  // kRows: menu_doc.cpp kLoungeRows
 constexpr size_t kChatLength = 80, kChatKept = 20;
 constexpr int64_t kPingMs = 2000, kMemberTimeoutMs = 10000, kHostTimeoutMs = 12000, kSnapshotMs = 3000;
@@ -677,6 +681,7 @@ void PublishLocked()
     r.maxPublic = kMaxMembers;
     r.filledPublic = uint32_t(g.members.size());
     r.contexts.push_back({ kLoungeContext, kVersion });
+    r.contexts.push_back({ kLobbyContext, uint32_t(g_lobby.load()) });
     // XSESSION_INFO: the session id (XNKID) and, in its XNADDR's abOnline (+0x20), the host's peer id, both
     // big-endian - a community server refuses a record whose info names another session or host and drops the
     // player (server/internal/record; MEASURED 2026-12-17 on the official server)
@@ -695,10 +700,13 @@ void HostLocked()
     g.members = { { Self(), Clean(profiles::Active().name, profiles::kMaxName), NowMs() } };
     for (Cabinet& c : g.cab) c = Cabinet{};
     PublishLocked();
-    std::fprintf(stderr, "[lounge] hosting lounge %016llX\n", (unsigned long long)g.recordId);
+    std::fprintf(stderr, "[lounge] hosting lounge %016llX (lobby %d)\n", (unsigned long long)g.recordId, g_lobby.load());
 }
 
-// Looks for a lounge to join (a worker thread: listing may wait on Steam); none answering - this game hosts one.
+int LobbyOf(const mm::SessionRecord& record);
+
+// Looks for a lounge of this game's lobby to join (a worker thread: listing may wait on Steam) - the fullest with
+// room; none answering - this game hosts one.
 void Search()
 {
     if (g_searchRunning.exchange(true)) return;
@@ -706,8 +714,11 @@ void Search()
         XSocketStartTransport();
         std::vector<mm::SessionRecord> found;
         for (mm::SessionRecord& r : mm::List(32))
-            if (IsLoungeRecord(r) && r.hostPeer != Self()) found.push_back(std::move(r));
-        std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.filledPublic > b.filledPublic; });
+            if (IsLoungeRecord(r) && r.hostPeer != Self() && LobbyOf(r) == g_lobby.load()) found.push_back(std::move(r));
+        std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
+            const bool roomA = a.filledPublic < uint32_t(kMaxMembers), roomB = b.filledPublic < uint32_t(kMaxMembers);
+            return roomA != roomB ? roomA : a.filledPublic > b.filledPublic;
+        });
         std::vector<uint8_t> hello;
         uint64_t host = 0;
         {
@@ -748,7 +759,7 @@ void Enter()
         g.members.clear();
         for (Cabinet& c : g.cab) c = Cabinet{};
     }
-    std::fprintf(stderr, "[lounge] entering\n");
+    std::fprintf(stderr, "[lounge] entering (lobby %d)\n", g_lobby.load());
     Search();
 }
 
@@ -2426,14 +2437,6 @@ void SpectateFrame()
 
 } // namespace
 
-void ArenaEnter(PPCContext& ctx, uint8_t* base)
-{
-    if (menu_host::Cursor(ctx, base, "MenuLobby01") != 0) { menu_host::PlaySound(ctx, base, menu_host::SoundCancel); return; }   // only LOBBY 1 is open
-    ui.arena = true;
-    std::fprintf(stderr, "[lounge] opened from the arena's lobby list\n");
-    menu_host::ShowFrame(ctx, base, kFrame);
-}
-
 bool IsLoungeRecord(const mm::SessionRecord& record)
 {
     for (const mm::Context& c : record.contexts)
@@ -2441,38 +2444,67 @@ bool IsLoungeRecord(const mm::SessionRecord& record)
     return false;
 }
 
+namespace {
+int LobbyOf(const mm::SessionRecord& record)
+{
+    for (const mm::Context& c : record.contexts)
+        if (c.id == kLobbyContext && c.value >= 1 && c.value <= uint32_t(kArenaLobbyCount)) return int(c.value);
+    return 1;
+}
+
 // ---- the lobby list's players
 // WORLD ARENA's lobby list has a fill column: the game writes players * 100 / capacity there, rounded up to a
 // multiple of 5 ("100%"; "-----" for a lobby it has no numbers for) - sub_826A5A88, from the entries of the lobby
-// list (arena_spike.cpp). The lounge's row, LOBBY 1, shows the players themselves ("3/32"): those of the lounge this
-// game is in, else of the one it would join (the fullest, as Search picks it) - 0 when there is none and this game
-// would host one. Asked when the arena mode opens and every few seconds while the list is on screen.
-namespace {
-const char* const kArenaFill = "MenuItemLobbyCapacity01-01";   // "%sCapacity0%d-0%d": MenuItemLobby, area 1, lobby 1
+// list (arena_spike.cpp). Every row shows its lounge's players themselves ("3/32"): those of the lounge this game is
+// in, else of the one it would join there (the fullest with room, as Search picks it; 32 when every lounge of the
+// lobby is full) - 0 when there is none and this game would host one. Asked when the arena mode opens and every few
+// seconds while the list is on screen.
 constexpr int64_t kArenaCountMs = 3000;
-std::atomic<int> g_arenaPlayers{ -1 };                     // -1: not known yet
+std::atomic<int> g_arenaPlayers[kArenaLobbyCount];         // by lobby - 1; -1: not known yet (ArenaUnknown)
+std::atomic<bool> g_arenaKnown{ false };
 std::atomic<bool> g_arenaCounting{ false };
 int64_t g_arenaNextMs = 0;                                 // game thread, as g_arenaShown
-std::string g_arenaShown;                                  // the text on the row (empty: the game's own)
+std::string g_arenaShown[kArenaLobbyCount];                // the text on each row (empty: the game's own)
 
-std::string ArenaFillText()
+std::string ArenaWidget(int lobby) { return "MenuItemLobbyCapacity01-0" + std::to_string(lobby); }   // "%sCapacity0%d-0%d": area 1
+
+// The players the list shows for a lobby (1-5); -1: not known yet.
+int ArenaPlayers(int lobby)
 {
-    int players = g_arenaPlayers;
     {
         std::lock_guard l(g_m);
-        if (g.phase == Phase::In) players = int(g.members.size());
+        if (g.phase == Phase::In && g_lobby.load() == lobby) return (std::min)(int(g.members.size()), kArenaCapacity);
     }
-    return (players < 0 ? std::string("-") : std::to_string((std::min)(players, kArenaCapacity))) + "/" + std::to_string(kArenaCapacity);
+    return g_arenaKnown ? g_arenaPlayers[lobby - 1].load() : -1;
 }
 
 void ArenaFillShow(PPCContext& ctx, uint8_t* base, bool force)
 {
-    const std::string text = ArenaFillText();
-    if (!force && text == g_arenaShown) return;
-    g_arenaShown = text;
-    menu_host::SetText(ctx, base, kArenaFill, text);
+    for (int lobby = 1; lobby <= kArenaLobbyCount; ++lobby)
+    {
+        const int players = ArenaPlayers(lobby);
+        const std::string text = (players < 0 ? std::string("-") : std::to_string(players)) + "/" + std::to_string(kArenaCapacity);
+        if (!force && text == g_arenaShown[lobby - 1]) continue;
+        g_arenaShown[lobby - 1] = text;
+        menu_host::SetText(ctx, base, ArenaWidget(lobby), text);
+    }
 }
 } // namespace
+
+// A lobby of the list was chosen (A): its lounge's page opens - unless every lounge there is full.
+void ArenaEnter(PPCContext& ctx, uint8_t* base)
+{
+    const int lobby = menu_host::Cursor(ctx, base, "MenuLobby01") + 1;
+    if (lobby < 1 || lobby > kArenaLobbyCount || ArenaPlayers(lobby) >= kArenaCapacity)
+    {
+        menu_host::PlaySound(ctx, base, menu_host::SoundCancel);
+        return;
+    }
+    g_lobby = lobby;
+    ui.arena = true;
+    std::fprintf(stderr, "[lounge] opened from the arena's lobby list: lobby %d\n", lobby);
+    menu_host::ShowFrame(ctx, base, kFrame);
+}
 
 void ArenaFillDrawn(PPCContext& ctx, uint8_t* base) { ArenaFillShow(ctx, base, true); }
 
@@ -2481,10 +2513,17 @@ void ArenaCount()
     if (g_arenaCounting.exchange(true)) return;
     std::thread([] {
         XSocketStartTransport();
-        uint32_t most = 0;
+        int most[kArenaLobbyCount] = {};
+        bool any[kArenaLobbyCount] = {}, room[kArenaLobbyCount] = {};
         for (const mm::SessionRecord& r : mm::List(32))
-            if (IsLoungeRecord(r) && r.hostPeer != Self()) most = (std::max)(most, r.filledPublic);
-        g_arenaPlayers = int(most);
+        {
+            if (!IsLoungeRecord(r) || r.hostPeer == Self()) continue;
+            const int k = LobbyOf(r) - 1;
+            any[k] = true;
+            if (r.filledPublic < uint32_t(kArenaCapacity)) { room[k] = true; most[k] = (std::max)(most[k], int(r.filledPublic)); }
+        }
+        for (int k = 0; k < kArenaLobbyCount; ++k) g_arenaPlayers[k] = any[k] && !room[k] ? kArenaCapacity : most[k];
+        g_arenaKnown = true;
         g_arenaCounting = false;
     }).detach();
 }
@@ -2707,7 +2746,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
         if (const int64_t t = NowMs(); t >= g_arenaNextMs) { g_arenaNextMs = t + kArenaCountMs; ArenaCount(); }
         ArenaFillShow(ctx, base, false);
     }
-    else g_arenaShown.clear();
+    else for (std::string& shown : g_arenaShown) shown.clear();
 
     // a match to walk to, and the way back
     {

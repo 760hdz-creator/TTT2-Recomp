@@ -46,11 +46,15 @@ public:
             auto varint = [](std::string& out, uint32_t v) { while (v >= 0x80) { out += char(v | 0x80); v >>= 7; } out += char(v); };
             std::string config, entry, list, body;
             for (int k = 1; k <= 7; ++k) { config += char(k << 3); config += char(1); }
-            const int values[4] = { 1, 1, most, count };
-            for (int k = 1; k <= 4; ++k) { entry += char(k << 3); varint(entry, uint32_t(values[k - 1])); }
             list += char(0x0A); list += char(4); list += "TTT2";
             list += char(0x12); varint(list, uint32_t(config.size())); list += config;
-            list += char(0x1A); varint(list, uint32_t(entry.size())); list += entry;
+            for (int lobby = 1; lobby <= lounge::kArenaLobbyCount; ++lobby)   // one area, its lobbies: the lounges
+            {
+                const int values[4] = { 1, lobby, most, count };
+                entry.clear();
+                for (int k = 1; k <= 4; ++k) { entry += char(k << 3); varint(entry, uint32_t(values[k - 1])); }
+                list += char(0x1A); varint(list, uint32_t(entry.size())); list += entry;
+            }
             body += char(0x08); body += char(0); body += char(0x10); body += char(0);
             body += char(0xA2); body += char(0x06); varint(body, uint32_t(list.size())); body += list;
             std::vector<uint8_t> frame(8, 0);
