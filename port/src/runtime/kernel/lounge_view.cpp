@@ -482,7 +482,7 @@ public:
             y += 24;
         }
         const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadLT, "G", "Emotes"},
-            {PadLB, "F", "Avatar"}, {PadRB, "C", "Chat"}, {PadY, "Tab", "Cabinets"}, {PadStart, "Esc", "Quit"}};
+            {PadLB, "F", "Avatar"}, {PadRB, "C", "Chat"}, {PadY, "Tab", "Cabinets"}, {PadStart, "Esc", "Menu"}};
         Hints(24, 696, hints, 20);
         outlined = false;
     }
@@ -502,8 +502,40 @@ public:
             TextAt(x + 8, y + 4, 158, std::string(entry == v.fighter ? "> " : "") + NameOf(entry), selected ? (have ? Accent : Muted) : have ? Text : Border);
         }
     }
+    // The pause menu, over everything else.
+    void Pause(const View& v) {
+        const bool settings = v.pauseMenu == 2;
+        const int x = 440, y = 210, w = 400, h = settings ? 250 : 262;
+        Round(x, y, w, h, 14, Panel, Accent);
+        TextAt(x + 28, y + 18, w - 56, settings ? "SETTINGS" : "PAUSED", Text, 1);
+        Box(x + 30, y + 58, 56, 3, Accent, Accent);
+        const auto row = [&](int i, int top, const std::string& label) {
+            const bool selected = v.pauseSel == i;
+            if (selected) Round(x + 20, top, w - 40, 38, 8, Border, Accent);
+            TextAt(x + 36, top + 8, w - 72, label, selected ? Accent : Text);
+        };
+        if (!settings) {
+            row(0, y + 78, "RESUME"); row(1, y + 122, "SETTINGS"); row(2, y + 166, "QUIT THE LOUNGE");
+            const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "OK"}, {PadB, "Esc", "Resume"}};
+            Hints(x + 28, y + h - 26, hints, 16);
+            return;
+        }
+        row(0, y + 78, "MUSIC VOLUME");
+        const std::string percent = std::to_string(v.musicVolume) + "%";
+        TextAt(x + w - 36 - TextWidth(percent, 0), y + 86, 80, percent, v.pauseSel == 0 ? Accent : Text);
+        Box(x + 36, y + 126, w - 72, 8, Border, Border);
+        if (v.musicVolume > 0) Box(x + 36, y + 126, (w - 72) * v.musicVolume / 100, 8, Accent, Accent);
+        TextAt(x + 36, y + 142, w - 72, v.musicFile ? "Your lounge_music.mp3, in the lounge only." : "No lounge_music.mp3 in %LOCALAPPDATA%\\TTT2Recomp.", Muted, 3);
+        row(1, y + 168, "BACK");
+        const Hint hints[] = {{PadDpad, "Arrows", "Select / change"}, {PadB, "Esc", "Back"}};
+        Hints(x + 28, y + h - 26, hints, 16);
+    }
     void Draw(const View& v) {
         style = v.prompts;
+        Body(v);
+        if (v.pauseMenu) Pause(v);
+    }
+    void Body(const View& v) {
         Box(0, 0, Width, Height, key, key);
         if (v.watchFull) { FullScreen(v); if (v.wheel) Wheel(v); return; }
         const bool courtyard = v.native && !v.grid && !v.fighterMenu && v.connected;
@@ -536,11 +568,11 @@ public:
         }
         if (v.grid) {
             const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Sit / Ready"}, {PadX, "X", "Leave"}, {PadLB, "F", "Avatar"},
-                {PadY, "Tab", "Courtyard"}, {PadStart, "Esc", "Quit"}};
+                {PadY, "Tab", "Courtyard"}, {PadStart, "Esc", "Menu"}};
             Hints(24, 668, hints);
         } else {
             const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadA, "E", "Interact"},
-                {PadLT, "G", "Emotes"}, {PadLB, "F", "Avatar"}, {PadY, "Tab", "Cabinets"}, {PadStart, "Esc", "Quit"}};
+                {PadLT, "G", "Emotes"}, {PadLB, "F", "Avatar"}, {PadY, "Tab", "Cabinets"}, {PadStart, "Esc", "Menu"}};
             Hints(24, 668, hints);
         }
         TextAt(24, 688, 1232, v.native ? "Two players alone at a cabinet keep playing until one leaves it. With a queue the winner stays.   F3: metrics"

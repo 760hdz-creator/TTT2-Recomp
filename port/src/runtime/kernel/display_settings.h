@@ -144,6 +144,10 @@ void SetLoungeNative(bool on);
 // [Game] LoungeOutfit=<n>, default 0: its outfit (lounge_fighters::WithOutfit). Read
 // at load into lounge_view::state::fighter; the lounge's fighter menu sets it.
 void SetLoungeFighter(uint32_t packed);
+// [Game] LoungeMusicVolume=0..100, default 70: how loud the player's own lounge music plays (lounge_music.h); the
+// lounge's pause menu sets it.
+int GetLoungeMusicVolume();
+void SetLoungeMusicVolume(int percent);
 
 // Options -> GRAPHICS SETTINGS (menu_ext.cpp's system UI page; the presenter applies them each
 // frame). [Graphics] in settings.ini. The game itself always runs at 60 fps: its simulation steps

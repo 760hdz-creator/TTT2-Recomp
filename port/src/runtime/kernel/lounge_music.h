@@ -12,6 +12,8 @@ bool Wanted();
 void Start();
 void Stop();
 bool Playing();
+// How loud, 0..100 (display_settings' LoungeMusicVolume is where it starts): heard at once.
+void SetVolume(int percent);
 
 // The game's "play track" (sub_8264B048: holder, track, two flags), as last called from a menu. While the lounge's
 // music plays the call is held back (returns true: do not play); Held gives the last one, to play on the way out.

@@ -67,6 +67,7 @@ std::atomic<int> g_language{ 1 }, g_languageAtStart{ 0 };
 // UNLOCK ALL ITEMS, read by the Customize item checks: lock-free too.
 std::atomic<int> g_unlockAllItems{ 0 };
 std::atomic<int> g_loungeNative{ 1 };
+std::atomic<int> g_loungeMusicVolume{ 70 };              // [Game] LoungeMusicVolume, percent
 std::atomic<int> g_loungeFighter{ 0 };                    // lounge_fighters::Pack of [Game] LoungeFighter, 0 none
 // The game's own effects (post_dof.cpp, stage_fx.cpp: every frame) - copies of g_graphics too - and LOW LATENCY
 // (low_latency.cpp, gpu_hw_d3d11.h) and QUICK START (online_2v2_select.cpp).
@@ -177,6 +178,7 @@ void LoadLocked()
         if (const char* e = std::getenv("TTT2_LOUNGE_RENDERER"); e && *e) g_loungeNative = _stricmp(e, "legacy") != 0 ? 1 : 0;
         lounge_view::state::nativeWanted = g_loungeNative.load() != 0;
         lounge_spectate::state::sending = GetPrivateProfileIntA("Game", "LoungeSpectate", 1, ini.c_str()) != 0;
+        g_loungeMusicVolume = std::clamp(int(GetPrivateProfileIntA("Game", "LoungeMusicVolume", 70, ini.c_str())), 0, 100);
         char fighter[8] = "";
         GetPrivateProfileStringA("Game", "LoungeFighter", "", fighter, sizeof(fighter), ini.c_str());
         g_loungeFighter = int(lounge_fighters::CodeOf(lounge_fighters::EntryOf(lounge_fighters::Pack(fighter))));   // a known code or none
@@ -264,6 +266,7 @@ void SaveLocked()
         char fighter[4];
         lounge_fighters::Unpack(uint32_t(g_loungeFighter.load()), fighter);
         WritePrivateProfileStringA("Game", "LoungeFighter", fighter, ini.c_str());
+        WritePrivateProfileStringA("Game", "LoungeMusicVolume", std::to_string(g_loungeMusicVolume.load()).c_str(), ini.c_str());
         WritePrivateProfileStringA("Game", "LoungeOutfit", std::to_string(lounge_fighters::OutfitOf(uint32_t(g_loungeFighter.load()))).c_str(), ini.c_str());
         WritePrivateProfileStringA("Game", "LoungeSpectate", lounge_spectate::state::sending.load() ? "1" : "0", ini.c_str());
     }
@@ -550,6 +553,8 @@ void SetLoungeNative(bool on)
     SetAtomic(g_loungeNative, on ? 1 : 0, 0, 1, "lounge renderer (1 = native)");
     lounge_view::state::nativeWanted = on;
 }
+int GetLoungeMusicVolume() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); return g_loungeMusicVolume.load(); }
+void SetLoungeMusicVolume(int percent) { SetAtomic(g_loungeMusicVolume, percent, 0, 100, "lounge music volume"); }
 void SetLoungeFighter(uint32_t packed) { SetAtomic(g_loungeFighter, int(packed & 0x0FFFFFFF), 0, 0x0FFFFFFF, "lounge fighter (packed code and outfit)"); }
 void SetVSync(bool on) { Graphics g = GetGraphics(); g.vsync = on; SetGraphics(g); }
 void SetShadows(bool on) { Graphics g = GetGraphics(); g.shadows = on; SetGraphics(g); }

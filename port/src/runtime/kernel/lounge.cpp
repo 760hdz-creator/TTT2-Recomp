@@ -833,6 +833,7 @@ struct Ui
     int64_t eraseAt = 0;                                  // Backspace held: when it erases again
     uint32_t digits = 0;                                  // keys 1..8, held
     bool fighterMenu = false;                             // the fighter menu (lounge_fighters.h) and its cursor
+    int pause = 0, pauseSel = 0;                          // the pause menu (lounge_view::View::pauseMenu) and its cursor
     int fighterSel = 0;
     int fighterOutfit = 0;                                // the outfit of the fighter under the cursor, 0 its first costume
     lounge_fighters::OutfitNames outfits;                 // every fighter's outfits, read when the menu opens
@@ -1007,6 +1008,8 @@ lounge_view::View LoungeView()
     view.grid = ui.grid;
     view.selected = ui.selected;
     view.fighterMenu = ui.fighterMenu;
+    view.pauseMenu = ui.pause; view.pauseSel = ui.pauseSel;
+    if (ui.pause) { view.musicVolume = display_settings::GetLoungeMusicVolume(); view.musicFile = lounge_music::Wanted(); }
     view.wheel = ui.wheel; view.wheelSel = ui.wheelSel; view.wheelPage = ui.wheelPage; view.wheelKind = ui.wheelKind;
     view.chatting = ui.chatting; view.draft = ui.draft;
     view.fighterSel = ui.fighterSel;
@@ -1121,8 +1124,9 @@ void CabinetStage(int step)
     Request(w);
 }
 
-// START (the keyboard's Esc) is the one way out of the lounge, and it asks first: B does not leave, so a press too
-// many while closing a menu or leaving a cabinet cannot drop the player out. The answer is taken by PageFrame.
+// START (the keyboard's Esc) is the one way out of the lounge: B does not leave, so a press too many while closing a
+// menu or leaving a cabinet cannot drop the player out. The drawn lounge opens its pause menu (ViewFrame); this window
+// is for the page without it. Either way PageFrame takes the answer (ui.quit).
 void AskQuit(PPCContext& ctx, uint8_t* base)
 {
     SysUiMessageBox box;
@@ -1262,6 +1266,41 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
             ui.fighterMenu = false;
         }
         lounge_view::state::fighterMenu = ui.fighterMenu;
+        return;
+    }
+    // The pause menu (START / Esc) takes every press while it is open. RESUME / SETTINGS / QUIT THE LOUNGE, and in
+    // SETTINGS the lounge music's volume: left and right change it in steps of 5, heard and saved at once.
+    if (ui.pause)
+    {
+        const int rows = ui.pause == 1 ? 3 : 2;
+        const int dx = int(bool((hit & RightKey) || (pressed & 0x0008))) - int(bool((hit & LeftKey) || (pressed & 0x0004)));
+        const int dy = int(bool((hit & DownKey) || (pressed & kDown))) - int(bool((hit & UpKey) || (pressed & kUp)));
+        const bool ok = (hit & AcceptKey) || (pressed & kA);
+        if (dy) { ui.pauseSel = (ui.pauseSel + dy + rows) % rows; menu_host::PlaySound(ctx, base, menu_host::SoundCursor); }
+        if (back || (pressed & kStart))
+        {
+            menu_host::PlaySound(ctx, base, menu_host::SoundCancel);
+            if (ui.pause == 2 && !(pressed & kStart)) { ui.pause = 1; ui.pauseSel = 1; }
+            else ui.pause = 0;
+        }
+        else if (ui.pause == 1 && ok)
+        {
+            menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
+            if (ui.pauseSel == 1) { ui.pause = 2; ui.pauseSel = 0; }
+            else { if (ui.pauseSel == 2) ui.quit = true; ui.pause = 0; }
+        }
+        else if (ui.pause == 2 && ui.pauseSel == 1 && ok)
+        {
+            menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
+            ui.pause = 1; ui.pauseSel = 1;
+        }
+        else if (ui.pause == 2 && ui.pauseSel == 0 && dx)
+        {
+            const int volume = std::clamp(display_settings::GetLoungeMusicVolume() + dx * 5, 0, 100);
+            display_settings::SetLoungeMusicVolume(volume);
+            lounge_music::SetVolume(volume);
+            menu_host::PlaySound(ctx, base, menu_host::SoundCursor);
+        }
         return;
     }
     // A chat line is typed in the lounge itself: every key goes to the line. Enter sends it (the host's limits apply
@@ -1431,7 +1470,12 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     // M / the right stick's click: the next stage of this player's cabinet; N / the left stick's click: the one before
     if ((hit & StageNextKey) || (pressed & 0x0080)) CabinetStage(1);
     else if ((hit & StagePrevKey) || (pressed & 0x0040)) CabinetStage(-1);
-    if ((hit & BackKey) || (pressed & kStart)) { AskQuit(ctx, base); return; }       // Esc / START; B does nothing here
+    if ((hit & BackKey) || (pressed & kStart))            // Esc / START: the pause menu. B does nothing here
+    {
+        menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
+        ui.pause = 1; ui.pauseSel = 0; ui.speed = 0;
+        return;
+    }
     // Chat stays in the lounge: the keyboard types a line here, the pad picks one of the quick lines from a wheel.
     if (hit & ChatKey)
     {
@@ -2914,6 +2958,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
             ui.prev = HostControllerButtons();           // the A that opened the page is not ours
             ui.overlayInput = false;
             ui.quit = false;
+            ui.pause = 0;
             ui.viewTickMs = 0;
             {
                 std::lock_guard l(g_m);
