@@ -818,6 +818,8 @@ struct Ui
     uint32_t digits = 0;                                  // keys 1..8, held
     bool fighterMenu = false;                             // the fighter menu (lounge_fighters.h) and its cursor
     int fighterSel = 0;
+    int fighterOutfit = 0;                                // the outfit of the fighter under the cursor, 0 its first costume
+    lounge_fighters::OutfitNames outfits;                 // every fighter's outfits, read when the menu opens
     uint32_t fighterBefore = 0;                           // the fighter to go back to when the menu is cancelled
     uint64_t fighterHave = 1;                             // the entries with a model on this PC, read when the menu opens
     bool watchMenu = false, watchFull = false;            // the big screen's list of matches; its picture over the whole view
@@ -1002,6 +1004,18 @@ lounge_view::View LoungeView()
         else if (phase == Build::Building && progress.built.load() < progress.total.load())
             view.fighterNote = "Building the fighters: " + std::to_string(progress.built.load()) + " of " + std::to_string(progress.total.load()) + ". You can choose each one as soon as it lights up.";
         else if (phase == Build::Failed) view.fighterNote = "The fighters could not be built from your game files. %LOCALAPPDATA%\\TTT2Recomp\\log.txt says why.";
+        view.fighterOutfit = ui.fighterOutfit;
+        view.fighterOutfits = ui.outfits.Count(ui.fighterSel);
+        view.fighterOutfitName = ui.fighterSel == 0 ? "-" : ui.fighterOutfit > view.fighterOutfits ? "OUTFIT " + std::to_string(ui.fighterOutfit)
+            : ui.outfits.Name(ui.fighterSel, ui.fighterOutfit);
+        // the outfit under the cursor has no model yet: the avatar shows in its first costume meanwhile
+        if (ui.fighterOutfit && ((ui.fighterHave >> ui.fighterSel) & 1) && phase != Build::Failed)
+        {
+            const auto outfit = lounge_avatar_build::StateOf(lounge_fighters::WithOutfit(lounge_fighters::CodeOf(ui.fighterSel), ui.fighterOutfit));
+            if (outfit == lounge_avatar_build::OutfitState::Waiting)
+                view.fighterNote = phase == Build::Scanning ? "Building this outfit... (reading your game files: " + std::to_string(progress.percent.load()) + "%)" : "Building this outfit...";
+            else if (outfit == lounge_avatar_build::OutfitState::Failed) view.fighterNote = "This outfit could not be built: the first costume is shown.";
+        }
     }
     view.fighter = lounge_fighters::EntryOf(ui.fighterMenu ? ui.fighterBefore : lounge_view::state::fighter.load());
     view.local = ui.local;
@@ -1166,11 +1180,14 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     // returns to the one before, Accept keeps it (saved by the page's frame). Local only: nothing is sent.
     if (ui.fighterMenu)
     {
+        // the fighter under the cursor in the outfit chosen for it
+        const auto worn = [] { return lounge_fighters::WithOutfit(lounge_fighters::CodeOf(ui.fighterSel), ui.fighterOutfit); };
         if (const uint32_t built = lounge_avatar_build::progress.changed.load(); built != ui.fighterSeen)
         {
             ui.fighterSeen = built;
             ui.fighterHave = lounge_fighters::Installed();
-            if ((ui.fighterHave >> ui.fighterSel) & 1) lounge_view::state::fighter = lounge_fighters::CodeOf(ui.fighterSel);
+            if (!ui.outfits.loaded) lounge_fighters::ReadOutfits(ui.outfits);      // the builder has written the names since
+            if ((ui.fighterHave >> ui.fighterSel) & 1) lounge_view::state::fighter = worn();
         }
         const int dx = int(bool((hit & RightKey) || (pressed & 0x0008))) - int(bool((hit & LeftKey) || (pressed & 0x0004)));
         const int dy = int(bool((hit & DownKey) || (pressed & kDown))) - int(bool((hit & UpKey) || (pressed & kUp)));
@@ -1178,7 +1195,15 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         if (next != ui.fighterSel)
         {
             ui.fighterSel = next;
-            if ((ui.fighterHave >> next) & 1) lounge_view::state::fighter = lounge_fighters::CodeOf(next);
+            ui.fighterOutfit = 0;                         // another fighter starts in its first costume
+            if ((ui.fighterHave >> next) & 1) lounge_view::state::fighter = worn();
+        }
+        // LB / RB, Q / E: the outfit before and the next one, round past the first costume
+        const int turn = int(bool((hit & InteractKey) || (pressed & 0x0200))) - int(bool((hit & QueueKey) || (pressed & 0x0100)));
+        if (const int outfits = ui.outfits.Count(ui.fighterSel); turn && outfits > 0)
+        {
+            ui.fighterOutfit = (((std::min)(ui.fighterOutfit, outfits) + turn) % (outfits + 1) + outfits + 1) % (outfits + 1);
+            if ((ui.fighterHave >> ui.fighterSel) & 1) lounge_view::state::fighter = worn();
         }
         if (back)
         {
@@ -1187,7 +1212,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         }
         else if (((hit & AcceptKey) || (pressed & kA)) && ((ui.fighterHave >> ui.fighterSel) & 1))
         {
-            lounge_view::state::fighter = lounge_fighters::CodeOf(ui.fighterSel);
+            lounge_view::state::fighter = worn();
             lounge_view::state::fighterChosen = true;
             ui.fighterMenu = false;
         }
@@ -1340,9 +1365,18 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     }
     if ((hit & FighterKey) || (pressed & 0x0100))
     {
+        if (ui.local.pool >= 0)                           // the menu shows the avatar from the front: out of the tub first
+        {
+            const auto& level = lounge_level::Active();
+            const lounge_view::Pool pool = lounge_view::PoolOf(level);
+            if (pool.have) ui.local.position = lounge_view::PoolExit(pool, ui.local.pool % lounge_view::PoolSpots, level.playerRadius);
+            ui.local.pool = -1;
+        }
         ui.fighterHave = lounge_fighters::Installed();
         ui.fighterBefore = lounge_view::state::fighter.load();
         ui.fighterSel = lounge_fighters::EntryOf(ui.fighterBefore);
+        ui.fighterOutfit = lounge_fighters::OutfitOf(ui.fighterBefore);
+        lounge_fighters::ReadOutfits(ui.outfits);
         ui.fighterMenu = true;
         lounge_view::state::fighterMenu = true;
         return;

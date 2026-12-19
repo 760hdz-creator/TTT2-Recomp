@@ -229,6 +229,9 @@ struct View {
     int fighterSel = 0, fighter = 0;
     uint64_t fighterHave = 1;
     std::string fighterNote;      // how far the building of the models is (lounge_avatar_build.h), empty when nothing runs
+    // The outfit of the fighter under the cursor: its number (0 the first costume), how many it has, and its name.
+    int fighterOutfit = 0, fighterOutfits = 0;
+    std::string fighterOutfitName;
     bool operator==(const View&) const = default;
 };
 inline const char* WatchNote(lounge_spectate::Phase p) {
@@ -289,7 +292,7 @@ inline std::atomic<bool> nativeWanted{true};     // the user's choice (display s
 inline std::atomic<bool> nativeReady{false};     // the presenter has the level loaded and can draw it
 inline std::atomic<bool> devOverlay{false};      // F3
 inline std::atomic<bool> pageUp{false};          // the lounge page is open: the presenter may load the level now
-inline std::atomic<uint32_t> fighter{0};         // the local avatar's fighter (lounge_fighters::Pack), 0 = the box figure
+inline std::atomic<uint32_t> fighter{0};         // the local avatar's fighter and outfit (lounge_fighters::WithOutfit), 0 = the box figure
 inline std::atomic<bool> fighterMenu{false};     // the fighter menu is open: the camera shows the avatar from the front
 inline std::atomic<bool> fighterChosen{false};   // a choice was confirmed: to be saved in the settings
 inline std::atomic<float> updateMs{0};           // the game thread's lounge frame

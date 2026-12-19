@@ -10,6 +10,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <climits>
 #include <cmath>
 #include <compare>
@@ -432,6 +433,69 @@ Node ParseTable(Bytes d) {
 const char kDefaultCostume[] = "\x83\x66\x83\x74\x83\x48\x83\x8b\x83\x67\x83\x52\x83\x58\x83\x60\x83\x85\x81\x5b\x83\x80";      // an item's EquipType
 const char kOwnEffect[] = "\x83\x4c\x83\x83\x83\x89\x8c\xc5\x97\x4c\x83\x47\x83\x74\x83\x46\x83\x4e\x83\x67";                  // the Technique of wings
 
+// ---- outfits (lounge_fighters.h): what a fighter can wear in place of the first costume's upper and lower body.
+// MEASURED on the 56 item tables: an outfit is an upper and a lower body item with the same name ("lil_upb_school"
+// and "lil_lob_school") or with one set's name ("alx_upb_mecha_up" and "alx_lob_mecha_down"), or one item for the
+// whole body ("lil_opi_dlc_mizugi"). An upper body without its lower one is a single shirt, not an outfit.
+// Only the fighter's own items ("lil_..."): the clothes every fighter can wear ("wcf_opi_maid", "wcm_upb_jersey")
+// were tried and do not make a whole figure here (no hands or feet, no arms under a jersey, plain grey cloth).
+constexpr int kSwim = -1, kMaxOutfits = 15;                    // kSwim: the pool mobs' swimsuit, in place of an outfit's number
+struct Outfit { std::string name, upper, lower; };             // the labels of its items; `lower` empty: one piece
+const std::string* TechniqueOf(const Node& item) {
+    const auto data = std::find_if(item.kids.begin(), item.kids.end(), [](const Node& k) { return k.name == "Data"; });
+    return data == item.kids.end() ? nullptr : data->Attr("Technique");
+}
+// The name the menu shows: capitals, without the game's own marks ("dlc_", "tg2_", the fighter's code).
+std::string OutfitName(std::string name, const std::string& code) {
+    for (bool again = true; again;) {
+        again = false;
+        for (const std::string& mark : {std::string("dlc_"), std::string("tg2_"), code + "_"})
+            if (name.rfind(mark, 0) == 0 && name.size() > mark.size()) { name.erase(0, mark.size()); again = true; }
+    }
+    if (name.ends_with("mizugi")) {                            // Japanese for a swimsuit; "femalemizugi" is one too
+        name.resize(name.size() - 6);
+        if (!name.empty() && name.back() != '_') name += '_';
+        name += "swimsuit";
+    }
+    for (char& c : name) c = c == '_' ? ' ' : char(std::toupper(static_cast<unsigned char>(c)));
+    return name.substr(0, 23);
+}
+// Outfits 1, 2, ... of a table: the pairs in the table's order, then the one-pieces in the table's order.
+std::vector<Outfit> OutfitsOf(const Node& root, const std::string& code) {
+    std::vector<const Node*> items;
+    std::set<std::string> labels;
+    for (const Node& item : root.kids) {
+        const std::string* label = item.Attr("label");
+        const std::string* technique = TechniqueOf(item);
+        if (!label || label->rfind(code + "_", 0) != 0) continue;
+        if (technique && *technique != kOwnEffect) continue;   // an item for one move is no clothing
+        if (labels.insert(*label).second) items.push_back(&item);
+    }
+    std::vector<Outfit> out;
+    std::set<std::string> names;
+    auto add = [&](const std::string& name, const std::string& upper, const std::string& lower) {
+        std::string shown = OutfitName(name, code);
+        for (int k = 2; !names.insert(shown).second; ++k) shown = OutfitName(name, code).substr(0, 20) + " " + std::to_string(k);
+        out.push_back({shown, upper, lower});
+    };
+    for (const Node* item : items) {
+        const std::string& label = *item->Attr("label");
+        const size_t at = label.find("_upb_");
+        if (at == std::string::npos) continue;
+        const std::string owner = label.substr(0, at), name = label.substr(at + 5);
+        if (name == "1p") continue;                            // the first costume itself
+        if (labels.count(owner + "_lob_" + name)) add(name, label, owner + "_lob_" + name);
+        else if (name.ends_with("_up") && labels.count(owner + "_lob_" + name.substr(0, name.size() - 3) + "_down"))
+            add(name.substr(0, name.size() - 3), label, owner + "_lob_" + name.substr(0, name.size() - 3) + "_down");
+    }
+    for (const Node* item : items) {
+        const std::string& label = *item->Attr("label");
+        if (const size_t at = label.find("_opi_"); at != std::string::npos) add(label.substr(at + 5), label, {});
+    }
+    if (out.size() > size_t(kMaxOutfits)) out.resize(size_t(kMaxOutfits));
+    return out;
+}
+
 // ---- the installed game, indexed by one pass over its archives
 struct Place { int archive = -1; size_t at = 0, size = 0; auto operator<=>(const Place&) const = default; };
 struct Model { Place where; std::vector<std::string> names; };
@@ -490,10 +554,11 @@ public:
         return LoadSkeleton(8, *it);
     }
     // the parts of the first costume and the skeleton each names, from the item table (else by the models' names)
-    // `swim`: the fighter's swimsuit in place of the first costume's upper and lower body (the pool mobs, lounge_mobs.h)
-    Costume FirstCostume(const std::string& code, bool swim) {
-        Costume out = FromTable(code, swim);
-        if (swim && out.parts.empty()) Bad("no swimsuit found");
+    // `outfit` kSwim: the fighter's swimsuit in place of the first costume's upper and lower body (the pool mobs,
+    // lounge_mobs.h); 1, 2, ...: that outfit of OutfitsOf in their place
+    Costume FirstCostume(const std::string& code, int outfit) {
+        Costume out = FromTable(code, outfit);
+        if (outfit && out.parts.empty()) Bad(outfit == kSwim ? "no swimsuit found" : "no such outfit");
         if (out.parts.empty())
             for (const char* p : {"_upb_1p", "_lob_1p", "_hed_1p", "_fac_1p"})
                 if (auto it = m_byName.find(code + p); it != m_byName.end()) out.parts.push_back({code + p, it->second});
@@ -519,6 +584,16 @@ public:
         Bad("no title screen found");
     }
     void Forget() { m_decoded.clear(); }                       // between fighters
+    // lounge_fighters.h OutfitNames: the names of every fighter's outfits, as the text of its file
+    std::string OutfitList() {
+        std::string out = "outfits 1\n";
+        for (const auto& [code, table] : m_tables) {
+            Wait();
+            int n = 0;
+            for (const Outfit& o : OutfitsOf(ParseTable(Data(table)), code)) out += code + " " + std::to_string(++n) + " " + o.name + "\n";
+        }
+        return out;
+    }
     // the base body that shares most vertices with the costume; its count in `shared`
     Place BaseOf(const std::vector<const std::vector<Object>*>& parts, size_t& shared) {
         if (m_bases.empty())
@@ -609,7 +684,7 @@ private:
             return;
         }
     }
-    Costume FromTable(const std::string& code, bool swim);
+    Costume FromTable(const std::string& code, int outfit);
 
     const Callbacks& m_call;
     std::string m_paths[kArchives];
@@ -626,8 +701,9 @@ private:
     std::map<std::tuple<int, size_t, int>, std::unique_ptr<Picture>> m_decoded;
 };
 
-Costume Game::FromTable(const std::string& code, bool swim) {
+Costume Game::FromTable(const std::string& code, int outfit) {
     Costume out;
+    const bool swim = outfit == kSwim;
     const auto found = m_tables.find(code);
     if (found == m_tables.end()) return out;
     const Place table = found->second;
@@ -664,6 +740,14 @@ Costume Game::FromTable(const std::string& code, bool swim) {
     const auto& own = m_skeletonsAt[table.archive];
     const auto& common = m_skeletonsAt[17];
     const size_t first = size_t(std::lower_bound(own.begin(), own.end(), before) - own.begin());
+    std::vector<std::string> wear;                             // the labels worn in place of the first costume's body
+    if (swim) wear = {"_opi_dlc_mizugi"};
+    else if (outfit > 0) {
+        const std::vector<Outfit> list = OutfitsOf(root, code);
+        if (size_t(outfit) > list.size()) return out;
+        wear = {list[size_t(outfit) - 1].upper};
+        if (!list[size_t(outfit) - 1].lower.empty()) wear.push_back(list[size_t(outfit) - 1].lower);
+    }
     std::vector<const Node*> worn;
     std::set<std::string> labels;
     for (const Node& item : root.kids) {
@@ -673,14 +757,14 @@ Costume Game::FromTable(const std::string& code, bool swim) {
         if (!type || *type != kDefaultCostume || !label) continue;
         if (technique && *technique != kOwnEffect) continue;   // an item for one move
         if (Has(*label, "kaz_tg2_") || Has(*label, "EvilHorn") || Has(*label, "exp_ExtraParts") || Has(*label, "exp_1p_all")) continue;
-        if (swim && (Has(*label, "_upb_") || Has(*label, "_lob_") || Has(*label, "_exp_"))) continue;
+        if (!wear.empty() && (Has(*label, "_upb_") || Has(*label, "_lob_"))) continue;
+        if (swim && Has(*label, "_exp_")) continue;            // nor a weapon in the pool
         worn.push_back(&item);
         labels.insert(*label);
     }
-    if (swim) {
-        const std::string suit = "_opi_dlc_mizugi";
-        const auto item = std::find_if(root.kids.begin(), root.kids.end(), [&](const Node& k) { const std::string* l = k.Attr("label"); return l && l->ends_with(suit); });
-        if (item == root.kids.end()) return out;
+    for (const std::string& suit : wear) {                     // the swimsuit by its label's end, an outfit's item by its whole label
+        const auto item = std::find_if(root.kids.begin(), root.kids.end(), [&](const Node& k) { const std::string* l = k.Attr("label"); return l && (swim ? l->ends_with(suit) : *l == suit); });
+        if (item == root.kids.end()) return Costume{};
         worn.push_back(&*item);
         labels.insert(*item->Attr("label"));
     }
@@ -994,8 +1078,8 @@ void FoldWings(std::vector<Piece>& pieces) {
     }
 }
 
-std::vector<Piece> Assemble(Game& game, const std::string& code, bool swim, SkelPtr& body) {
-    const Costume costume = game.FirstCostume(code, swim);
+std::vector<Piece> Assemble(Game& game, const std::string& code, int outfit, SkelPtr& body) {
+    const Costume costume = game.FirstCostume(code, outfit);
     struct Loaded { std::vector<Object> objects; Place where; std::string part; bool skin = false; };
     std::vector<Loaded> loaded;
     for (const Part& part : costume.parts) {
@@ -1466,8 +1550,12 @@ std::vector<std::pair<std::string, std::string>> Art(Game& game) {
 }
 std::vector<std::pair<std::string, std::string>> Fighter(Game& game, const std::string& name) {
     const std::string code = name.substr(0, 3);
+    // "<code>_o<n>": outfit n (lounge_fighters.h ModelOf)
+    const int outfit = name.ends_with("_swim") ? kSwim : name.rfind("_o", 3) == 3 ? std::atoi(name.c_str() + 5) : 0;
+    if (outfit == 0 && name.size() != 3) Bad("no such model");
+    if (outfit > kMaxOutfits) Bad("no such outfit");
     SkelPtr body;
-    std::vector<Piece> pieces = Assemble(game, code, name.ends_with("_swim"), body);
+    std::vector<Piece> pieces = Assemble(game, code, outfit, body);
     const std::vector<Joint> palette = Rig(pieces, *body);
     return {{name + ".glb", Glb(code, pieces, palette)}};
 }
@@ -1477,17 +1565,21 @@ bool Build(const std::string& game, const std::string& folder, const std::vector
     try {
         std::filesystem::create_directories(folder);
         Game files(game, call);
-        for (const std::string& code : codes) {
+        auto one = [&](const std::string& code) {
             files.Wait();
             std::string why;
             std::vector<std::pair<std::string, std::string>> made;
             try {
-                made = code == "art" ? Art(files) : Fighter(files, code);
+                if (code == "outfits") made = {{"outfits.txt", files.OutfitList()}};
+                else made = code == "art" ? Art(files) : Fighter(files, code);
             } catch (const std::exception& e) { why = *e.what() ? e.what() : "unknown"; }
             files.Forget();
             for (const auto& [name, bytes] : made) if (!WriteWhole(folder + "/" + name, bytes)) Bad("cannot write to " + folder);      // a full disk: the rest would fail too
             if (call.done) call.done(code, why);
-        }
+        };
+        for (const std::string& code : codes) one(code);
+        // more work may be asked for while the game's files are still indexed here (an outfit: lounge_avatar_worker.cpp)
+        for (std::string code; call.more && call.more(code);) one(code);
         return true;
     } catch (const Stopped&) { error = "stopped"; }
     catch (const std::exception& e) { error = e.what(); }

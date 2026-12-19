@@ -66,6 +66,7 @@ struct FighterLoad {
 std::shared_ptr<FighterLoad> g_fighterLoad;
 std::vector<std::pair<uint32_t, std::string>> g_fightersFailed;    // code and file, missing or bad: not tried again until a new one is built
 uint32_t g_fightersBuilt = 0;              // lounge_avatar_build::progress.changed as last seen
+uint32_t g_outfitAsked = 0;                // the local avatar's outfit as last asked of the builder
 Vec3 g_walkFrom{};
 float g_speed = 0;                             // the local avatar's ground speed, smoothed
 double g_animAt = -1, g_cameraAt = 0;
@@ -311,8 +312,10 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
             }
         }
         // true once the renderer has the model under `name`; else starts its load when none runs
+        // an outfit with no file here is asked of the builder first, and loaded when that has made it
         auto want = [&](uint32_t wanted, const char* name, const std::string& path) {
             if (g_renderer.HasFighter(name)) return true;
+            if (lounge_fighters::EntryOf(wanted) && lounge_avatar_build::Request(wanted) != lounge_avatar_build::OutfitState::Ready) return false;
             if (g_fighterLoad || failed(wanted)) return false;
             auto load = std::make_shared<FighterLoad>();
             load->code = wanted;
@@ -328,10 +331,20 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
             }).detach();
             return false;
         };
-        if (const uint32_t wanted = lounge_view::state::fighter.load()) {
-            char code[4]; lounge_fighters::Unpack(wanted, code);
-            if (want(wanted, code, lounge_fighters::Path(wanted))) std::memcpy(me.fighter, code, 4);
-        }
+        // a fighter in an outfit that is not there (yet, or at all) shows in its first costume
+        auto wear = [&](uint32_t wanted, char out[8]) {
+            char model[8]; lounge_fighters::ModelOf(wanted, model);
+            if (want(wanted, model, lounge_fighters::Path(wanted))) { std::memcpy(out, model, 8); return; }
+            if (!lounge_fighters::OutfitOf(wanted)) return;
+            const uint32_t plain = lounge_fighters::FighterOf(wanted);
+            lounge_fighters::ModelOf(plain, model);
+            if (want(plain, model, lounge_fighters::Path(plain))) std::memcpy(out, model, 8);
+        };
+        const uint32_t mine = lounge_view::state::fighter.load();
+        // the outfit before this one, when the builder has not started on it: the player went on in the menu
+        if (g_outfitAsked && g_outfitAsked != mine) lounge_avatar_build::Forget(g_outfitAsked);
+        g_outfitAsked = lounge_fighters::OutfitOf(mine) ? mine : 0;
+        if (mine) wear(mine, me.fighter);
         // the mobs (lounge_mobs.h): their fighters after the player's own, then into the frame
         for (int i = 0; i < lounge_mobs::Count(level); ++i) want(lounge_mobs::KeyOf(i), lounge_mobs::CodeOf(i), lounge_mobs::PathOf(i));
         // then the other players' fighters
@@ -342,8 +355,8 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
                 if (g_remoteKinds.size() >= kRemoteKinds) continue;
                 g_remoteKinds.push_back(wanted);
             }
-            char code[4]; lounge_fighters::Unpack(wanted, code);
-            want(wanted, code, lounge_fighters::Path(wanted));
+            char model[8] = "";
+            wear(wanted, model);
         }
     }
     // the motion follows the ground covered between frames (the game thread moves the avatar at its own rate, so
@@ -405,9 +418,10 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
             a.emote = remote.pose.waving ? 1.0f : 0.0f;
             a.color[0] = 1.0f; a.color[1] = .62f; a.color[2] = .22f;      // the box figure of another player: amber
             std::snprintf(a.name, sizeof(a.name), "%s", remote.name);
-            if (remote.pose.fighter) {
-                char code[4]; lounge_fighters::Unpack(remote.pose.fighter, code);
-                if (g_renderer.HasFighter(code)) std::memcpy(a.fighter, code, 4);
+            if (remote.pose.fighter) {                               // in its outfit, else in its first costume
+                char model[8]; lounge_fighters::ModelOf(remote.pose.fighter, model);
+                if (!g_renderer.HasFighter(model)) lounge_fighters::ModelOf(lounge_fighters::FighterOf(remote.pose.fighter), model);
+                if (g_renderer.HasFighter(model)) std::memcpy(a.fighter, model, 8);
             }
             a.anim = shown->anim;
         }

@@ -1,11 +1,16 @@
 // The fighters a lounge avatar can be. Their models are never shipped: each is built on the player's own PC from
 // the installed game (lounge_avatar_build.h) into Folder(), one <code>.glb per fighter, and loaded from
 // there at run time. A fighter with no file cannot be chosen; the avatar is then the box figure.
+//
+// A fighter can wear an outfit other than its first costume: outfit n (1..MaxOutfits) of the list the builder reads
+// from the fighter's item table, in the file <code>_o<n>.glb, built when it is first asked for. The names of the
+// outfits are in Folder()/outfits.txt. An outfit that is not there (yet) shows as the fighter's first costume.
 #pragma once
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace lounge_fighters {
 struct Fighter { const char* code; const char* name; };   // code: the game's own three-letter name of the fighter's files
@@ -32,10 +37,26 @@ inline uint32_t Pack(const char* code) {
 inline void Unpack(uint32_t packed, char out[4]) {
     out[0] = char(packed & 0xFF); out[1] = char((packed >> 8) & 0xFF); out[2] = char((packed >> 16) & 0xFF); out[3] = 0;
 }
+// The outfit is the number's top byte, 0 for the first costume: a fighter without one is the same number as before.
+constexpr int MaxOutfits = 15;
+inline uint32_t FighterOf(uint32_t packed) { return packed & 0xFFFFFF; }
+inline int OutfitOf(uint32_t packed) { return int(packed >> 24); }
+inline uint32_t WithOutfit(uint32_t packed, int outfit) {
+    return FighterOf(packed) && outfit >= 1 && outfit <= MaxOutfits ? FighterOf(packed) | uint32_t(outfit) << 24 : FighterOf(packed);
+}
 inline uint32_t CodeOf(int entry) { return entry >= 1 && entry < Entries ? Pack(kFighters[entry - 1].code) : 0; }
+// The entry of a known fighter in any outfit 0..MaxOutfits; 0 for anything else.
 inline int EntryOf(uint32_t packed) {
-    for (int i = 0; i < Count; ++i) if (Pack(kFighters[i].code) == packed) return i + 1;
+    if (OutfitOf(packed) > MaxOutfits) return 0;
+    for (int i = 0; i < Count; ++i) if (Pack(kFighters[i].code) == FighterOf(packed)) return i + 1;
     return 0;
+}
+// What a model is called, in its file's name and in the renderer: "kaz", or "kaz_o2" in outfit 2.
+inline void ModelOf(uint32_t packed, char out[8]) {
+    char code[4];
+    Unpack(packed, code);
+    if (OutfitOf(packed)) std::snprintf(out, 8, "%s_o%d", code, OutfitOf(packed) & 0xFF);
+    else std::snprintf(out, 8, "%s", code);
 }
 inline const char* NameOf(int entry) { return entry >= 1 && entry < Entries ? kFighters[entry - 1].name : "DEFAULT FIGURE"; }
 // One step in the menu; the edges wrap, and a step never lands past the last entry.
@@ -57,9 +78,38 @@ inline std::string Folder() {
     return std::string(local && *local ? local : ".") + "/TTT2Recomp/lounge_avatars";
 }
 inline std::string Path(uint32_t packed) {
-    char code[4];
-    Unpack(packed, code);
-    return Folder() + "/" + code + ".glb";
+    char model[8];
+    ModelOf(packed, model);
+    return Folder() + "/" + model + ".glb";
+}
+// The names of every fighter's outfits, written once by the builder when it has read the game's files: a first line
+// "outfits <version>", then a line "<code> <n> <NAME>" for each. `of[entry]` holds the names of outfits 1, 2, ...
+constexpr int OutfitsVersion = 1;
+inline std::string OutfitsPath() { return Folder() + "/outfits.txt"; }
+struct OutfitNames {
+    bool loaded = false;                            // the file was there
+    std::vector<std::string> of[Entries];
+    int Count(int entry) const { return entry >= 1 && entry < Entries ? int(of[entry].size()) : 0; }
+    const char* Name(int entry, int outfit) const { return outfit >= 1 && outfit <= Count(entry) ? of[entry][size_t(outfit) - 1].c_str() : "DEFAULT"; }
+};
+inline bool ReadOutfits(OutfitNames& out) {
+    out = OutfitNames{};
+    std::FILE* f = std::fopen(OutfitsPath().c_str(), "rb");
+    if (!f) return false;
+    char line[96];
+    int version = 0;
+    if (std::fgets(line, sizeof(line), f) && std::sscanf(line, "outfits %d", &version) == 1 && version == OutfitsVersion) {
+        out.loaded = true;
+        while (std::fgets(line, sizeof(line), f)) {
+            char code[8] = "", name[32] = "";
+            int n = 0;
+            if (std::sscanf(line, "%3s %d %31[^\r\n]", code, &n, name) != 3) continue;
+            const int entry = EntryOf(Pack(code));
+            if (entry && n == out.Count(entry) + 1 && n <= MaxOutfits) out.of[entry].push_back(name);     // in order, without a gap
+        }
+    }
+    std::fclose(f);
+    return out.loaded;
 }
 // Bit n: entry n can be chosen (its model file is there). Bit 0 is always set.
 inline uint64_t Installed() {

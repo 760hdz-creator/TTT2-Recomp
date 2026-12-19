@@ -43,7 +43,7 @@ int main() {
         // the emote rides in the flags' upper bits: a build without the wheel sends none and reads a wave
         CHECK(q.emote == 0);
         p.emote = lounge_anim::Dance; lounge_pose::Write(p, wire); CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.emote == lounge_anim::Dance && q.waving && q.seated);
-        CHECK((wire[8] & 3) == 3 && lounge_pose::Differs(p, lounge_pose::Pose{p.position, p.yaw, true, true, 0, p.fighter}));
+        CHECK((wire[8] & 3) == 3 && lounge_pose::Differs(p, lounge_pose::Pose{p.position, p.yaw, true, true, false, 0, p.fighter}));
         p.waving = false; lounge_pose::Write(p, wire); CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.emote == 0 && !q.waving);
         wire[8] = uint8_t(2 | (31 << 2)); CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.waving && q.emote == 0);      // an emote this build does not know
         p.waving = true; p.emote = 0; lounge_pose::Write(p, wire); CHECK(lounge_pose::Read(wire, sizeof(wire), q));
@@ -51,6 +51,12 @@ int main() {
         lounge_pose::Pose far = p; far.position.x = 1e9f; far.yaw = NAN; far.fighter = 0x00FFFFFF;   // nonsense in: clamped, no fighter
         lounge_pose::Write(far, wire); CHECK(lounge_pose::Read(wire, sizeof(wire), q));
         CHECK(std::abs(q.position.x - 327.67f) < .01f && q.yaw == 0 && q.fighter == 0);
+        // an outfit travels in the fighter's top byte; a number past the last outfit (the mobs' own 0x53) is no fighter
+        p.fighter = lounge_fighters::WithOutfit(lounge_fighters::Pack("jin"), 15); lounge_pose::Write(p, wire);
+        CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.fighter == p.fighter && wire[12] == 15 && lounge_pose::Differs(p, lounge_pose::Pose{p.position, p.yaw, true, true, false, 0, lounge_fighters::Pack("jin")}));
+        wire[12] = 16; CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.fighter == 0);
+        wire[12] = 0x53; CHECK(lounge_pose::Read(wire, sizeof(wire), q) && q.fighter == 0);
+        p.fighter = lounge_fighters::Pack("jin");
         lounge_pose::Pose moved = p; moved.position.x += .05f; CHECK(lounge_pose::Differs(p, moved));
         moved = p; moved.fighter = 0; CHECK(lounge_pose::Differs(p, moved));
         CHECK(std::abs(lounge_pose::WrapAngle(3.5f) - (3.5f - 2 * lounge_pose::kPi)) < 1e-5f);
@@ -172,8 +178,15 @@ int main() {
         for (int i = 0; i < Count; ++i) {
             CHECK(Pack(kFighters[i].code) != 0 && EntryOf(Pack(kFighters[i].code)) == i + 1 && CodeOf(i + 1) == Pack(kFighters[i].code));
             for (int j = 0; j < i; ++j) CHECK(Pack(kFighters[i].code) != Pack(kFighters[j].code));
+            CHECK(EntryOf(WithOutfit(Pack(kFighters[i].code), MaxOutfits)) == i + 1 && EntryOf(Pack(kFighters[i].code) | 16u << 24) == 0);
         }
         CHECK(CodeOf(0) == 0 && EntryOf(0) == 0 && EntryOf(Pack("zzz")) == 0 && Pack("ab") == 0 && Pack("abcd") == 0 && Pack(nullptr) == 0);
+        {   // outfits: the model's name, and no outfit for the box figure or past the last
+            char model[8]; ModelOf(WithOutfit(Pack("kaz"), 12), model); CHECK(std::string(model) == "kaz_o12");
+            ModelOf(Pack("kaz"), model); CHECK(std::string(model) == "kaz");
+            CHECK(WithOutfit(0, 3) == 0 && WithOutfit(Pack("kaz"), 16) == Pack("kaz") && WithOutfit(Pack("kaz"), -1) == Pack("kaz"));
+            CHECK(OutfitOf(WithOutfit(Pack("kaz"), 7)) == 7 && FighterOf(WithOutfit(Pack("kaz"), 7)) == Pack("kaz") && WithOutfit(WithOutfit(Pack("kaz"), 7), 0) == Pack("kaz"));
+        }
         char code[4]; Unpack(Pack("kaz"), code); CHECK(std::string(code) == "kaz");
         CHECK(std::string(NameOf(0)) == "DEFAULT FIGURE" && std::string(NameOf(EntryOf(Pack("kaz")))) == "KAZUYA");
         CHECK(step(0, 1, 0) == 1 && step(0, -1, 0) == 3 && step(0, 0, 1) == 4 && step(0, 0, -1) == (Rows - 1) * Columns);
@@ -594,6 +607,10 @@ int main(int argc, char** argv) {
         const auto five = overlay;
         view.fighterSel = 6; Publish(view);
         CHECK(PaintOverlay(overlay, overlaySerial) && overlay != five);
+        const auto six = overlay;                                 // the outfit row: another outfit is another picture
+        view.fighterOutfits = 4; view.fighterOutfit = 1; view.fighterOutfitName = "SCHOOL"; Publish(view);
+        CHECK(PaintOverlay(overlay, overlaySerial) && overlay != six);
+        if (argc > 1) std::ofstream(std::string(argv[1])+"/outfit.bgra", std::ios::binary).write(reinterpret_cast<const char*>(overlay.data()), overlay.size()*4);
         view.fighterMenu = false; Publish(view);
     }
     view.visible = false; Publish(view);
@@ -1003,7 +1020,7 @@ def main():
             result.check_returncode()
         if args.capture and args.paint:
             from PIL import Image
-            for name in ("grid", "grid_ps", "grid_kb", "courtyard", "overlay", "fighters", "wheel", "wheel_kb", "quick", "chat", "screen", "screen_wait", "matches", "full"):
+            for name in ("grid", "grid_ps", "grid_kb", "courtyard", "overlay", "fighters", "outfit", "wheel", "wheel_kb", "quick", "chat", "screen", "screen_wait", "matches", "full"):
                 raw = (Path(folder) / (name + ".bgra")).read_bytes()
                 Image.frombytes("RGBA", (1280, 720), raw, "raw", "BGRA").save(args.work_dir / ("lounge-" + name + ".png"))
 

@@ -481,17 +481,21 @@ public:
             y += 24;
         }
         const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadLT, "G", "Emotes"},
-            {PadLB, "F", "Fighter"}, {PadRB, "C", "Chat"}, {PadY, "Tab", "Cabinets"}};
+            {PadLB, "F", "Avatar"}, {PadRB, "C", "Chat"}, {PadY, "Tab", "Cabinets"}};
         Hints(24, 696, hints, 20);
         outlined = false;
     }
     // The fighter menu: four columns of names over the left of the picture, the avatar shows on the right.
     void Fighters(const View& v) {
         using namespace lounge_fighters;
-        Round(16, 112, 712, 500, 14, Panel, Accent);
-        TextAt(32, 120, 680, std::string("CHOOSE YOUR FIGHTER  /  ") + NameOf(v.fighter), Accent);
+        Round(16, 104, 712, 508, 14, Panel, Accent);
+        TextAt(32, 110, 680, std::string("CHOOSE YOUR FIGHTER  /  ") + NameOf(v.fighter), Accent);
+        // the outfit of the fighter under the cursor: "OUTFIT  < SCHOOL >  2 / 5", counted with the first costume
+        if (v.fighterOutfits > 0)
+            TextAt(32, 138, 680, "OUTFIT   <  " + v.fighterOutfitName + "  >   " + std::to_string(v.fighterOutfit + 1) + " / " + std::to_string(v.fighterOutfits + 1), Text);
+        else TextAt(32, 138, 680, "OUTFIT   " + v.fighterOutfitName, Muted);
         for (int entry = 0; entry < Entries; ++entry) {
-            const int x = 28 + (entry % Columns) * 174, y = 156 + (entry / Columns) * 32;
+            const int x = 28 + (entry % Columns) * 174, y = 168 + (entry / Columns) * 31;
             const bool have = (v.fighterHave >> entry) & 1, selected = entry == v.fighterSel;
             if (selected) Round(x, y, 170, 30, 8, Border, Accent);
             TextAt(x + 8, y + 4, 158, std::string(entry == v.fighter ? "> " : "") + NameOf(entry), selected ? (have ? Accent : Muted) : have ? Text : Border);
@@ -522,7 +526,7 @@ public:
         if (v.chatting) TextAt(after, 617, 1250 - after, "Say: " + v.draft + "_   (Enter: send, Esc: cancel)", Accent);
         else TextAt(after, 617, 1250 - after, v.chat.empty() ? "Nobody has said anything yet." : v.chat, v.chat.empty() ? Muted : Text);
         if (v.fighterMenu) {
-            const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Choose"}, {PadB, "Esc", "Cancel"}};
+            const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadLB, "Q", "Outfit"}, {PadRB, "E", "Outfit"}, {PadA, "Enter", "Choose"}, {PadB, "Esc", "Cancel"}};
             Hints(24, 668, hints);
             TextAt(24, 688, 1232, !v.fighterNote.empty() ? v.fighterNote
                 : v.native ? "Fighter models are read from your own game files. Other players see your fighter if they have its model."
@@ -530,12 +534,12 @@ public:
             return;
         }
         if (v.grid) {
-            const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Sit / Ready"}, {PadX, "X", "Leave"}, {PadLB, "F", "Fighter"},
+            const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Sit / Ready"}, {PadX, "X", "Leave"}, {PadLB, "F", "Avatar"},
                 {PadY, "Tab", "Courtyard"}, {PadB, "Esc", "Back"}};
             Hints(24, 668, hints);
         } else {
             const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadA, "E", "Interact"},
-                {PadLT, "G", "Emotes"}, {PadLB, "F", "Fighter"}, {PadY, "Tab", "Cabinets"}, {PadB, "Esc", "Back"}};
+                {PadLT, "G", "Emotes"}, {PadLB, "F", "Avatar"}, {PadY, "Tab", "Cabinets"}, {PadB, "Esc", "Back"}};
             Hints(24, 668, hints);
         }
         TextAt(24, 688, 1232, v.native ? "Two players alone at a cabinet keep playing until one leaves it. With a queue the winner stays.   F3: metrics"

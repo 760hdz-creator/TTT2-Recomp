@@ -180,6 +180,8 @@ void LoadLocked()
         char fighter[8] = "";
         GetPrivateProfileStringA("Game", "LoungeFighter", "", fighter, sizeof(fighter), ini.c_str());
         g_loungeFighter = int(lounge_fighters::CodeOf(lounge_fighters::EntryOf(lounge_fighters::Pack(fighter))));   // a known code or none
+        // [Game] LoungeOutfit=<n>: the fighter's outfit, 0 (or no entry) its first costume
+        g_loungeFighter = int(lounge_fighters::WithOutfit(uint32_t(g_loungeFighter.load()), GetPrivateProfileIntA("Game", "LoungeOutfit", 0, ini.c_str())));
         lounge_view::state::fighter = uint32_t(g_loungeFighter.load());
     }
     const Graphics d;
@@ -262,6 +264,7 @@ void SaveLocked()
         char fighter[4];
         lounge_fighters::Unpack(uint32_t(g_loungeFighter.load()), fighter);
         WritePrivateProfileStringA("Game", "LoungeFighter", fighter, ini.c_str());
+        WritePrivateProfileStringA("Game", "LoungeOutfit", std::to_string(lounge_fighters::OutfitOf(uint32_t(g_loungeFighter.load()))).c_str(), ini.c_str());
         WritePrivateProfileStringA("Game", "LoungeSpectate", lounge_spectate::state::sending.load() ? "1" : "0", ini.c_str());
     }
     auto put = [&](const char* key, int v) {
@@ -547,7 +550,7 @@ void SetLoungeNative(bool on)
     SetAtomic(g_loungeNative, on ? 1 : 0, 0, 1, "lounge renderer (1 = native)");
     lounge_view::state::nativeWanted = on;
 }
-void SetLoungeFighter(uint32_t packed) { SetAtomic(g_loungeFighter, int(packed & 0xFFFFFF), 0, 0xFFFFFF, "lounge fighter (packed code)"); }
+void SetLoungeFighter(uint32_t packed) { SetAtomic(g_loungeFighter, int(packed & 0x0FFFFFFF), 0, 0x0FFFFFFF, "lounge fighter (packed code and outfit)"); }
 void SetVSync(bool on) { Graphics g = GetGraphics(); g.vsync = on; SetGraphics(g); }
 void SetShadows(bool on) { Graphics g = GetGraphics(); g.shadows = on; SetGraphics(g); }
 // BRIGHTNESS is GRAPHICS SETTINGS' (0..10, 5 unchanged), applied by the presenter's own pass: upstream's gamma-table

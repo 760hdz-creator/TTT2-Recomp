@@ -19,7 +19,8 @@ inline constexpr Mob kMobs[] = {{"nin", "nin_s"}, {"ann", "ann_s"}, {"chr", "chr
 constexpr int Codes = int(sizeof(kMobs) / sizeof(kMobs[0])), Most = 8;
 inline const char* CodeOf(int mob) { return kMobs[mob % Codes].name; }
 inline std::string PathOf(int mob) { return lounge_fighters::Folder() + "/" + kMobs[mob % Codes].code + "_swim.glb"; }
-// a number for the name, apart from every fighter's packed code (those use three bytes)
+// a number for the name, apart from every fighter's packed code (three bytes, and an outfit of at most 15 in the top one);
+// never sent: lounge_fighters::EntryOf does not know it
 inline uint32_t KeyOf(int mob) { return lounge_fighters::Pack(kMobs[mob % Codes].code) | 0x53000000u; }
 inline int Count(const lounge_level::LevelData& level) { return int((std::min)(level.mobs.size(), size_t(Most))); }
 // Adds the level's mobs to the frame's avatars: those for which has(code) is true and for which there is room.
