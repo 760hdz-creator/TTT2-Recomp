@@ -450,14 +450,14 @@ public:
             Centered(cx-72, cy-10, 144, 28, v.wheelSel >= 0 && chosen < Emotes ? kEmotes[chosen].name : "Choose", Text, 0);
             Centered(cx-72, cy+18, 144, 24, std::to_string(v.wheelPage + 1) + " / " + std::to_string(WheelPages), Muted, 3);
         }
-        Round(style == 3 ? 230 : 300, 566, style == 3 ? 820 : 680, 40, 14, Panel, Border);
+        Round(style == 3 ? 230 : chat ? 300 : 240, 566, style == 3 ? 820 : chat ? 680 : 800, 40, 14, Panel, Border);
         if (chat) {
             const Hint hints[] = {{PadLeftStick, "Left / Right", "Choose"}, {NoButton, "1 - 8", "Send"}, {PadA, "Enter", "Send"}, {PadY, "", "Type a line"}, {PadB, "Esc", "Close"}};
             Hints(style == 3 ? 252 : 322, 586, hints, 18);
         } else {
             const Hint hints[] = {{PadLeftStick, "Left / Right", "Choose"}, {PadLT, "", "Let go: play"}, {NoButton, "1 - 8", "Play"}, {PadA, "Enter", "Play"},
-                {PadLB, "Up", "Page"}, {PadRB, "Down", "Page"}, {PadB, "Esc", "Close"}};
-            Hints(style == 3 ? 252 : 322, 586, hints, 18);
+                {PadLB, "Up", "Page"}, {PadRB, "Down", "Page"}, {PadY, "", "Quick chat"}, {PadB, "Esc", "Close"}};
+            Hints(style == 3 ? 252 : 262, 586, hints, 18);
         }
     }
     // The line being typed, in a box of its own.

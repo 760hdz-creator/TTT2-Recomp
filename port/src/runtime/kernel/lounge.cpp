@@ -1416,6 +1416,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
                 if (pressed & 0x0200) close = true;
                 if (pressed & 0x8000) { ui.wheel = false; TypeChat(); return; }
             }
+            else if (pressed & 0x8000) { ui.wheelKind = 1; ui.wheelPad = false; ui.wheelSel = -1; return; }   // Y: the quick chat lines
             else if (const int page = int(bool((hit & DownKey) || (pressed & 0x0200))) - int(bool((hit & UpKey) || (pressed & 0x0100))))
                 ui.wheelPage = (ui.wheelPage + page + lounge_anim::WheelPages) % lounge_anim::WheelPages;
             for (int i = 0; i < lounge_anim::WheelSlices; ++i) if (digitHit & (1u << i)) { ui.wheelSel = i; play = true; }
@@ -1488,7 +1489,9 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     }
     if (pressed & 0x0200)
     {
-        if (view.connected) { ui.wheel = true; ui.wheelKind = 1; ui.wheelPad = false; ui.wheelSel = -1; ui.wheelPage = 0; ui.speed = 0; }
+        // the pad's chat button types a line (the keyboard panel). It opened the quick lines' wheel, which looks like
+        // the emote wheel: that one is now a page of the emote wheel (Y there).
+        if (view.connected) { ui.speed = 0; TypeChat(); }
         return;
     }
     const bool accept = (hit & AcceptKey) || (pressed & kA);

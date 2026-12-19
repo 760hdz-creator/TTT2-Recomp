@@ -635,6 +635,7 @@ namespace profiles { constexpr size_t kMaxName = 24; }
 namespace xlive { uint64_t LocalPeerId() { return 1; } }
 namespace toast { struct Note { std::string title; std::vector<std::string> lines; }; void Show(const Note&, int) {} }
 void XSocketSendLounge(uint64_t, const uint8_t*, size_t) {}
+constexpr int kArenaCapacity = 32, kArenaLobbyCount = 5;     // lounge.h
 @CORE@
 @ACTION@
 #define CHECK(x) do { ++checks; if (!(x)) { std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
@@ -788,6 +789,7 @@ namespace profiles { constexpr size_t kMaxName = 24; }
 namespace xlive { uint64_t LocalPeerId() { return 1; } }
 namespace toast { struct Note { std::string title; std::vector<std::string> lines; }; void Show(const Note&, int) {} }
 void XSocketSendLounge(uint64_t, const uint8_t*, size_t) {}
+constexpr int kArenaCapacity = 32, kArenaLobbyCount = 5;     // lounge.h
 @CORE@
 // the watched match, as lounge_spectate.cpp would report it
 int watched = -1; lounge_spectate::Phase watchPhase = lounge_spectate::Phase::Off;
@@ -796,13 +798,19 @@ void lounge_spectate::StopWatching() { watched = -1; watchPhase = Phase::Off; }
 int lounge_spectate::Watching() { return watched; }
 lounge_spectate::Phase lounge_spectate::Status() { return watchPhase; }
 struct PPCContext {};
+#include <functional>
+int musicVolume = 70, boxes = 0;
+namespace display_settings { int GetLoungeMusicVolume() { return musicVolume; } void SetLoungeMusicVolume(int v) { musicVolume = v; } }
+namespace lounge_music { bool Wanted() { return false; } void SetVolume(int) {} }
+struct SysUiMessageBox { std::string text; std::vector<std::string> buttons; int active = 0, cancel = -1; std::function<void(int)> done; };
+bool SysUiShowMessageBox(SysUiMessageBox) { ++boxes; return true; }
 @UI@
 std::array<bool, 256> keys{};
 uint16_t physical = 0;
 bool front = true;
 int chats = 0, backs = 0;
 namespace menu_host {
-constexpr int SoundCancel = 0;
+constexpr int SoundCancel = 0, SoundDecide = 1, SoundCursor = 2;
 void PlaySound(PPCContext&, uint8_t*, int) {}
 void ShowFrame(PPCContext&, uint8_t*, const char*) { ++backs; }
 }
@@ -869,7 +877,20 @@ int main() {
     keys.fill(false); tick(); front = false; keys[VK_ESCAPE] = true; tick();
     CHECK(backs == 0);
     front = true; tick(); CHECK(backs == 0);
-    keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(backs == 1);
+    // Esc / START open the pause menu; nothing leaves the lounge but its QUIT row. B alone does nothing.
+    keys.fill(false); tick(); ui.pause = 0;      // (the Esc held while the focus came back counted as a press)
+    keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(backs == 0 && ui.pause == 1 && ui.pauseSel == 0);
+    keys.fill(false); tick(); keys[VK_DOWN] = true; tick(); CHECK(ui.pauseSel == 1);
+    keys.fill(false); tick(); keys[VK_RETURN] = true; tick(); CHECK(ui.pause == 2 && ui.pauseSel == 0);      // SETTINGS
+    keys.fill(false); tick(); keys[VK_LEFT] = true; tick(); CHECK(musicVolume == 65);
+    keys.fill(false); tick(); keys[VK_RIGHT] = true; tick(); CHECK(musicVolume == 70);
+    keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(ui.pause == 1 && ui.pauseSel == 1);
+    keys.fill(false); tick(); keys[VK_ESCAPE] = true; tick(); CHECK(ui.pause == 0 && !ui.quit.load() && backs == 0);
+    keys.fill(false); tick(); physical = 0x2000; tick(); CHECK(ui.pause == 0 && backs == 0 && !ui.quit.load());   // B
+    physical = 0; tick(); physical = 0x0010; tick(); CHECK(ui.pause == 1);                                          // START
+    physical = 0; tick(); physical = 0x0002; tick(); physical = 0; tick(); physical = 0x0002; tick(); CHECK(ui.pauseSel == 2);
+    physical = 0; tick(); physical = 0x1000; tick(); CHECK(ui.pause == 0 && ui.quit.load() && backs == 0);       // QUIT THE LOUNGE
+    physical = 0; tick(); ui.quit = false;
     // F3 toggles the metrics overlay on its press only
     keys.fill(false); tick(); keys[VK_F3] = true; tick(); CHECK(lounge_view::state::devOverlay.load());
     tick(); CHECK(lounge_view::state::devOverlay.load());
@@ -996,7 +1017,7 @@ def main():
         source = (KERNEL / "lounge.cpp").read_text(encoding="utf-8-sig")
         # Compile the production state owner unchanged; only the external transport and toast sinks are inert.
         core = source[source.index("constexpr uint8_t kVersion"):source.index("// ---- joining and leaving")]
-        action = source[source.index("void CabinetAction("):source.index("void ViewFrame(")]
+        action = source[source.index("void CabinetAction("):source.index("// START (the keyboard's Esc) is the one way out")]
         checker = HOST.replace("@CORE@", core).replace("@ACTION@", action)
         if args.input:
             ui = source[source.index("struct RowText"):source.index("std::string Two(")]
