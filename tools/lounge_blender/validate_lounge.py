@@ -165,7 +165,7 @@ def main():
     def count(prefix):
         return sum(1 for name in markers if name.startswith(prefix))
 
-    for prefix, wanted in (("CAB_", 20), ("SEAT_", 40), ("BENCH_", 6), ("SPAWN_", 1), ("SCREEN_", 1)):
+    for prefix, wanted in (("CAB_", 20), ("SEAT_", 40), ("BENCH_", L.BENCHES), ("SPAWN_", 1), ("SCREEN_", 1)):
         check(count(prefix) == wanted, "%s markers: %d, wanted exactly %d" % (prefix, count(prefix), wanted))
     for name in L.CAMERAS:
         check("CAM_" + name in markers, "missing CAM_" + name)
@@ -187,7 +187,7 @@ def main():
         expect("CAB_%02d" % (i + 1), *L.cabinet(i))
         for slot in range(2):
             expect("SEAT_%02d_%s" % (i + 1, "AB"[slot]), *L.seat(i, slot))
-    for i in range(6):
+    for i in range(L.BENCHES):
         expect("BENCH_%d" % (i + 1), *L.bench(i))
     expect("SPAWN_main", *L.SPAWN, 0.0)
     expect("SCREEN_featured", *L.SCREEN, math.pi)
@@ -203,9 +203,11 @@ def main():
             if i % 5:
                 prev, _ = pose("CAB_%02d" % i)
                 check(abs(np.linalg.norm(cab - prev) - L.CABINET_PITCH) < 1e-3, "cabinet pitch at %02d is not 3 m" % (i + 1))
-        for i in range(6):
-            position, forward = pose("BENCH_%d" % (i + 1))
-            check(forward[0] * -position[0] > 0.9, "BENCH_%d does not face the courtyard" % (i + 1))
+        for i in range(0, L.BENCHES, 2):                 # a garden bench's two seats: side by side, facing the same way
+            a, fa = pose("BENCH_%d" % (i + 1))
+            b, fb = pose("BENCH_%d" % (i + 2))
+            check(fa @ fb > 0.99 and abs((b - a) @ fa) < 1e-3 and abs(np.linalg.norm(b - a) - 2 * L.BENCH_SIDE) < 1e-3,
+                  "BENCH_%d and BENCH_%d are not side by side on one bench" % (i + 1, i + 2))
         spawn, spawn_forward = pose("SPAWN_main")
         screen, screen_forward = pose("SCREEN_featured")
         check(spawn_forward[2] > 0.99, "spawn does not face +Z")
@@ -295,7 +297,7 @@ def main():
                 ux, uz = sx + math.sin(yaw) * 0.8, sz + math.cos(yaw) * 0.8
                 g = level.ground(ux, uz, sy + 0.5)
                 check(g is not None and not level.blocked(ux, g, uz), "standing up from seat %02d%s lands in a blocker" % (i + 1, "AB"[slot]))
-        for i in range(6):
+        for i in range(L.BENCHES):
             x, y, z, yaw = L.bench(i)
             reachable(x, z, 1.5, "bench %d" % (i + 1))
             ux, uz = x + math.sin(yaw) * 1.1, z + math.cos(yaw) * 1.1

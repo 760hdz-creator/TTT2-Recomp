@@ -318,13 +318,7 @@ def build():
         for i, (px, pz, ph) in enumerate(L.PINES):
             pine(coll, m, "pine%+d_%d" % (side, i), side * px, 0.6 if pz > 0 else 0.5, pz, ph)
 
-    # benches
-    for side in (-1, 1):
-        zc = (L.BENCH_Z[0] + L.BENCH_Z[-1]) / 2
-        c.place("bench%+d.seat" % side, c.box_mesh("bench_seat", m["wood"], 0.7, 0.45, 4.4), (side * (L.BENCH_X + 0.1), 0, zc), coll=coll)
-        c.place("bench%+d.back" % side, c.box_mesh("bench_back", m["wood"], 0.12, 0.55, 4.4), (side * (L.BENCH_X + 0.5), 0.45, zc), coll=coll)
-
-    # garden benches (to look at: the seats of the lounge are the two long benches above): slats on iron ends
+    # garden benches, the lounge's seats (the BENCH_ markers, layout.bench): slats on iron ends
     iron = c.material("M_bench_iron", (0.03, 0.03, 0.04), roughness=0.5, metallic=0.8, surface="metal")
     slats = c.boxes_mesh("garden_bench_slats", m["wood"],
                          [(2.0, 0.035, 0.11, 0, 0.44, dz) for dz in (-0.14, 0.0, 0.14, 0.28)]

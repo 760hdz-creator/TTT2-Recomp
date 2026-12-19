@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace lounge_level {
-constexpr int Cabinets = 20, Seats = 40, Benches = 6;
+constexpr int Cabinets = 20, Seats = 40, Benches = 16;      // bench seats: two on each of the level's eight garden benches
 constexpr float Pi = 3.14159265f;
 struct Vec3 {
     float x = 0, y = 0, z = 0;
@@ -78,8 +78,8 @@ inline const LevelData& Fallback() {
                 l.seats[i * 2 + s] = {p, l.cabinets[i].yaw + Pi};
             }
         }
-        for (int i = 0; i < Benches; ++i)
-            l.benches[i] = {{i < 3 ? -18.0f : 18.0f, .5f, -4.0f + (i % 3) * 2.0f}, i < 3 ? Pi / 2 : -Pi / 2};
+        for (int i = 0; i < Benches; ++i)                // six places, three a side; the rest lie on the same six
+            l.benches[i] = {{i % 6 < 3 ? -18.0f : 18.0f, .5f, -4.0f + (i % 3) * 2.0f}, i % 6 < 3 ? Pi / 2 : -Pi / 2};
         l.spawn = {{0, 0, -28}, 0};
         l.screen = {{0, 4, 23.5f}, Pi};
         return l;

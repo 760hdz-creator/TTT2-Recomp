@@ -210,6 +210,11 @@ Background, only if needed: `FIGHTING_LOUNGE_TECHNICAL_AUDIT.md`.
     gold edges inside a toothed ring, a ring of knots and an eight-pointed star. The lounge's crest lies on its
     middle; with the player's logo (`game_art.png`) the logo lies there instead, 3.2 m wide, top to the north.
     Level now: 168 meshes, 1,895 instances, 153,740 triangles.
+  - **Garden benches are the seats, the pool moved** (2026-12-19): the two long benches by the side walls are gone.
+    Sitting is on the eight garden benches, two seats each: `BENCH_1` .. `BENCH_16` (`layout.bench`,
+    `lounge_level::Benches` = 16; the loader reads two-digit numbers). The hot pool moved from (26.6, 4.0), where it
+    stood 0.7 m from a tree ring and 1.2 m from the cabinets' posts and players got stuck, to the open middle of
+    the east side at (24.5, -1.5). Level now: 197 meshes, 2,038 instances, 218,024 triangles, 105 blockers.
   - **Hot pool with mobs** (2026-12-15, `generate_jacuzzi.py`, `lounge_mobs.h`): a round stone tub (inner radius
     1.75 m) with a wooden rim, a step, lamps under the water, a towel rack and a teal light, on the east side
     at (26.6, 4.0) between the long bench and cabinets 11-15; two blockers. The water is a disc and the steam

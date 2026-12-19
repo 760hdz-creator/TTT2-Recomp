@@ -128,5 +128,3 @@ def build():
         block("COL_bed_n_" + tag, coll, x0, x1, 0, 4, 13.35, 23.65)
         x0, x1 = sorted((side * 9.15, side * 31.65))
         block("COL_bed_s_" + tag, coll, x0, x1, 0, 3, -19.65, -14.35)
-        x0, x1 = sorted((side * (L.BENCH_X - 0.25), side * (L.BENCH_X + 0.6)))
-        block("COL_bench_" + tag, coll, x0, x1, 0, 1.0, L.BENCH_Z[0] - 0.75, L.BENCH_Z[-1] + 0.75)

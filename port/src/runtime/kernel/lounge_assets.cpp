@@ -325,7 +325,9 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error, bool wan
             seenSeat[i * 2 + slot] = true; ++seats;
             level.seats[size_t(i * 2 + slot)] = {position, yaw};
         } else if (StartsWith(name, "BENCH_")) {
-            const int i = name.size() == 7 ? name[6] - '1' : -1;
+            int i = -1;                                  // BENCH_1 .. BENCH_16: one or two digits
+            if (name.size() == 7 && name[6] >= '1' && name[6] <= '9') i = name[6] - '1';
+            else if (name.size() == 8 && name[6] >= '1' && name[6] <= '9' && name[7] >= '0' && name[7] <= '9') i = (name[6] - '0') * 10 + (name[7] - '0') - 1;
             if (i < 0 || i >= lounge_level::Benches || seenBench[i]) { error = "bad or repeated marker " + name; return false; }
             seenBench[i] = true; ++benches;
             level.benches[size_t(i)] = {position, yaw};
@@ -400,7 +402,7 @@ bool LoadGlb(const std::string& path, Scene& scene, std::string& error, bool wan
     }
     if (cabinets != lounge_level::Cabinets || seats != lounge_level::Seats || benches != lounge_level::Benches || spawns != 1 || screens != 1) {
         char text[160];
-        std::snprintf(text, sizeof(text), "level markers: %d CAB_ (20), %d SEAT_ (40), %d BENCH_ (6), %d SPAWN_ (1), %d SCREEN_ (1)", cabinets, seats, benches, spawns, screens);
+        std::snprintf(text, sizeof(text), "level markers: %d CAB_ (20), %d SEAT_ (40), %d BENCH_ (16), %d SPAWN_ (1), %d SCREEN_ (1)", cabinets, seats, benches, spawns, screens);
         error = text;
         return false;
     }

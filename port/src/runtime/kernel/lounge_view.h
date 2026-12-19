@@ -35,7 +35,7 @@ inline int NearestCabinet(Vec3 p) {
 inline int NearestBench(Vec3 p) {
     const float reach = lounge_level::Active().benchRadius;
     int nearest = -1; float distance = reach * reach;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < lounge_level::Benches; ++i)
         if (float d = DistanceSq(p, BenchPosition(i)); d < distance) { distance = d; nearest = i; }
     return nearest;
 }

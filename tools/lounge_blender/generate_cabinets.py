@@ -116,7 +116,7 @@ def build():
             c.marker("SEAT_%02d_%s" % (i + 1, "AB"[slot]), (sx, sy, sz), syaw, mark)
             for name, mesh, height in stool:
                 c.place("stool%02d%s.%s" % (i + 1, "AB"[slot], name), mesh, (sx, height, sz), coll=coll)
-    for i in range(6):
+    for i in range(L.BENCHES):
         x, y, z, yaw = L.bench(i)
         c.marker("BENCH_%d" % (i + 1), (x, y, z), yaw, mark)
     return len(parts), len({mesh.name for _, mesh, _, _ in parts})

@@ -84,8 +84,11 @@ int main(int argc, char** argv) {
         CHECK(Dot(level.cabinets[i].position - a, lounge_level::Forward(level.seats[i*2].yaw)) > .5f);   // and they face it
         CHECK(a.x < b.x && std::abs(a.y - .55f) < 1e-3f);
     }
-    for (int i = 0; i < 6; ++i)
-        CHECK(lounge_level::Forward(level.benches[i].yaw).x * -level.benches[i].position.x > .9f);       // benches face the courtyard
+    for (int i = 0; i < lounge_level::Benches; i += 2) {                                               // a bench's two seats: side by side
+        const Vec3 across = level.benches[i+1].position - level.benches[i].position;
+        CHECK(std::abs(level.benches[i].yaw - level.benches[i+1].yaw) < 1e-3f && std::abs(std::sqrt(Dot(across, across)) - .9f) < 1e-3f);
+        CHECK(std::abs(Dot(across, lounge_level::Forward(level.benches[i].yaw))) < 1e-3f);
+    }
     CHECK(Dot(level.spawn.position - level.screen.position, lounge_level::Forward(level.screen.yaw)) > 10);
     CHECK(level.sun.forward.y < -.3f && std::abs(level.lights[0].color.x - 1) < 1e-3f && level.lights[0].value > 1 && level.lights[0].radius > 1);
     for (const auto& camera : level.cameras) CHECK(std::abs(Len(camera.forward) - 1) < 1e-3f && camera.value == 55);
@@ -153,7 +156,7 @@ int main(int argc, char** argv) {
         CHECK(scene.level.lights.size() == 15);
         CHECK(scene.level.mobs.size() == 4);                // the pool's mobs sit inside its blocker, facing its middle
         for (const auto& mob : scene.level.mobs) {
-            const lounge_level::Vec3 to = lounge_level::Vec3{26.6f, mob.position.y, 4.0f} - mob.position, facing = lounge_level::Forward(mob.yaw);
+            const lounge_level::Vec3 to = lounge_level::Vec3{24.5f, mob.position.y, -1.5f} - mob.position, facing = lounge_level::Forward(mob.yaw);
             CHECK(lounge_level::Dot(to, facing) > 1.2f && mob.position.y > 0 && mob.position.y < .3f);
         }
         { int water = 0, steam = 0, flame = 0;
