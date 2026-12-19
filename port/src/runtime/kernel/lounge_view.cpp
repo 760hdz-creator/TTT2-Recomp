@@ -88,7 +88,7 @@ public:
     }
     // ---- button glyphs: drawn for the controller in use (View::prompts), or a key cap for the keyboard.
     // The buttons are named as on an Xbox pad; a PlayStation pad shows its own shapes and names for the same button.
-    enum Button { PadA, PadB, PadX, PadY, PadLB, PadRB, PadBack, PadDpad, PadRightStick, PadLeftStick, PadLT, PadRT, NoButton };
+    enum Button { PadA, PadB, PadX, PadY, PadLB, PadRB, PadBack, PadStart, PadDpad, PadRightStick, PadLeftStick, PadLT, PadRT, NoButton };
     struct Hint { Button button; const char* key; const char* label; };   // key: the keyboard's key for it ("" = none)
     static constexpr COLORREF GlyphBack = RGB(34, 44, 58), GlyphEdge = RGB(96, 116, 136);
     // Draws the glyph with its left edge at x, centred on y; returns its width.
@@ -133,6 +133,7 @@ public:
         }
         const char* name = button == PadLB ? (ps ? "L1" : "LB") : button == PadRB ? (ps ? "R1" : "RB")
             : button == PadLT ? (ps ? "L2" : "LT") : button == PadRT ? (ps ? "R2" : "RT")
+            : button == PadStart ? (ps ? "OPTIONS" : "START")
             : style == 1 ? "SHARE" : style == 2 ? "CREATE" : "BACK";
         const int w = (std::max)(30, TextWidth(name, 3) + 14);
         Round(x, y-11, w, 22, 11, GlyphBack, GlyphEdge);
@@ -481,7 +482,7 @@ public:
             y += 24;
         }
         const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadLT, "G", "Emotes"},
-            {PadLB, "F", "Avatar"}, {PadRB, "C", "Chat"}, {PadY, "Tab", "Cabinets"}};
+            {PadLB, "F", "Avatar"}, {PadRB, "C", "Chat"}, {PadY, "Tab", "Cabinets"}, {PadStart, "Esc", "Quit"}};
         Hints(24, 696, hints, 20);
         outlined = false;
     }
@@ -535,11 +536,11 @@ public:
         }
         if (v.grid) {
             const Hint hints[] = {{PadDpad, "Arrows", "Select"}, {PadA, "Enter", "Sit / Ready"}, {PadX, "X", "Leave"}, {PadLB, "F", "Avatar"},
-                {PadY, "Tab", "Courtyard"}, {PadB, "Esc", "Back"}};
+                {PadY, "Tab", "Courtyard"}, {PadStart, "Esc", "Quit"}};
             Hints(24, 668, hints);
         } else {
             const Hint hints[] = {{PadLeftStick, "WASD", "Move"}, {PadRT, "Shift", "Run"}, {PadRightStick, "Left / Right", "Camera"}, {PadA, "E", "Interact"},
-                {PadLT, "G", "Emotes"}, {PadLB, "F", "Avatar"}, {PadY, "Tab", "Cabinets"}, {PadB, "Esc", "Back"}};
+                {PadLT, "G", "Emotes"}, {PadLB, "F", "Avatar"}, {PadY, "Tab", "Cabinets"}, {PadStart, "Esc", "Quit"}};
             Hints(24, 668, hints);
         }
         TextAt(24, 688, 1232, v.native ? "Two players alone at a cabinet keep playing until one leaves it. With a queue the winner stays.   F3: metrics"

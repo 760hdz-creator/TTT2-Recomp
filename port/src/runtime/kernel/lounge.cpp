@@ -811,6 +811,7 @@ struct Ui
     uint16_t prev = 0, repeatKey = 0;
     int64_t repeatAt = 0;
     std::atomic<uint16_t> mask{ 0xFFFF };
+    std::atomic<bool> quit{ false };                      // the player answered QUIT to AskQuit's window
     bool typing = false;
     bool grid = true, overlayInput = false;
     bool courtyardShown = false;                          // this stay in the lounge has opened the courtyard by itself
@@ -1117,6 +1118,19 @@ void CabinetStage(int step)
     Request(w);
 }
 
+// START (the keyboard's Esc) is the one way out of the lounge, and it asks first: B does not leave, so a press too
+// many while closing a menu or leaving a cabinet cannot drop the player out. The answer is taken by PageFrame.
+void AskQuit(PPCContext& ctx, uint8_t* base)
+{
+    SysUiMessageBox box;
+    box.text = "Quit the lounge?";
+    box.buttons = { "QUIT", "STAY" };
+    box.active = 1;
+    box.cancel = 1;
+    box.done = [](int choice) { if (choice == 0) ui.quit = true; };
+    if (SysUiShowMessageBox(std::move(box))) menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
+}
+
 void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
 {
     enum : uint32_t { UpKey=1, DownKey=2, LeftKey=4, RightKey=8, AcceptKey=16, BackKey=32,
@@ -1414,14 +1428,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     // M / the right stick's click: the next stage of this player's cabinet; N / the left stick's click: the one before
     if ((hit & StageNextKey) || (pressed & 0x0080)) CabinetStage(1);
     else if ((hit & StagePrevKey) || (pressed & 0x0040)) CabinetStage(-1);
-    if (back)
-    {
-        if (!ui.grid) { ui.grid = true; return; }
-        menu_host::PlaySound(ctx, base, menu_host::SoundCancel);
-        lounge_view::Publish({});
-        menu_host::ShowFrame(ctx, base, LeaveFrame());
-        return;
-    }
+    if ((hit & BackKey) || (pressed & kStart)) { AskQuit(ctx, base); return; }       // Esc / START; B does nothing here
     // Chat stays in the lounge: the keyboard types a line here, the pad picks one of the quick lines from a wheel.
     if (hit & ChatKey)
     {
@@ -1582,6 +1589,13 @@ void PageFrame(PPCContext& ctx, uint8_t* base)
             std::fprintf(stderr, "[lounge] input %s (typing %d, box %d, window %d, walk %d)\n", now ? "held" : "free", now & 1, now >> 1 & 1, now >> 2 & 1, now >> 3 & 1);
         held = now;
     }
+    if (idle && ui.quit.exchange(false))                  // QUIT in AskQuit's window: out of the lounge
+    {
+        menu_host::PlaySound(ctx, base, menu_host::SoundCancel);
+        lounge_view::Publish({});
+        menu_host::ShowFrame(ctx, base, LeaveFrame());
+        return;
+    }
     if (lounge_view::Available() && ui.walk == Walk::None)
     {
         ViewFrame(ctx, base, pressed, idle);
@@ -1598,12 +1612,7 @@ void PageFrame(PPCContext& ctx, uint8_t* base)
             std::lock_guard l(g_m);
             phase = g.phase;
         }
-        if (pressed & kB)
-        {
-            // the page's own B does nothing (MEASURED 2026-10-24): back to the ONLINE MODE menu from here
-            menu_host::PlaySound(ctx, base, menu_host::SoundCancel);
-            menu_host::ShowFrame(ctx, base, LeaveFrame());
-        }
+        if (pressed & kStart) AskQuit(ctx, base);         // the page's own B does nothing (MEASURED 2026-10-24)
         else if (entry == 0 && (pressed & kA))
         {
             menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
@@ -1631,7 +1640,7 @@ void PageFrame(PPCContext& ctx, uint8_t* base)
     }
     DrawPage(ctx, base, force);
     // on the way to a match the page leaves the buttons alone: the walk's pulses only reach an unmasked game
-    ui.mask = ui.walk != Walk::None ? uint16_t(0xFFFF) : uint16_t(0xFFFF & ~kA & ~kB & ~kX & ~(c == kRows - 1 ? kDown : 0) & ~(c == 0 ? kUp : 0));
+    ui.mask = ui.walk != Walk::None ? uint16_t(0xFFFF) : uint16_t(0xFFFF & ~kA & ~kB & ~kX & ~kStart & ~(c == kRows - 1 ? kDown : 0) & ~(c == 0 ? kUp : 0));
 }
 
 // ---- a cabinet match that will not start (main thread)
@@ -2876,6 +2885,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
             ui.top = 0;
             ui.prev = HostControllerButtons();           // the A that opened the page is not ours
             ui.overlayInput = false;
+            ui.quit = false;
             ui.viewTickMs = 0;
             {
                 std::lock_guard l(g_m);
