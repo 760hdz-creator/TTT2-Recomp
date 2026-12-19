@@ -28,6 +28,7 @@ struct Options
     std::string gameProtocol;                 // e.g. "ttt2-port-7-rollback"
     std::string clientVersion;
     std::string knownServersFile;             // pinned server keys (trust on first use)
+    std::string pinnedKey;                    // the key this server must have (64 hex digits); "" = the file decides
     int timeoutMs = 8000;
 };
 

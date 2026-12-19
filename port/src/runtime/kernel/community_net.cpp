@@ -554,11 +554,18 @@ bool Client::Connect(const Options& opts, Welcome& welcome, std::string& error)
                           [&](const uint8_t (&fp)[32]) {
                               fingerprint = Hex(fp, 32);
                               std::memcpy(fingerprintBytes, fp, 32);
-                              pin = opts.knownServersFile.empty() ? Pin::New : CheckPin(opts.knownServersFile, server, fingerprint);
+                              if (!opts.pinnedKey.empty()) pin = fingerprint == opts.pinnedKey ? Pin::Match : Pin::Mismatch;
+                              else pin = opts.knownServersFile.empty() ? Pin::New : CheckPin(opts.knownServersFile, server, fingerprint);
                               return pin != Pin::Mismatch;
                           },
                           error))
             break;
+        if (pin == Pin::Mismatch && !opts.pinnedKey.empty())
+        {
+            error = "This is not the official server: its identity is not the one built into the game. "
+                    "Check your connection, or update the game.";
+            return false;
+        }
         if (pin == Pin::Mismatch)
         {
             error = "This server's identity has changed since you last played on it. It may be a different server - "

@@ -122,6 +122,32 @@ struct Store
 uint64_t NowUnix() { return uint64_t(std::time(nullptr)); }
 bool Active(const Ban& b) { return !b.until || b.until > NowUnix(); }
 
+// The official server. Its address before it had a name is taken for it (a list saved by a test build).
+constexpr const char* kOfficialAddress = "ttt2.8gramlabs.com";
+constexpr const char* kOfficialOldAddress = "129.80.79.6";
+constexpr const char* kOfficialName = "8gram Labs Official";
+constexpr const char* kOfficialKey = "98356adccc01ebfc602d1563a444a2237fbc13f790e629deaa19fccdfd87ca46";
+
+std::string OfficialAddress()
+{
+    if (const char* e = std::getenv("TTT2_OFFICIAL_SERVER")) return e;
+    return kOfficialAddress;
+}
+
+// The official server first in the list, whatever the file says.
+void PlaceOfficial()
+{
+    const std::string official = OfficialAddress();
+    if (official.empty()) return;
+    Saved entry{ official, kOfficialName, "" };
+    const auto same = [&](const std::string& a) { return SameAddress(a, official) || SameAddress(a, kOfficialOldAddress); };
+    for (const Saved& s : g_store.servers)
+        if (same(s.address)) { if (!s.name.empty()) entry.name = s.name; entry.password = s.password; }
+    std::erase_if(g_store.servers, [&](const Saved& s) { return same(s.address); });
+    g_store.servers.insert(g_store.servers.begin(), entry);
+    if (!g_store.current.empty() && same(g_store.current)) g_store.current = official;
+}
+
 void Load()
 {
     if (g_store.loaded) return;
@@ -164,6 +190,7 @@ void Load()
                                          [&](const Saved& s) { return !community::ParseAddress(s.address, host, port); }),
                           g_store.servers.end());
     std::erase_if(g_store.bans, [](const Ban& b) { return b.address.empty() || !Active(b); });
+    PlaceOfficial();
     std::fprintf(stderr, "[servers] %zu saved, network %s (%s)\n", g_store.servers.size(),
                  g_store.current.empty() ? "STEAM" : g_store.current.c_str(), FilePath().c_str());
 }
@@ -473,6 +500,14 @@ Target& TargetOf(const std::string& address)
 
 } // namespace
 
+std::string Official() { return OfficialAddress(); }
+bool IsOfficial(const std::string& address)
+{
+    const std::string official = OfficialAddress();
+    return !official.empty() && SameAddress(address, official);
+}
+const char* OfficialKey() { return kOfficialKey; }
+
 std::vector<Saved> List()
 {
     std::lock_guard l(g_mutex);
@@ -506,6 +541,7 @@ bool Save(const Saved& server)
 
 void Remove(const std::string& address)
 {
+    if (IsOfficial(address)) return;
     std::lock_guard l(g_mutex);
     Load();
     const size_t before = g_store.servers.size();

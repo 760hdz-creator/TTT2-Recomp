@@ -742,6 +742,7 @@ RowText TextOf(const Entry& e)
     if (connecting) r.value = "CONNECTING";
     std::string help;
     if (e.kind == Entry::Kind::Lan) help = "On your local network. ";
+    if (e.kind == Entry::Kind::Saved && server_list::IsOfficial(e.address)) help = "Official. ";
     if (e.live.state == server_list::State::Answered)
     {
         if (Compatible(i)) help += Playing(i) + ". ";
@@ -865,7 +866,8 @@ void ListFrame(PPCContext& ctx, uint8_t* base, bool windowFree)
             else if ((pressed & kX) && entry.kind == Entry::Kind::Saved)
             {
                 menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
-                RemoveServer(entry);
+                if (server_list::IsOfficial(entry.address)) Info("The official server stays in your list.");
+                else RemoveServer(entry);
             }
         }
     }

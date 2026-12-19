@@ -24,7 +24,14 @@ struct Saved
     std::string password;                 // "" = none; stored encrypted for this Windows user
 };
 
-// The saved servers, in the player's order.
+// The official server (8gram Labs): always in the list, first, and it stays there (Remove leaves it). Its key is
+// built in (OfficialKey: no trust on first use). TTT2_OFFICIAL_SERVER = another address for tests, empty = none.
+std::string Official();
+bool IsOfficial(const std::string& address);
+// The official server's key: SHA-256 of its public key, 64 hex digits (community::Options::pinnedKey).
+const char* OfficialKey();
+
+// The saved servers, in the player's order (the official one first).
 std::vector<Saved> List();
 // Adds a server or updates the one with the same address; false when the list is full or the address is not one.
 bool Save(const Saved& server);
