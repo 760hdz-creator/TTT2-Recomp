@@ -469,7 +469,21 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
         // in the tub the view starts over its wall (the blocker around it is 1.4 high: from inside it the camera
         // would be pulled all the way in)
         const Vec3 head = me.position + Vec3{0, local.pool >= 0 ? 1.65f : me.seated ? 1.1f : 1.55f, 0};
-        const Vec3 back = lounge_level::Forward(local.cameraYaw) * -1.0f;
+        // in the tub the view's direction is the spot's: on the side of a cabinet bank the camera would sit under
+        // the bank's roof, so the view turns aside (as little as it takes) to where the sky is over the camera
+        static float poolTurn = 0;
+        float turn = 0;
+        if (local.pool >= 0 && g_load) {
+            static const float kTurns[] = {0, .6f, -.6f, 1.2f, -1.2f};
+            for (const float t : kTurns) {
+                const Vec3 at = head + lounge_level::Forward(local.cameraYaw + t) * -5.4f + Vec3{0, 1.7f, 0};
+                const float a[3] = {at.x, at.y, at.z}, b[3] = {at.x, at.y + 8.0f, at.z};
+                if (lounge_assets::SightClear(g_load->scene, a, b) >= 1.0f) { turn = t; break; }
+            }
+        }
+        poolTurn += (turn - poolTurn) * (1 - std::exp(-4 * cameraDt));
+        if (local.pool < 0) poolTurn = 0;
+        const Vec3 back = lounge_level::Forward(local.cameraYaw + poolTurn) * -1.0f;
         const Vec3 wanted = head + back * 5.4f + Vec3{0, 1.7f, 0};
         frame.eye = sight(head, wanted, true);
         frame.target = head + back * -4.0f + Vec3{0, .2f, 0};

@@ -144,12 +144,18 @@ ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around 
 | Leave the seat | **X** | **Square** | `X` |
 | At the big screen: choose a match, then full screen | **A** | **Cross** | `E` |
 | At the big screen: change the match | **X** | **Square** | `X` |
+| At the hot tub: get in (move to get out) | **A** | **Cross** | `E` |
+| Seated at a cabinet: choose the stage | Click the left / right stick | Click the left / right stick | `N` / `M` |
+| In the fighter menu: change the outfit | **LB** / **RB** | **L1** / **R1** | `Q` / `E` |
 
 - **Your fighter as your avatar:** pick one of 54 fighters in the fighter menu. The game builds the models from your own installed game files the first time you open the lounge. Each fighter can be picked as soon as it lights up. It takes about a minute on a fast PC and 360 MB in `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars`, and it pauses while the lounge is closed. A player whose fighter isn't built on your PC yet is drawn as a block figure until it is.
 - **Cabinets:** both seated players press Ready, the match starts. The winner stays, the loser goes to the back of the queue. Two players alone at a cabinet keep playing each other until one leaves.
 - **Same fighters next match:** a cabinet remembers the fighters you picked. **BACK** / `R` before the match lets you pick again.
 - **Watch a match on the big screen:** walk up to the screen, pick a cabinet where a match is being played, and it shows live on the screen or over your whole view. There is no sound. The video comes from a fighter's game, which sends it to up to four viewers (about 1 Mbps each at most). `LoungeSpectate=0` under `[Game]` in `settings.ini` stops your game from sending. The fighters need 0.2.23 too.
-- **Also in the courtyard:** benches to sit on and a hot pool.
+- **Outfits:** in the fighter menu, change the outfit of the fighter under the cursor. They are the fighter's own costumes from your game files, built the first time you pick one. Players on 0.2.23 or older see an outfit wearer as a block figure.
+- **Stage:** seated players choose the stage their cabinet's match is played on.
+- **Ratings:** on the official server ("8gram Labs Official" under ONLINE MODE > SERVER) cabinet matches are rated and shown on https://ranked.8gramlabs.com, with who is in the lounge right now.
+- **Also in the courtyard:** benches to sit on and a hot tub you can sit in.
 - The old lounge list is still there: `LoungeRenderer=legacy` under `[Game]` in `settings.ini`. Linux uses the list for now.
 
 ## Custom music (TEKKEN TUNES)
@@ -173,6 +179,14 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.24
+
+- **The official 8gram Labs server is built in:** ONLINE MODE > SERVER lists "8gram Labs Official" first. The default network is still STEAM.
+- **Ratings site: https://ranked.8gramlabs.com.** Matches played on the official server are rated (Glicko-2): leaderboards, player pages, matches, fighters and the Fighting Lounge live. Ranked Match results go to the ranked board, lounge cabinet matches to the lounge board. Matches on the Steam network are not recorded.
+- **Fighting Lounge (beta):** entered through the game's own WORLD ARENA mode, outfits for your avatar, seats in the hot tub, a stage choice at the cabinets, and the controller works while another window has the focus. See [Fighting Lounge (beta)](#fighting-lounge-beta).
+- Not tested yet: a rated Ranked Match between two PCs, and the lounge between two Steam accounts through the official server.
+- Online play is unchanged: 0.2.24 meets 0.2.12 to 0.2.23 players. Linux keeps the 0.2.17 build.
 
 ## What's new in 0.2.23
 
