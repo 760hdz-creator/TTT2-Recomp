@@ -1116,6 +1116,20 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     // and never to the keyboard, which is another window's
     static const bool padOnly = [] { const char* e = std::getenv("TTT2_LOUNGE_PAD_ONLY"); return e && *e == '1'; }();
     const bool focused = padOnly || pid == GetCurrentProcessId();
+    {
+        // which window has the focus when it is not the game's, logged when it changes: the lounge ignores the pad and
+        // the keys then, and the log says whose window it was
+        static DWORD was = ~0u;
+        const DWORD other = pid == GetCurrentProcessId() ? 0 : pid;
+        if (other != was)
+        {
+            char title[96] = {}, cls[64] = {};
+            if (HWND front = GetForegroundWindow()) { GetWindowTextA(front, title, sizeof(title)); GetClassNameA(front, cls, sizeof(cls)); }
+            if (other) std::fprintf(stderr, "[lounge] focus lost to process %lu (window class \"%s\", title \"%s\")\n", other, cls, title);
+            else if (was != ~0u) std::fprintf(stderr, "[lounge] focus back\n");
+        }
+        was = other;
+    }
     auto down = [&](int key) { return focused && !padOnly && (GetAsyncKeyState(key) & 0x8000) != 0; };
     const int vk[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_TAB, 'X', 'C', 'E', 'Q', 'G', 'F', 'R', 'M', 'N'};
     uint32_t held = 0;
@@ -1149,9 +1163,11 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     const float dt = ui.viewTickMs ? float(now - ui.viewTickMs) / 1000.0f : 0;
     ui.viewTickMs = now;
     if (!ui.overlayInput) pressed = 0;
-    ui.overlayInput = idle && focused;
+    // The pad works without the focus, as it does in the rest of the game (the keyboard does not: `down` above). A
+    // lounge that asked for the focus ignored the pad after the player had clicked or typed in another window.
+    ui.overlayInput = idle;
     ui.mask = idle ? 0 : uint16_t(0xFFFF);
-    if (!idle || !focused) return;
+    if (!idle) return;
     auto view = LoungeView();
     // into the lounge: straight to the courtyard when it is drawn (the cabinet list is one button away)
     // (once per stay, as soon as both the lounge and the courtyard's renderer are there)
