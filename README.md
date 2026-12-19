@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src=".github/assets/banner.png" width="820" alt="TTT2 Recomp by 8gram Labs">
-
 # TTT2 Recomp
 
 **Tekken Tag Tournament 2 (Xbox 360) running natively on Windows and Linux. No emulator.**
@@ -33,6 +31,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [Linux (beta)](#linux-beta)
 - [Controllers](#controllers)
 - [Fighting Lounge (beta)](#fighting-lounge-beta)
+- [Ratings site](#ratings-site)
 - [Custom music (TEKKEN TUNES)](#custom-music-tekken-tunes)
 - [All patch notes](#all-patch-notes)
 - [Reporting bugs](#reporting-bugs)
@@ -122,23 +121,22 @@ Settings, in the `[Input]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 <a id="fighting-lounge-beta"></a>
 ## Fighting Lounge (beta)
 
-ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around in it, see the other players, and sit down at one of 20 arcade cabinets to play them.
+ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in it, see the other players, and sit down at one of 20 arcade cabinets to play them.
 
-![The Fighting Lounge courtyard: the stage with the featured match screen](.github/assets/lounge-courtyard.jpg)
+**How it works**
 
-![A bank of five cabinets in the Fighting Lounge, with two players](.github/assets/lounge-cabinets.jpg)
+1. Open ONLINE MODE > FIGHTING LOUNGE, choose 8GRAM LABS SERVER and pick one of five lobbies. Each holds 32 players, and the list shows how many are in each.
+2. Walk to a cabinet and sit down. When both seated players press Ready, the match starts. The winner stays, the loser goes to the back of the queue.
+3. After the match you walk back into the lounge by yourself.
+4. **START** (`Esc`) opens the pause menu: RESUME, RESPAWN (if you get stuck), SETTINGS and QUIT THE LOUNGE. It is the only way out: the back button no longer leaves.
+
+![The lobby list: five lobbies, each showing its players of 32](.github/assets/lounge-lobbies.jpg)
 
 ![The hot tub in the open east side of the courtyard, with the cabinets behind it](.github/assets/lounge-hot-tub.jpg)
 
 ![A player sitting on one of the garden benches](.github/assets/lounge-bench.jpg)
 
 ![The lounge's pause menu: RESUME, RESPAWN, SETTINGS, QUIT THE LOUNGE](.github/assets/lounge-pause-menu.jpg)
-
-![The pause menu's settings: a music volume slider](.github/assets/lounge-settings.jpg)
-
-![The lobby list: five lobbies, each showing its players of 32](.github/assets/lounge-lobbies.jpg)
-
-![The ratings site: players online, the five lobbies, top players and latest matches](.github/assets/ranked-site.jpg)
 
 > [!NOTE]
 > **This is a beta.** Controller controls are new and little tested: please [report](#reporting-bugs) what doesn't work.
@@ -149,14 +147,16 @@ ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around 
 | Run | Hold **RT**, or click the left stick | Hold **R2**, or click the left stick | Hold `Shift` |
 | Turn the camera | Right stick | Right stick | `Left` / `Right` |
 | Emote wheel (16 emotes) | Hold **LT**, point the left stick, let go | Hold **L2**, point, let go | `G`, then `1` to `8` |
-| Chat | **RB**: quick lines | **R1**: quick lines | `C`: type a line, `Enter` sends |
+| Chat: type a line | **RB** | **R1** | `C`, `Enter` sends |
+| Quick chat lines | **Y** in the emote wheel | **Triangle** in the emote wheel | - |
+| Pause menu (respawn, settings, quit) | **START** | **OPTIONS** | `Esc` |
 | Choose your fighter | **LB** | **L1** | `F` |
 | Cabinet list | **Y** | **Triangle** | `Tab` |
 | Sit down / Ready | **A** | **Cross** | `E` |
 | Leave the seat | **X** | **Square** | `X` |
 | At the big screen: choose a match, then full screen | **A** | **Cross** | `E` |
 | At the big screen: change the match | **X** | **Square** | `X` |
-| At the hot tub: get in (move to get out) | **A** | **Cross** | `E` |
+| At a bench or the hot tub: sit (move to get up) | **A** | **Cross** | `E` |
 | Seated at a cabinet: choose the stage | Click the left / right stick | Click the left / right stick | `N` / `M` |
 | In the fighter menu: change the outfit | **LB** / **RB** | **L1** / **R1** | `Q` / `E` |
 
@@ -166,9 +166,21 @@ ONLINE MODE > **FIGHTING LOUNGE** is now a 3D temple courtyard. You walk around 
 - **Watch a match on the big screen:** walk up to the screen, pick a cabinet where a match is being played, and it shows live on the screen or over your whole view. There is no sound. The video comes from a fighter's game, which sends it to up to four viewers (about 1 Mbps each at most). `LoungeSpectate=0` under `[Game]` in `settings.ini` stops your game from sending. The fighters need 0.2.23 too.
 - **Outfits:** in the fighter menu, change the outfit of the fighter under the cursor. They are the fighter's own costumes from your game files, built the first time you pick one. Players on 0.2.23 or older see an outfit wearer as a block figure.
 - **Stage:** seated players choose the stage their cabinet's match is played on.
-- **Ratings:** on the official server ("8gram Labs Official" under ONLINE MODE > SERVER) cabinet matches are rated and shown on https://ranked.8gramlabs.com, with who is in the lounge right now.
-- **Also in the courtyard:** benches to sit on and a hot tub you can sit in.
+- **Ratings:** on the official server cabinet matches are rated. See [Ratings site](#ratings-site).
+- **Your own lounge music:** put a file named `lounge_music.mp3` (or `.wav`, `.wma`, `.m4a`) in `%LOCALAPPDATA%\TTT2Recomp`. It loops in the lounge in place of the menu music. Its volume is in the pause menu's SETTINGS. No music file comes with the game.
+- **Also in the courtyard:** eight garden benches to sit on and a hot tub you can sit in.
 - The old lounge list is still there: `LoungeRenderer=legacy` under `[Game]` in `settings.ini`. Linux uses the list for now.
+
+## Ratings site
+
+**https://ranked.8gramlabs.com** shows the matches played on the official 8gram Labs server.
+
+![The ratings site: players online, the five lobbies, top players and latest matches](.github/assets/ranked-site.jpg)
+
+- **The official server is the network you start on.** To play on Steam's network or another server, change it under ONLINE MODE > SERVER. Your choice is kept.
+- **Two boards:** Ranked Match results go to the ranked board, Fighting Lounge cabinet matches to the lounge board. Ratings are Glicko-2, and a player is ranked after about ten rated matches.
+- **Also on the site:** player pages, match history, fighter statistics, and the five lobbies with who is in them right now.
+- Players are shown by their in-game profile name. Matches on Steam's network are not recorded.
 
 ## Custom music (TEKKEN TUNES)
 
@@ -191,6 +203,19 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.25
+
+- **The official 8gram Labs server is now the network you start on.** A game that was on STEAM moves to it once. Change it back under ONLINE MODE > SERVER whenever you like: your choice is kept.
+- **Five lounge lobbies of 32 players.** The lobby list shows the players in each (it showed "100%").
+- **Pause menu in the lounge:** START (`Esc`) opens RESUME, RESPAWN, SETTINGS and QUIT THE LOUNGE. The back button no longer drops you out of the lounge.
+- **Your own lounge music:** a `lounge_music.mp3` in `%LOCALAPPDATA%\TTT2Recomp` plays in the lounge, with a volume slider in SETTINGS.
+- **Courtyard:** the long benches are gone and the eight garden benches are the seats. The hot tub moved to open ground, where players no longer get stuck beside it.
+- **Chat button:** RB / R1 types a line. The quick chat lines are Y / Triangle inside the emote wheel.
+- **Ratings site:** new design, with the five lobbies live. See [Ratings site](#ratings-site).
+- **With 0.2.24 in the same lounge:** a 0.2.24 player counts as in LOBBY 1 and sees the old courtyard, so someone on a bench or in the tub shows in another place for them.
+- Not tested yet: a full lobby, and the lounge between two Steam accounts through the official server.
+- Online play is unchanged: 0.2.25 meets 0.2.12 to 0.2.24 players. Linux keeps the 0.2.17 build.
 
 ## What's new in 0.2.24
 
@@ -314,9 +339,7 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 <details>
 <summary><b>0.2.6</b></summary>
 
-- **Fighting Lounge is still in alpha testing and being built.** Here is concept art of what I'm aiming for and no it does not look like this yet.
-
-  ![Fighting Lounge concept art: a temple courtyard with cabinet banks, a featured match screen and players walking around](.github/assets/lounge-concept-temple-courtyard.jpg)
+- **Fighting Lounge is still in alpha testing and being built.**
 
   This build adds a first, simple 3D blockout of the courtyard and its cabinets. It is local only for now: other players don't walk around in it yet. Both seated players still have to press ready before a cabinet match starts.
 - **Controller Setup shows your controller:** the big controller picture switches to a PS4 or PS5 controller, or a keyboard and mouse with your bound keys lit up, following whatever you last pressed (or your button prompt setting). Xbox shows the game's original picture.
