@@ -58,8 +58,11 @@ const (
 	authFailLimit     = 5                      // failed logins from one prefix ...
 	authFailWindow    = time.Minute
 	authBlockTime     = time.Minute // ... block it this long
-	verifyConcurrency = 16
-	verifyPerSecond   = 20
+	verifyConcurrency = 64  // Steam checks at a time
+	verifyPerSecond   = 100 // ... and per second (as many at once after a quiet time)
+	// A login over that rate waits its turn this long at most, then is told the server is busy. The game gives a
+	// login 8 s in all (TLS, this wait, the Steam call): a longer wait would only check games that already left.
+	verifyMaxWait = 5 * time.Second
 )
 
 // Player is one connected game.
@@ -132,7 +135,7 @@ type Hub struct {
 	tlsCfg   *tls.Config
 	verifier Verifier
 	verifies chan struct{} // concurrent Steam checks
-	verifyRt bucket        // Steam checks per second (under mu)
+	verifyQ  turns         // whose turn a Steam check is: verifyPerSecond of them a second (under mu)
 	log      *log.Logger
 	started  time.Time
 	bans     *Bans
@@ -514,10 +517,11 @@ func (h *Hub) login(c *tls.Conn, raw net.Conn, ip, prefix string) (*Player, erro
 		if !plausibleTicket(ticket) {
 			return nil, refuse(c, wire.ErrAuth, "Steam could not confirm your account.", errors.New("malformed Steam ticket"), true)
 		}
+		raw.SetDeadline(time.Time{}) // the wait for a turn and the Steam call have their own limits
 		if !h.beginVerify() {
+			raw.SetDeadline(time.Now().Add(lingerTime + time.Second))
 			return nil, refuse(c, wire.ErrAuth, "The server is busy checking accounts. Try again in a moment.", errors.New("Steam checks at their limit"), false)
 		}
-		raw.SetDeadline(time.Time{}) // the Steam call has its own timeout
 		id, err := h.verifier.Verify(string(ticket), h.id.SteamIdentity())
 		<-h.verifies
 		raw.SetDeadline(time.Now().Add(lingerTime + time.Second))
@@ -602,18 +606,49 @@ func (h *Hub) login(c *tls.Conn, raw net.Conn, ip, prefix string) (*Player, erro
 	return p, nil
 }
 
-// beginVerify takes one of the Steam-check slots (concurrency and rate), or reports the server is busy.
+// turns gives out turns at a rate, in the order asked: `burst` of them at once after a quiet time, then one every
+// 1/rate seconds.
+type turns struct{ next time.Time }
+
+// reserve is the time of the next free turn (now or earlier: go at once). False - and the line does not move - when
+// that turn is more than maxWait away.
+func (q *turns) reserve(rate float64, burst int, maxWait time.Duration, now time.Time) (time.Time, bool) {
+	step := time.Duration(float64(time.Second) / rate)
+	if first := now.Add(-time.Duration(burst-1) * step); q.next.Before(first) {
+		q.next = first
+	}
+	at := q.next
+	if at.Sub(now) > maxWait {
+		return time.Time{}, false
+	}
+	q.next = at.Add(step)
+	return at, true
+}
+
+// beginVerify takes one of the Steam-check slots (rate, then concurrency), waiting its turn for at most
+// verifyMaxWait. False: the server is busy - more logins at once than it checks in that time.
 func (h *Hub) beginVerify() bool {
+	now := time.Now()
 	h.mu.Lock()
-	ok := h.verifyRt.take(verifyPerSecond, verifyPerSecond, time.Now())
+	at, ok := h.verifyQ.reserve(verifyPerSecond, verifyPerSecond, verifyMaxWait, now)
 	h.mu.Unlock()
 	if !ok {
 		return false
+	}
+	if d := at.Sub(now); d > 0 {
+		time.Sleep(d)
 	}
 	select {
 	case h.verifies <- struct{}{}:
 		return true
 	default:
+	}
+	t := time.NewTimer(time.Until(now.Add(verifyMaxWait)))
+	defer t.Stop()
+	select {
+	case h.verifies <- struct{}{}:
+		return true
+	case <-t.C:
 		return false
 	}
 }

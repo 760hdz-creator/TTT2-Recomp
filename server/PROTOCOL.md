@@ -91,7 +91,7 @@ received) are ignored; 4 hosted sessions; 2 MiB of replies waiting for a game
 that does not read. Connections: per IPv4 address or IPv6 /64, at most `max_connections_per_ip` open and 4 in
 their handshake (1024 for the whole server); TLS within 5 s, HELLO + AUTH within 10 s more. Five failed logins
 (wrong password, failed Steam check, malformed login) from one address within a minute block it for a minute.
-Steam checks: at most 16 at a time and 20 per second. On a server that does not check Steam IDs, a second
+Steam checks: at most 64 at a time and 100 per second (100 at once after a quiet time); a login over that waits its turn for at most 5 s, in the order it came, and only then is refused (error 5, "busy") - the game gives a login 8 s in all. On a server that does not check Steam IDs, a second
 connection with the Steam ID of an online player is refused (error 7, "already connected"); on a checking server
 it replaces the old one (a reconnect).
 
