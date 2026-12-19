@@ -112,6 +112,28 @@
       `<a href="#/${route}/${b}" aria-current="${b === current}">${BOARDS[b]}</a>`).join("")}${extra || ""}</div>`;
   }
 
+  // ---- the lounge now (/v1/lounge)
+  function loungeNow(d) {
+    if (!d.lounges.length) return `<p class="note">Nobody is in the lounge right now.</p>`;
+    const seat = (who, playing) => (who ? playerLink(who.id, who.name) : `<span class="dim">${playing ? "Player" : "Open seat"}</span>`);
+    return d.lounges.map((l) => {
+      const cabinets = l.cabinets.map((c) => {
+        const state = c.playing ? ["playing", "Playing"] : c.seats[0] && c.seats[1] ? ["ready", "Getting ready"] : ["waiting", "Waiting"];
+        const facts = [c.stage >= 0 ? esc(stage(c.stage)) : "Random stage"];
+        if (c.queue) facts.push(c.queue + " waiting");
+        if (c.matches) facts.push(num(c.matches) + (c.matches === 1 ? " match" : " matches"));
+        const streak = c.champion && c.streak > 1 ? `<div class="sub streak">${esc(c.champion.name)}: ${c.streak} wins in a row</div>` : "";
+        return `<li class="cab ${state[0]}"><div class="cabhead"><b>Cabinet ${String(c.number).padStart(2, "0")}</b><span class="tag">${state[1]}</span></div>
+          <div class="versus">${seat(c.seats[0], c.playing)}<i>vs</i>${seat(c.seats[1], c.playing)}</div>
+          <div class="sub">${facts.join(" · ")}</div>${streak}</li>`;
+      }).join("");
+      const others = l.members - l.players.length;
+      return `<div class="loungenow"><p class="dim">${l.members} ${l.members === 1 ? "player" : "players"} · open since ${ago(l.since)}</p>
+        <div class="people">${l.players.map((p) => `<span class="chip">${playerLink(p.id, p.name)}</span>`).join("")}${others > 0 ? `<span class="chip dim">+${others}</span>` : ""}</div>
+        ${cabinets ? `<ul class="cabs">${cabinets}</ul>` : `<p class="note">Nobody sits at a cabinet.</p>`}</div>`;
+    }).join("");
+  }
+
   // ---- pages
   const pages = {
     async home() {
@@ -124,6 +146,7 @@
         <div class="stats">
           <div class="stat live"><b>${num(home.online)}</b><span>players online</span></div>
           <div class="stat live"><b>${num(home.inMatches)}</b><span>in a match now</span></div>
+          <div class="stat live"><b>${num(home.inLounge || 0)}</b><span>in the lounge now</span></div>
           <div class="stat"><b>${num(r.ranked)}</b><span>ranked players</span></div>
           <div class="stat"><b>${num(r.matches)}</b><span>ranked matches</span></div>
           <div class="stat"><b>${num(l.matches)}</b><span>lounge cabinet matches</span></div>
@@ -215,7 +238,8 @@
 
     async lounge() {
       title("Fighting Lounge");
-      const [board, rec] = await Promise.all([get("/v1/leaderboard?board=lounge"), get("/v1/records?board=lounge")]);
+      const [board, rec, now] = await Promise.all([get("/v1/leaderboard?board=lounge"), get("/v1/records?board=lounge"),
+        get("/v1/lounge").catch(() => null)]);   // an older server has no such page
       const list = (rows, value, empty) => rows.length ? `<ol class="list">${rows.map((p) =>
         `<li>${playerLink(p.id, p.name)}<span class="v">${value(p)}</span></li>`).join("")}</ol>` : `<p class="note">${empty}</p>`;
       // the API counts hours in UTC: shown in the visitor's own time
@@ -224,6 +248,7 @@
       const peak = Math.max(1, ...local);
       return [`<h1>Fighting Lounge</h1>
         <p class="lead">The lounge's cabinets are winner-stays: two players sit down, the winner keeps the seat and the next in line steps up. Cabinet matches have their own rating board.</p>
+        ${now ? `<section class="card"><h2>In the lounge now <span class="livedot">${num(now.players)} ${now.players === 1 ? "player" : "players"}</span></h2><div id="loungenow" aria-live="polite">${loungeNow(now)}</div></section>` : ""}
         <div class="grid cols3">
           <section class="card"><h2>Longest win streaks</h2>${list(rec.bestStreak, (p) => p.bestStreak + " wins", "No streaks yet.")}</section>
           <section class="card"><h2>On a streak now</h2>${list(rec.streak.filter((p) => p.streak > 1), (p) => p.streak + " wins", "Nobody is on a streak.")}</section>
@@ -233,7 +258,23 @@
         <section class="card"><h2>Busiest hours</h2><p class="dim" style="margin:0">Cabinet matches of the last 30 days by the hour they ended, in your time.</p>
           <div class="hours" role="img" aria-label="Cabinet matches by hour of the day">${local.map((n, h) =>
             `<i style="height:${(n / peak * 100).toFixed(1)}%" title="${h}:00 – ${n} matches"></i>`).join("")}</div>
-          <div class="hourlabels" aria-hidden="true">${local.map((_, h) => `<span>${h % 3 === 0 ? h : ""}</span>`).join("")}</div></section>`];
+          <div class="hourlabels" aria-hidden="true">${local.map((_, h) => `<span>${h % 3 === 0 ? h : ""}</span>`).join("")}</div></section>`,
+        () => {
+          // the lounge changes by the second: asked again every 5 s while this page is shown
+          const el = document.getElementById("loungenow");
+          if (!el) return;
+          const timer = setInterval(async () => {
+            if (!el.isConnected) { clearInterval(timer); return; }
+            if (document.hidden) return;
+            try {
+              const d = await get("/v1/lounge");
+              if (!el.isConnected) return;
+              el.innerHTML = loungeNow(d);
+              const count = el.parentNode.querySelector(".livedot");
+              if (count) count.textContent = `${num(d.players)} ${d.players === 1 ? "player" : "players"}`;
+            } catch (e) { /* the next try may work */ }
+          }, 5000);
+        }];
     },
 
     async tournaments() {

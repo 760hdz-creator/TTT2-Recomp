@@ -59,7 +59,11 @@ func TestAPI(t *testing.T) {
 		t.Fatalf("rated %d, %v", n, err)
 	}
 	now := time.Now()
-	a := New(db, func() Live { return Live{"TEST SERVER", "eu", 5, 2} }, log.New(io.Discard, "", 0))
+	a := New(db, func() Live {
+		return Live{Name: "TEST SERVER", Region: "eu", Online: 5, InMatches: 2, Lounges: []Lounge{{Since: now, Members: 3,
+			Players:  []LoungePlayer{{steamA, "ALPHA"}, {777, "NEW PLAYER"}},
+			Cabinets: []LoungeCabinet{{Number: 5, Stage: -1, Queue: 1, Matches: 3, Streak: 2, Playing: true, Seats: [2]uint64{steamA, 0}, Champion: steamA}}}}}
+	}, log.New(io.Discard, "", 0))
 	a.now = func() time.Time { return now }
 
 	code, v, body := get(t, a, "/v1/home")
@@ -77,6 +81,24 @@ func TestAPI(t *testing.T) {
 	if first["name"] != "ALPHA" || first["rank"].(float64) != 1 || first["wins"].(float64) != 18 || first["losses"].(float64) != 6 ||
 		first["winRate"].(float64) != 75 || len(id) != 13 {
 		t.Fatalf("first row %s", body)
+	}
+	// the lounge: a player with a public page by its id, one without by name only, never a Steam ID
+	code, v, body = get(t, a, "/v1/lounge")
+	lounges, _ := v["lounges"].([]any)
+	if code != 200 || v["players"].(float64) != 3 || len(lounges) != 1 || strings.Contains(body, "7656119") {
+		t.Fatalf("lounge %d %s", code, body)
+	}
+	lg := lounges[0].(map[string]any)
+	in := lg["players"].([]any)
+	cab := lg["cabinets"].([]any)[0].(map[string]any)
+	seats := cab["seats"].([]any)
+	if len(in) != 2 || in[0].(map[string]any)["id"] != id || in[1].(map[string]any)["name"] != "NEW PLAYER" || in[1].(map[string]any)["id"] != nil ||
+		cab["number"].(float64) != 5 || cab["playing"] != true || cab["stage"].(float64) != -1 || seats[0].(map[string]any)["id"] != id || seats[1] != nil ||
+		cab["champion"].(map[string]any)["name"] != "ALPHA" || cab["streak"].(float64) != 2 {
+		t.Fatalf("lounge %s", body)
+	}
+	if _, v, _ = get(t, a, "/v1/home"); v["inLounge"].(float64) != 3 {
+		t.Fatalf("home: inLounge %v", v["inLounge"])
 	}
 	if strings.Contains(body, "7656119") {
 		t.Fatalf("a Steam ID in %s", body)

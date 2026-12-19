@@ -284,7 +284,7 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
     lounge_render::Avatar& me = frame.avatars[0];
     lounge_view::Remotes(g_remotes);
     me.position = local.position; me.yaw = local.yaw; me.emote = local.emote;
-    me.seated = local.seated || local.bench >= 0;
+    me.seated = local.seated || local.bench >= 0 || local.pool >= 0;
     lounge_avatar_build::Start();
     if (const uint32_t built = lounge_avatar_build::progress.changed.load(); built != g_fightersBuilt) {
         g_fightersBuilt = built;
@@ -357,6 +357,7 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
             const float now = step < 1 ? step / dt : 0;
             g_speed += (now - g_speed) * (1 - std::exp(-14 * dt));
             lounge_anim::Advance(g_anim, dt, g_speed, me.seated, local.emote > 0 ? (std::max)(local.emoteId, 1) : 0);
+            g_anim.soak += ((local.pool >= 0 ? lounge_pose::kSoak : 0.0f) - g_anim.soak) * (1 - std::exp(-5 * dt));
         }
         // a step up or down is taken over a few frames; a seat or a respawn is a jump
         const float rise = local.position.y - g_drawnY;
@@ -451,7 +452,9 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
         frame.dim = 1;
     } else {
         // third person: behind and above the avatar, pulled in when a wall or a roof is in the way
-        const Vec3 head = me.position + Vec3{0, me.seated ? 1.1f : 1.55f, 0};
+        // in the tub the view starts over its wall (the blocker around it is 1.4 high: from inside it the camera
+        // would be pulled all the way in)
+        const Vec3 head = me.position + Vec3{0, local.pool >= 0 ? 1.65f : me.seated ? 1.1f : 1.55f, 0};
         const Vec3 back = lounge_level::Forward(local.cameraYaw) * -1.0f;
         const Vec3 wanted = head + back * 5.4f + Vec3{0, 1.7f, 0};
         frame.eye = sight(head, wanted, true);

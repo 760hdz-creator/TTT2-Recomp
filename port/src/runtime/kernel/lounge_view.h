@@ -39,6 +39,43 @@ inline int NearestBench(Vec3 p) {
         if (float d = DistanceSq(p, BenchPosition(i)); d < distance) { distance = d; nearest = i; }
     return nearest;
 }
+// The hot pool, from the level's MOB_ markers (the mobs sit on its floor in a ring and face its middle): players sit
+// at the spots between them. Nothing else in the level names the pool, so a level with fewer than three mobs has
+// none.
+constexpr int PoolSpots = 4;
+struct Pool {
+    bool have = false;
+    Vec3 center{0, 0, 0};
+    float reach = 0;                              // from the middle to where a player can stand (its blocker's edge)
+    lounge_level::Pose spots[PoolSpots];
+};
+inline Pool PoolOf(const lounge_level::LevelData& level) {
+    Pool pool;
+    const size_t mobs = level.mobs.size();
+    if (mobs < 3) return pool;
+    for (const auto& m : level.mobs) pool.center = pool.center + m.position * (1.0f / float(mobs));
+    float radius = 0;
+    for (const auto& m : level.mobs) radius += std::sqrt(DistanceSq(m.position, pool.center)) / float(mobs);
+    const float first = std::atan2(level.mobs[0].position.x - pool.center.x, level.mobs[0].position.z - pool.center.z);
+    for (int i = 0; i < PoolSpots; ++i) {
+        // halfway between two mobs; more spots than mobs go round again from the next gap
+        const float a = first + (float(i % int(mobs)) + .5f) * 6.2831853f / float(mobs);
+        pool.spots[i] = {pool.center + Vec3{std::sin(a), 0, std::cos(a)} * radius, a + 3.14159265f};
+    }
+    pool.reach = radius + 1.3f;
+    for (const auto& b : level.blockers)          // the blocker around the pool: its edge is where the floor begins
+        if (std::abs(b.center.x - pool.center.x) < .3f && std::abs(b.center.z - pool.center.z) < .3f && b.half.x > radius && b.half.z > radius)
+            pool.reach = (std::max)(b.half.x, b.half.z);
+    pool.have = true;
+    return pool;
+}
+inline bool NearPool(const Pool& pool, Vec3 p) {
+    const float reach = pool.reach + 1.7f;        // the blocker is a square: its corners are further out
+    return pool.have && DistanceSq(p, pool.center) < reach * reach;
+}
+// Getting out: onto the floor beside the pool, on the side the spot is at.
+inline Vec3 PoolExit(const Pool& pool, int spot, float playerRadius);
+
 // In front of the featured screen, near enough to look at it.
 inline bool NearScreen(Vec3 p) {
     const auto& level = lounge_level::Active();
@@ -86,6 +123,7 @@ struct Local {
     Vec3 position{0, 0, -28};
     float yaw = 0, cameraYaw = 0;
     int bench = -1;
+    int pool = -1;                // in the hot pool, at this spot (Pool)
     float emote = 0;              // seconds of the emote left
     int emoteId = 0;              // which one (lounge_anim::Emote)
     bool seated = false;          // on a cabinet seat
@@ -98,6 +136,13 @@ inline Vec3 StandUp(Vec3 p, float facing, float distance) {
     float ground = 0;
     p.y = lounge_level::GroundHeight(level, p.x, p.z, p.y + level.stepUp, ground) ? ground : 0;
     return p;
+}
+inline Vec3 PoolExit(const Pool& pool, int spot, float playerRadius) {
+    const Vec3 out = pool.spots[spot].position - pool.center;
+    const float yaw = std::abs(out.x) > std::abs(out.z) ? (out.x > 0 ? 1.5707963f : -1.5707963f) : (out.z > 0 ? 0.0f : 3.14159265f);
+    Vec3 from = pool.center;
+    from.y = 0;
+    return StandUp(from, yaw, pool.reach + playerRadius + .25f);
 }
 // A level file brings its own floor and blockers: on success p.y is the floor height there.
 inline bool WalkableNative(const lounge_level::LevelData& level, Vec3& p) {
@@ -164,6 +209,7 @@ struct View {
     // does not repaint; the prompt needs only what is near.
     bool native = false;
     int nearCabinet = -1, nearBench = -1;
+    bool nearPool = false;        // beside the hot pool, not in it
     // Watching a match (lounge_spectate.h): near the screen, the cabinet watched (-1 none) and how that goes, the
     // list of matches and the one under its cursor (a cabinet, -1 stop watching), and the picture over the whole view.
     bool nearScreen = false, watchMenu = false, watchFull = false;

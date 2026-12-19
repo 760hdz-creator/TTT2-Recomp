@@ -142,7 +142,19 @@ func main() {
 		} else {
 			pub := api.New(db, func() api.Live {
 				c, st := h.Config(), h.Stats()
-				return api.Live{Name: c.Name, Region: c.Region, Online: st.Online, InMatches: st.InMatches}
+				live := api.Live{Name: c.Name, Region: c.Region, Online: st.Online, InMatches: st.InMatches}
+				for _, l := range h.Lounges() {
+					lg := api.Lounge{Since: l.Since, Members: l.Members}
+					for _, p := range l.Players {
+						lg.Players = append(lg.Players, api.LoungePlayer{SteamID: p.Peer, Name: p.Name})
+					}
+					for _, c := range l.Cabinets {
+						lg.Cabinets = append(lg.Cabinets, api.LoungeCabinet{Number: c.Number, Stage: c.Stage, Queue: c.Queue, Matches: c.Matches,
+							Streak: c.Streak, Playing: c.Playing, Seats: c.Seats, Ready: c.Ready, Champion: c.Champion})
+					}
+					live.Lounges = append(live.Lounges, lg)
+				}
+				return live
 			}, logger)
 			go func() { logger.Printf("public API stopped: %v", pub.Serve(l)) }()
 			logger.Printf("public API on http://%s/v1/ (plain HTTP)", addr)

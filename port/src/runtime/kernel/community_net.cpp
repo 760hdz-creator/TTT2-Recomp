@@ -27,7 +27,7 @@ namespace {
 // server/PROTOCOL.md
 enum : uint8_t { kHello = 1, kAuth = 2, kPing = 3, kSessionPut = 4, kSessionDel = 5, kSessionList = 6, kSessionGet = 7, kInviteSend = 8,
                  kGinRequest = 9, kStatsWrite = 10, kStatsBoard = 11, kStatsPlayers = 12, kArbRegister = 13, kPeerCheck = 14, kXuidNames = 15,
-                 kMatchEvent = 16, kMatchResult = 23, kFilePut = 17, kFileGet = 18, kRankedLeft = 19, kConductGet = 20,
+                 kMatchEvent = 16, kMatchResult = 23, kLoungeState = 24, kFilePut = 17, kFileGet = 18, kRankedLeft = 19, kConductGet = 20,
                  kOwnRanks = 21, kFileDel = 22,   // upstream's "Ranks" frames (19/20 there), after the fork's conduct frames
                  kWelcome = 101, kError = 102, kPong = 103, kListResult = 104, kGetResult = 105, kInvite = 106,
                  kNotice = 109, kGinResponse = 110, kStatsResult = 111, kPeerResult = 112, kNamesResult = 113,
@@ -219,6 +219,7 @@ struct Client::Impl
     bool conduct = false;                      // ... keeps ranked conduct (bit 5)
     bool serverRanks = false;                  // ... the ranks are its own (bit 6)
     bool results = false;                      // ... keeps how matches went (bit 7)
+    bool lounges = false;                      // ... shows lounges (the second flags byte, bit 0)
     std::string serverKey;                     // the server key's fingerprint (64 hex digits): which server this is
     std::deque<std::string> notices;           // NOTICE texts not taken yet (TakeNotice)
     std::atomic<uint64_t> banUntil{ ~0ull };   // ERROR 6's until (~0: not said)
@@ -650,6 +651,9 @@ bool Client::Connect(const Options& opts, Welcome& welcome, std::string& error)
         m.tls.Close();
         return false;
     }
+    // more flags, after everything an older game reads (an older server sends none)
+    welcome.lounges = r.n >= 1 && (r.U8() & 1) != 0;
+    m.lounges = welcome.lounges;
     if (pin == Pin::New && !opts.knownServersFile.empty()) SavePin(opts.knownServersFile, server, fingerprint);
     m.peer = welcome.peer;
     m.connected = true;
@@ -1006,6 +1010,13 @@ void Client::ReportResult(uint64_t sessionId, bool won, uint8_t roundsOwn, uint8
         for (size_t i = 0; i < n; ++i) w.U8((*list)[i]);
     }
     impl_->Queue(kMatchResult, w.b);
+}
+
+bool Client::ReportLounge(const std::vector<uint8_t>& state)
+{
+    if (!Connected() || !impl_->lounges) return false;
+    impl_->Queue(kLoungeState, state);
+    return true;
 }
 
 namespace {

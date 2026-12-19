@@ -81,7 +81,8 @@ type Player struct {
 
 	// rates, used by the player's reader goroutine only
 	frames, puts, lists, invites, gins, statWrites, statReadRate, arbs, logs, peerChecks, names bucket
-	matchEvents, matchResults, matchOpens, filePuts, fileGets, rankedLefts, conductReads                      bucket
+	matchEvents, matchResults, matchOpens, filePuts, fileGets, rankedLefts, conductReads        bucket
+	loungeStates                                                                                bucket
 	ownXUID                                                                                     uint64       // the online XUID the player's game reported (statistics), reader goroutine only
 	rankedUntil                                                                                 atomic.Int64 // the end of the player's ranked cooldown (unix seconds; conduct.go)
 	// The ranks are this server's own (config ranks = "server", told in WELCOME: fixed for the connection), and the
@@ -155,7 +156,8 @@ type Hub struct {
 	pendPrefix map[string]int
 	pending    int
 	fails      map[string]*failState
-	inviteRate map[uint64]*bucket // invites received, per target
+	inviteRate map[uint64]*bucket      // invites received, per target
+	lounges    map[uint64]*loungeState // the lounges said by their hosts, by host (lounges.go)
 
 	udp  *net.UDPConn
 	info infoState
@@ -184,6 +186,7 @@ func New(cfg config.Config, id tlsid.Identity, verifier Verifier, bans *Bans, lo
 		pendPrefix: map[string]int{},
 		fails:      map[string]*failState{},
 		inviteRate: map[uint64]*bucket{},
+		lounges:    map[uint64]*loungeState{},
 	}
 	if h.bans == nil {
 		h.bans = NewBans("")
@@ -594,6 +597,7 @@ func (h *Hub) login(c *tls.Conn, raw net.Conn, ip, prefix string) (*Player, erro
 	w.Str(cfg.Name)
 	w.Str(cfg.Region)
 	w.Str(cfg.MOTD)
+	w.U8(1) // more flags (an older game stops reading before them). Bit 0: lounges are shown - LOUNGE_STATE
 	p.send(wire.Welcome, w.B)
 	return p, nil
 }
@@ -877,6 +881,16 @@ func (h *Hub) frame(p *Player, typ uint8, payload []byte) error {
 			return nil
 		}
 		h.matchResult(p, f, now)
+	case wire.LoungeState:
+		// who is in the lounge this game hosts (PROTOCOL.md "Lounges")
+		s, err := readLoungeState(&r)
+		if err != nil {
+			return err
+		}
+		if !p.loungeStates.take(1, 6, now) {
+			return nil // the next one says it again
+		}
+		h.loungeSaid(p, s, now)
 	case wire.FilePut, wire.FileGet:
 		if !h.keepsFiles() {
 			return errors.New("player files are not kept here")
@@ -1056,6 +1070,7 @@ func (h *Hub) removeLocked(p *Player) {
 		}
 	}
 	delete(h.inviteRate, p.Peer)
+	delete(h.lounges, p.Peer)
 }
 
 func (p *Player) send(typ uint8, payload []byte) {

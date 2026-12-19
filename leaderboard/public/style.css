@@ -134,6 +134,26 @@ ol.list .v { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-
 .foot a { color: var(--text); text-decoration: underline; }
 .foot p { margin: 0 0 6px; max-width: 90ch; }
 
+/* the lounge now */
+.livedot { color: var(--win); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.livedot::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--win); margin-right: 6px; }
+.loungenow + .loungenow { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.loungenow > p { margin: 0 0 10px; }
+.people { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.people .chip { margin: 0; padding: 4px 10px; font-size: 13px; }
+.cabs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.cab { background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--dim); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.cab.playing { border-left-color: var(--loss); }
+.cab.ready { border-left-color: var(--lounge); }
+.cabhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cabhead .tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+.cab.playing .tag { color: var(--loss); }
+.cab.ready .tag { color: var(--lounge); }
+.versus { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-weight: 600; overflow-wrap: anywhere; }
+.versus i { color: var(--dim); font-style: normal; font-size: 12px; font-weight: 400; }
+.cab .sub { color: var(--dim); font-size: 12px; margin-top: 4px; }
+.cab .streak { color: var(--accent2); }
+
 @media (max-width: 720px) {
   .search { margin-left: 0; width: 100%; }
   .search input { width: 100%; max-width: none; }

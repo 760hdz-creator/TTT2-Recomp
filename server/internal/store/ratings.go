@@ -399,6 +399,36 @@ type PublicPlayer struct {
 	LastSeen  time.Time
 }
 
+// PublicIDs gives the public ids of the players among `ids` that have one (a player gets one with their first kept
+// match result).
+func (s *Store) PublicIDs(ids []uint64) (map[uint64]string, error) {
+	out := map[uint64]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+	defer cancel()
+	marks := strings.Repeat(",?", len(ids))[1:]
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = int64(id)
+	}
+	q, err := s.db.QueryContext(ctx, `SELECT steam_id, pid FROM public_ids WHERE steam_id IN (`+marks+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer q.Close()
+	for q.Next() {
+		var id int64
+		var pid string
+		if err := q.Scan(&id, &pid); err != nil {
+			return nil, err
+		}
+		out[uint64(id)] = pid
+	}
+	return out, q.Err()
+}
+
 // PublicPlayerOf finds a player by public id.
 func (s *Store) PublicPlayerOf(pid string) (PublicPlayer, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)

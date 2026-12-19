@@ -377,6 +377,10 @@ public:
             Round(440, 556, 400, 46, 14, Panel, Accent);
             const Hint hints[] = {{PadA, "E", "Sit on the bench"}, {PadDpad, "WASD", "Stand up"}};
             Hints(458, 579, hints);
+        } else if (v.nearPool) {
+            Round(430, 556, 420, 46, 14, Panel, Accent);
+            const Hint hints[] = {{PadA, "E", "Get in the hot tub"}, {PadDpad, "WASD", "Get out"}};
+            Hints(448, 579, hints);
         }
     }
     // The matches to watch, as the big screen offers them.

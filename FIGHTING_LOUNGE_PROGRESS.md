@@ -223,7 +223,8 @@ Background, only if needed: `FIGHTING_LOUNGE_TECHNICAL_AUDIT.md`.
     is not tried again. Off-screen tool: mobs are shown with `TTT2_LOUNGE_SHOT_FIGHTERS`;
     `TTT2_LOUNGE_SHOT_EYE="x,y,z,tx,ty,tz"` adds a view `21_free_view`.
     Level now: 179 meshes, 1,915 instances, 156,390 triangles, 107 blockers, 15 lights (the shader takes 16).
-    Not done: mobs do not react to players; nobody but mobs can get in.
+    Not done: mobs do not react to players. Players can get in since 2026-12-19 (four spots between the mobs,
+    `lounge_view.h` Pool; E / A beside it, moving gets out; in their own costume).
   - **Pool mobs in swimsuits** (2026-12-15), replacing Kuma, Panda, Heihachi and Lili: Nina, Anna, Christie and
     Kunimitsu, each in the swimsuit of her own item table (item `<code>_opi_dlc_mizugi`, one piece for the whole
     body; MEASURED: 24 fighters' tables have one and the models are on the disc). `Game.costume(code, swim=True)`

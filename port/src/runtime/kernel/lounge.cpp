@@ -5,6 +5,7 @@
 #include "lounge.h"
 #include "lounge_spectate.h"
 #include "lounge_view.h"
+#include "community_net.h"
 #include "button_prompts.h"
 #include "display_settings.h"
 #include "menu_doc.h"
@@ -175,6 +176,9 @@ struct Cabinet
     // planned); againBothMs: since when both are back in the lounge (0: not yet); againSeat: who they are
     int64_t againMs = 0, againBothMs = 0;
     uint64_t againSeat[2] = {};
+    // the host, for the server's public pages (ServerStateLocked): who won here last and how often in a row
+    uint64_t champion = 0;
+    uint8_t streak = 0;
 };
 struct Member
 {
@@ -224,6 +228,13 @@ struct State
     bool posesDirty = false;                              // the host: a pose came since the last Poses
 } g;
 std::mutex g_m;
+// The host (under g_m): what the community server was last told of the lounge (ServerStateLocked), when it may be
+// told a change (at most every 2 s) and when it is told again anyway (every 30 s: the server forgets a silent lounge).
+struct ServerSaid
+{
+    std::vector<uint8_t> state;
+    int64_t nextMs = 0, againMs = 0;
+} g_said;
 std::atomic<bool> g_searchRunning{ false };
 std::atomic<bool> g_walkActive{ false };                     // CabinetWalkActive (set by Frame, cleared by LeaveLounge)
 
@@ -272,6 +283,38 @@ Writer SnapshotLocked()
     // the cabinets' stages, after everything a game without them reads (it ignores what follows)
     for (const Cabinet& c : g.cab) w.U8(c.stage);
     return w;
+}
+// The lounge as the host tells it to a community server (a LOUNGE_STATE's payload, server/PROTOCOL.md "Lounges"):
+// the members, and every cabinet that is not idle. `closed`: the lounge's end (no members).
+std::vector<uint8_t> ServerStateLocked(bool closed)
+{
+    std::vector<uint8_t> b;
+    auto u8 = [&](uint8_t v) { b.push_back(v); };
+    auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back(uint8_t(v >> (8 * i))); };
+    auto u64 = [&](uint64_t v) { u32(uint32_t(v)); u32(uint32_t(v >> 32)); };
+    u64(g.recordId);
+    if (closed) { u8(0); u8(0); return b; }
+    const size_t members = (std::min)(g.members.size(), size_t(kMaxMembers));
+    u8(uint8_t(members));
+    for (size_t k = 0; k < members; ++k) u64(g.members[k].peer);
+    const size_t countAt = b.size();
+    u8(0);
+    for (int i = 0; i < kCabinets; ++i)
+    {
+        const Cabinet& c = g.cab[i];
+        if (!c.seat[0] && !c.seat[1] && c.queue.empty()) continue;
+        ++b[countAt];
+        u8(uint8_t(i));
+        u8(uint8_t((c.state == Playing ? 1 : 0) | (c.ready[0] ? 2 : 0) | (c.ready[1] ? 4 : 0)));
+        u64(c.seat[0]); u64(c.seat[1]);
+        u8(c.stage == kStageRandom ? uint8_t(0xFF) : c.stage);
+        u8(uint8_t((std::min)(c.queue.size(), size_t(kMaxMembers))));
+        u32(c.match);
+        const bool here = c.champion && SeatOf(c, c.champion) >= 0;      // a champion who left the cabinet is none
+        u64(here ? c.champion : 0);
+        u8(here ? c.streak : uint8_t(0));
+    }
+    return b;
 }
 void BroadcastLocked(const Writer& w, std::vector<Out>& out)
 {
@@ -376,6 +419,11 @@ void FinishLocked(int i, std::vector<Out>& out)
     c.ready[0] = c.ready[1] = false;
     const int winSeat = c.winner ? SeatOf(c, c.winner) : -1;
     c.last = winSeat >= 0 ? Upper(NameOf(c.winner)) + " WON" : "MATCH OVER";
+    if (winSeat >= 0)
+    {
+        c.streak = c.champion == c.winner ? uint8_t((std::min)(int(c.streak) + 1, 255)) : uint8_t(1);
+        c.champion = c.winner;
+    }
     std::fprintf(stderr, "[lounge] cabinet %s: match %u over, %s\n", CabinetName(i).c_str(), c.match, c.last.c_str());
     if (!c.queue.empty())
     {
@@ -716,6 +764,9 @@ void LeaveLounge()
             w.Str("The lounge's host left.");
             BroadcastLocked(w, out);
             record = g.recordId;
+            if (const std::shared_ptr<community::Client> server = net::Community()) server->ReportLounge(ServerStateLocked(true));
+            g_said.state.clear();
+            g_said.nextMs = g_said.againMs = 0;
         }
         else if (g.phase == Phase::In || g.phase == Phase::Joining)
             out.push_back({ g.hostPeer, Writer(Bye).b });
@@ -963,7 +1014,9 @@ lounge_view::View LoungeView()
         {
             view.nearCabinet = lounge_view::NearestCabinet(ui.local.position);
             if (view.nearCabinet < 0 && ui.local.bench < 0) view.nearBench = lounge_view::NearestBench(ui.local.position);
-            view.nearScreen = view.nearCabinet < 0 && view.nearBench < 0 && ui.local.bench < 0 && !ui.local.seated &&
+            view.nearPool = view.nearCabinet < 0 && view.nearBench < 0 && ui.local.bench < 0 && ui.local.pool < 0 && !ui.local.seated &&
+                lounge_view::NearPool(lounge_view::PoolOf(lounge_level::Active()), ui.local.position);
+            view.nearScreen = view.nearCabinet < 0 && view.nearBench < 0 && !view.nearPool && ui.local.bench < 0 && ui.local.pool < 0 && !ui.local.seated &&
                               lounge_view::NearScreen(ui.local.position);
         }
     }
@@ -1066,6 +1119,17 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         ui.local.position = level.spawn.position;
         ui.local.yaw = ui.local.cameraYaw = level.spawn.yaw;
         ui.seatCab = ui.seatSlot = -1;
+        // TTT2_LOUNGE_AT="x,z,yaw" (tests): stand there in place of the spawn (yaw in degrees, 0 = +Z)
+        if (const char* at = std::getenv("TTT2_LOUNGE_AT"))
+        {
+            float x = 0, z = 0, yaw = 0;
+            if (std::sscanf(at, "%f,%f,%f", &x, &z, &yaw) >= 2)
+            {
+                float ground = 0;
+                ui.local.position = { x, lounge_level::GroundHeight(level, x, z, level.stepUp + 2, ground) ? ground : 0, z };
+                ui.local.yaw = ui.local.cameraYaw = yaw * 3.14159265f / 180;
+            }
+        }
     }
     const int64_t now = NowMs();
     const float dt = ui.viewTickMs ? float(now - ui.viewTickMs) / 1000.0f : 0;
@@ -1085,6 +1149,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
     if (seatCab >= 0)
     {
         ui.local.bench = -1;
+        ui.local.pool = -1;
         ui.local.position = lounge_view::SeatPosition(seatCab, seatSlot);
         ui.local.yaw = lounge_view::CabinetFacing(seatCab) + lounge_view::Pi;
     }
@@ -1223,7 +1288,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         for (int i = 0; i < lounge_anim::WheelSlices; ++i) if (down('1' + i)) digits |= 1u << i;
         const uint32_t digitHit = digits & ~ui.digits;
         ui.digits = digits;
-        const bool standing = view.connected && !ui.grid && seatCab < 0 && ui.local.bench < 0;
+        const bool standing = view.connected && !ui.grid && seatCab < 0 && ui.local.bench < 0 && ui.local.pool < 0;
         if (ui.wheel && (ui.wheelKind == 0 ? !standing : !view.connected)) ui.wheel = false;
         if (ui.wheel)
         {
@@ -1356,6 +1421,13 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
                 lounge_level::Active().benchStandOff);
             ui.local.bench = -1;
         }
+        if (ui.local.pool >= 0)
+        {
+            const auto& level = lounge_level::Active();
+            const lounge_view::Pool pool = lounge_view::PoolOf(level);
+            if (pool.have) ui.local.position = lounge_view::PoolExit(pool, ui.local.pool % lounge_view::PoolSpots, level.playerRadius);
+            ui.local.pool = -1;
+        }
         const float length = std::hypot(x, z);
         ui.headingX = x / length; ui.headingZ = z / length;
     }
@@ -1364,7 +1436,7 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
         const float wanted = moving ? (sprint ? lounge_anim::kRunSpeed : lounge_anim::kWalkSpeed * amount) : 0.0f;
         const float step = (std::min)((std::max)(dt, 0.0f), .1f);
         ui.speed += (wanted - ui.speed) * (1 - std::exp(-(wanted > ui.speed ? 7.0f : 12.0f) * step));
-        if (seatCab >= 0 || ui.local.bench >= 0 || (!moving && ui.speed < .25f)) ui.speed = 0;
+        if (seatCab >= 0 || ui.local.bench >= 0 || ui.local.pool >= 0 || (!moving && ui.speed < .25f)) ui.speed = 0;
         if (ui.speed > 0) lounge_view::MoveAt(ui.local, ui.headingX, ui.headingZ, ui.speed, dt);
     }
     ui.local.emote = (std::max)(0.0f, ui.local.emote - dt);
@@ -1395,6 +1467,32 @@ void ViewFrame(PPCContext& ctx, uint8_t* base, uint16_t pressed, bool idle)
                 ui.local.bench = bench;
                 ui.local.position = lounge_view::BenchPosition(bench);
                 ui.local.yaw = lounge_view::BenchFacing(bench);
+            }
+            else if (ui.local.pool < 0)
+            {
+                // the hot pool: the free spot nearest to the player (a spot is taken by a player sitting at it)
+                const lounge_view::Pool pool = lounge_view::PoolOf(lounge_level::Active());
+                if (lounge_view::NearPool(pool, ui.local.position))
+                {
+                    int spot = -1;
+                    float nearest = 1e9f;
+                    std::lock_guard l(g_m);
+                    for (int i = 0; i < lounge_view::PoolSpots; ++i)
+                    {
+                        bool taken = false;
+                        for (const Member& m : g.members)
+                            taken |= m.peer != Self() && m.poseMs && m.pose.soak && lounge_view::DistanceSq(m.pose.position, pool.spots[i].position) < .5f * .5f;
+                        const float d = lounge_view::DistanceSq(ui.local.position, pool.spots[i].position);
+                        if (!taken && d < nearest) { nearest = d; spot = i; }
+                    }
+                    if (spot >= 0)
+                    {
+                        ui.local.pool = spot;
+                        ui.local.position = pool.spots[spot].position;
+                        ui.local.yaw = ui.local.cameraYaw = pool.spots[spot].yaw;   // the view: from behind, across the water
+                        ui.local.emote = 0;
+                    }
+                }
             }
         }
     }
@@ -2126,6 +2224,20 @@ void Upkeep()
                 BroadcastLocked(SnapshotLocked(), out);
                 ui.nextSnapshotMs = t + kSnapshotMs;
             }
+            if (t >= g_said.nextMs)
+            {
+                std::vector<uint8_t> state = ServerStateLocked(false);
+                if (state != g_said.state || t >= g_said.againMs)
+                {
+                    const std::shared_ptr<community::Client> server = net::Community();
+                    if (server && server->ReportLounge(state))
+                    {
+                        g_said.state = std::move(state);
+                        g_said.againMs = t + 30000;
+                    }
+                    g_said.nextMs = t + 2000;
+                }
+            }
             // the avatars' poses, to everyone: soon after one changed, and all of them once a second (a new member,
             // and one that stopped sending drops out)
             if ((g.posesDirty && t >= ui.nextPosesMs) || t >= ui.nextPosesAllMs)
@@ -2175,7 +2287,8 @@ void SendPose()
     lounge_pose::Pose pose;
     pose.position = ui.local.position;
     pose.yaw = ui.local.yaw;
-    pose.seated = ui.local.seated || ui.local.bench >= 0;
+    pose.seated = ui.local.seated || ui.local.bench >= 0 || ui.local.pool >= 0;
+    pose.soak = ui.local.pool >= 0;
     pose.waving = ui.local.emote > 0;
     pose.emote = pose.waving ? uint8_t(std::clamp(ui.local.emoteId, 1, int(lounge_anim::Emotes) - 1)) : uint8_t(0);
     pose.fighter = lounge_view::state::fighter.load();

@@ -33,6 +33,7 @@ const (
 	OwnRanks      = 21 // OwnRanks, FileDel: only to a server whose WELCOME has flag bit 6 (the ranks are its own)
 	FileDel       = 22
 	MatchResult   = 23 // only to a server whose WELCOME has flag bit 7 (match results are kept)
+	LoungeState   = 24 // only to a server whose WELCOME has a second flags byte with bit 0 (lounges are shown)
 	Welcome       = 101
 	Error         = 102
 	Pong          = 103

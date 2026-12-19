@@ -50,7 +50,8 @@ connections that send nothing for 30 s (the client pings every 5 s) and handshak
 | 20 | CONDUCT_GET | C->S | u32 request id, u64 Steam ID (0: the sender's own): that player's ranked record ("Ranked conduct"); only to a server whose WELCOME has flag bit 5 |
 | 21 | OWN_RANKS | C->S | (empty): the game takes its ranks from this server ("Ranks"); sent right after WELCOME; only to a server whose WELCOME has flag bit 6 |
 | 22 | FILE_DEL | C->S | u64 own XUID, str item (`licence.dat`, `penalty.dat`): delete this player's own copy ("Ranks"); after OWN_RANKS only; counted with FILE_PUT |
-| 101 | WELCOME | S->C | u64 peer id (= Steam ID), u8 flags (bit 0: the Steam ID was checked with Steam; bit 1: GIN_REQUEST is answered; bit 2: statistics are kept - frames 10..13; bit 3: matches are recorded - frame 16; bit 4: player files are kept - frames 17, 18; bit 5: ranked conduct is kept - frames 19, 20; bit 6: the ranks are this server's own - frames 21, 22, needs bit 4), str server name, str region, str message of the day |
+| 24 | LOUNGE_STATE | C->S | the Fighting Lounge the sender hosts ("Lounges"); only to a server whose WELCOME ends with a second flags byte that has bit 0 |
+| 101 | WELCOME | S->C | u64 peer id (= Steam ID), u8 flags (bit 0: the Steam ID was checked with Steam; bit 1: GIN_REQUEST is answered; bit 2: statistics are kept - frames 10..13; bit 3: matches are recorded - frame 16; bit 4: player files are kept - frames 17, 18; bit 5: ranked conduct is kept - frames 19, 20; bit 6: the ranks are this server's own - frames 21, 22, needs bit 4), str server name, str region, str message of the day, u8 more flags (bit 0: lounges are shown - frame 24; an older server sends no such byte, an older game reads none) |
 | 102 | ERROR | S->C | u32 code, str text for the player; the server closes the connection after it |
 | 103 | PONG | S->C | u64 nonce |
 | 104 | SESSION_LIST_RESULT | S->C | u32 request id, u32 count, count x blob record |
@@ -284,6 +285,22 @@ server that set the bit (to any other it is an unknown frame type, which closes 
 Limits: MATCH_RESULT 1 per second (burst 4), beyond that ignored. Malformed (an outcome above 2, an unknown flag,
 more than 2 fighters, session 0, bytes missing or left over): error 8.
 
+## Lounges
+
+The game that hosts a Fighting Lounge tells the server who is in it and what its cabinets do, so a site can show it.
+LOUNGE_STATE (type 24): u64 lounge id (its session id), u8 member count (0..32; 0: the lounge closed) + u64 members
+(Steam IDs, the host among them), u8 cabinet count (0..20: only cabinets with a player) + per cabinet: u8 number
+(0..19), u8 flags (bit 0: a match runs; bit 1, 2: seat 1, 2 is ready), u64 seat 1, u64 seat 2 (0: free), u8 stage
+(0xFF: random), u8 players waiting, u32 matches played at it, u64 champion (who won there last; 0: nobody, or they
+left the cabinet), u8 the champion's wins in a row.
+
+Sent when something changed, at most every 2 seconds, and every 30 seconds anyway. Nothing is stored: a lounge is
+forgotten when its host says it closed, leaves the server, or is silent for 90 seconds. One lounge per game; a state
+without its sender among the members counts as closed. The server sees no lounge traffic, so this is the host's
+word: the public API shows only members who are connected to this server, by the name this server knows them by,
+each in one lounge; anyone else is a count. Limits: 1 per second (burst 6), beyond that ignored. Malformed (no id,
+more than 32 members or 20 cabinets, a member or cabinet twice, an unknown flag, trailing bytes): ERROR 8.
+
 ## Public API
 
 With `public_api = true` the server answers read-only JSON over plain HTTP on `public_api_port` (28280), for a
@@ -300,6 +317,10 @@ HTTP 429. `board` is `ranked` (the default) or `lounge`.
   `next` is the `before` of the next page (0: no more).
 - `/v1/fighters?board=`: each fighter's picks, wins and win rate.
 - `/v1/search?q=`: players by a part of their name (2 to 32 characters).
+- `/v1/lounge`: the open Fighting Lounges ("Lounges"): `players` in all of them, and per lounge `since`, `members`,
+  `players` (name, and `id` when the player has a public page) and `cabinets` (number 1..20, `playing`, the two
+  `seats` - null: free, or a player not connected here -, `ready`, `stage` (-1: random), `queue`, `matches`,
+  `champion`, `streak`). `/v1/home` carries `inLounge`.
 
 ## Player files
 

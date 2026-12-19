@@ -32,12 +32,35 @@ type DB interface {
 	Totals(board string) (store.BoardTotals, error)
 	TopBy(board, record string, count int, now time.Time) ([]store.RatedPlayer, error)
 	HourlyMatches(board string, since time.Time) ([24]int, error)
+	PublicIDs(ids []uint64) (map[uint64]string, error)
 }
 
 // Live is what the API says of the running server (the hub).
 type Live struct {
 	Name, Region      string
 	Online, InMatches int
+	Lounges           []Lounge // the open Fighting Lounges
+}
+
+// Lounge is one open lounge (the hub's word; players by Steam ID, which the answers never carry).
+type Lounge struct {
+	Since    time.Time
+	Members  int
+	Players  []LoungePlayer // the members connected to this server
+	Cabinets []LoungeCabinet
+}
+
+type LoungePlayer struct {
+	SteamID uint64
+	Name    string
+}
+
+type LoungeCabinet struct {
+	Number, Stage, Queue, Matches, Streak int // Stage -1: random
+	Playing                               bool
+	Seats                                 [2]uint64 // 0: free
+	Ready                                 [2]bool
+	Champion                              uint64
 }
 
 const (
@@ -221,6 +244,8 @@ func (a *API) route(path string) (func(*http.Request, time.Time) (any, error), t
 		return a.search, keep
 	case "/v1/records":
 		return a.records, 3 * keep
+	case "/v1/lounge":
+		return a.lounge, keepLive
 	}
 	return nil, 0
 }
@@ -311,8 +336,12 @@ func (a *API) home(_ *http.Request, _ time.Time) (any, error) {
 		Region    string               `json:"region"`
 		Online    int                  `json:"online"`
 		InMatches int                  `json:"inMatches"`
+		InLounge  int                  `json:"inLounge"`
 		Boards    map[string]jsonBoard `json:"boards"`
-	}{l.Name, l.Region, l.Online, l.InMatches, map[string]jsonBoard{}}
+	}{l.Name, l.Region, l.Online, l.InMatches, 0, map[string]jsonBoard{}}
+	for _, lg := range l.Lounges {
+		out.InLounge += lg.Members
+	}
 	for _, b := range boards {
 		t, err := a.db.Totals(b)
 		if err != nil {
@@ -545,6 +574,73 @@ func (a *API) records(r *http.Request, now time.Time) (any, error) {
 	}
 	if out.Hours, err = a.db.HourlyMatches(b, now.AddDate(0, 0, -30)); err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// ---- the lounges
+
+type jsonWho struct {
+	ID   string `json:"id,omitempty"` // a player without a public page has none
+	Name string `json:"name"`
+}
+
+type jsonCabinet struct {
+	Number   int         `json:"number"`
+	Playing  bool        `json:"playing"`
+	Seats    [2]*jsonWho `json:"seats"` // null: free, or a player who is not connected to this server
+	Ready    [2]bool     `json:"ready"`
+	Stage    int         `json:"stage"` // -1: random
+	Queue    int         `json:"queue"`
+	Matches  int         `json:"matches"`
+	Champion *jsonWho    `json:"champion"`
+	Streak   int         `json:"streak"`
+}
+
+type jsonLounge struct {
+	Since    int64         `json:"since"`
+	Members  int           `json:"members"`
+	Players  []jsonWho     `json:"players"`
+	Cabinets []jsonCabinet `json:"cabinets"`
+}
+
+// lounge: the open Fighting Lounges - who is in them and what their cabinets do.
+func (a *API) lounge(_ *http.Request, _ time.Time) (any, error) {
+	l := a.live()
+	var ids []uint64
+	for _, lg := range l.Lounges {
+		for _, p := range lg.Players {
+			ids = append(ids, p.SteamID)
+		}
+	}
+	pids, err := a.db.PublicIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	out := struct {
+		Players int          `json:"players"`
+		Lounges []jsonLounge `json:"lounges"`
+	}{0, []jsonLounge{}}
+	for _, lg := range l.Lounges {
+		out.Players += lg.Members
+		who := map[uint64]jsonWho{}
+		j := jsonLounge{Since: lg.Since.Unix(), Members: lg.Members, Players: []jsonWho{}, Cabinets: []jsonCabinet{}}
+		for _, p := range lg.Players {
+			w := jsonWho{ID: pids[p.SteamID], Name: p.Name}
+			who[p.SteamID] = w
+			j.Players = append(j.Players, w)
+		}
+		ref := func(id uint64) *jsonWho {
+			if w, ok := who[id]; ok {
+				return &w
+			}
+			return nil
+		}
+		for _, c := range lg.Cabinets {
+			j.Cabinets = append(j.Cabinets, jsonCabinet{Number: c.Number, Playing: c.Playing, Seats: [2]*jsonWho{ref(c.Seats[0]), ref(c.Seats[1])},
+				Ready: c.Ready, Stage: c.Stage, Queue: c.Queue, Matches: c.Matches, Champion: ref(c.Champion), Streak: c.Streak})
+		}
+		out.Lounges = append(out.Lounges, j)
 	}
 	return out, nil
 }

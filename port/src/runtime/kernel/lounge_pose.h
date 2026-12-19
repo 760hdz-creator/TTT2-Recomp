@@ -22,6 +22,7 @@ struct Pose {
     lounge_level::Vec3 position{0, 0, 0};
     float yaw = 0;
     bool seated = false, waving = false;
+    bool soak = false;                          // with seated: in the hot pool (lounge_view.h Pool)
     uint8_t emote = 0;                          // lounge_anim::Emote while waving (0 from a build without the wheel: the wave)
     uint32_t fighter = 0;                       // lounge_fighters::Pack, 0 = the box figure
 };
@@ -31,6 +32,7 @@ constexpr size_t WireSize = 13;
 constexpr float kPi = 3.14159265358979f;
 constexpr int64_t kSendMs = 100, kKeepMs = 1000, kStaleMs = 3000;   // send at most every, at least every; forgotten after
 constexpr int MaxRemotes = 32;
+constexpr float kSoak = .45f;                   // a player in the pool: lounge_anim's soak with the arms off the rim (a mob sits next to them)
 
 inline float WrapAngle(float a) {
     if (!std::isfinite(a)) return 0;
@@ -45,7 +47,8 @@ inline void Write(const Pose& p, uint8_t out[WireSize]) {
     };
     put(0, p.position.x, 100); put(2, p.position.y, 100); put(4, p.position.z, 100);
     put(6, WrapAngle(p.yaw) / kPi, 32767);
-    out[8] = uint8_t((p.seated ? 1 : 0) | (p.waving ? 2 : 0) | ((p.waving ? p.emote & 31 : 0) << 2));   // bits 2..6: new, an older build reads a wave
+    // bit 7: in the pool (an older build reads a seat)
+    out[8] = uint8_t((p.seated ? 1 : 0) | (p.waving ? 2 : 0) | ((p.waving ? p.emote & 31 : 0) << 2) | (p.seated && p.soak ? 128 : 0));   // bits 2..6: new, an older build reads a wave
     for (int i = 0; i < 4; ++i) out[9 + i] = uint8_t(p.fighter >> (8 * i));
 }
 // False: too short. A fighter this build does not know becomes the box figure.
@@ -55,6 +58,7 @@ inline bool Read(const uint8_t* in, size_t size, Pose& p) {
     p.position = {get(0) / 100, get(2) / 100, get(4) / 100};
     p.yaw = get(6) / 32767 * kPi;
     p.seated = (in[8] & 1) != 0; p.waving = (in[8] & 2) != 0;
+    p.soak = p.seated && (in[8] & 128) != 0;
     p.emote = p.waving ? uint8_t((in[8] >> 2) & 31) : uint8_t(0);
     if (p.emote >= lounge_anim::Emotes) p.emote = 0;
     uint32_t fighter = 0;
@@ -66,7 +70,7 @@ inline bool Read(const uint8_t* in, size_t size, Pose& p) {
 inline bool Differs(const Pose& a, const Pose& b) {
     const lounge_level::Vec3 d = a.position - b.position;
     return d.x * d.x + d.y * d.y + d.z * d.z > .02f * .02f || std::abs(WrapAngle(a.yaw - b.yaw)) > .02f
-        || a.seated != b.seated || a.waving != b.waving || a.emote != b.emote || a.fighter != b.fighter;
+        || a.seated != b.seated || a.soak != b.soak || a.waving != b.waving || a.emote != b.emote || a.fighter != b.fighter;
 }
 
 // One other player, as the game thread publishes it for the presenter (lounge_view.h state).
@@ -106,6 +110,7 @@ inline void Step(Shown& s, const Pose& to, float dt) {
         s.speed += (std::sqrt(mx * mx + mz * mz) / dt - s.speed) * (1 - std::exp(-14 * dt));
     }
     lounge_anim::Advance(s.anim, dt, s.speed, to.seated, to.waving ? (to.emote ? int(to.emote) : int(lounge_anim::Wave)) : 0);
+    s.anim.soak += ((to.soak ? kSoak : 0.0f) - s.anim.soak) * (1 - std::exp(-5 * dt));
 }
 
 } // namespace lounge_pose
