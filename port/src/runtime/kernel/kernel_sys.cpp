@@ -64,7 +64,29 @@ PPC_FUNC(__imp__RtlNtStatusToDosError)
     using StatusToDosError = ULONG (NTAPI*)(LONG);
     static const StatusToDosError convert = reinterpret_cast<StatusToDosError>(
         GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlNtStatusToDosError"));
-    ctx.r3.u32 = convert ? convert(static_cast<LONG>(ctx.r3.u32)) : ERROR_MR_MID_NOT_FOUND;
+    if (convert) { ctx.r3.u32 = convert(static_cast<LONG>(ctx.r3.u32)); return; }
+    // No ntdll (Linux / Android, win32_compat): Windows' mapping for the statuses the runtime returns. MEASURED
+    // 2026-11-19 on Android: every status came back 317, and TTT2's FindNextFile wrapper (sub_82588B20) treats
+    // anything but ERROR_NO_MORE_FILES (18) at the end of the save folder as a broken save ("Load Error").
+    struct Map { uint32_t status, error; };
+    static constexpr Map kMap[] = {
+        { 0x00000000u, 0 },    { 0x00000102u, 258 },  { 0x00000103u, 997 },  { 0x80000005u, 234 },
+        { 0x80000006u, 18 },   { 0x8000001Au, 259 },  { 0xC0000001u, 31 },   { 0xC0000002u, 1 },
+        { 0xC0000004u, 24 },   { 0xC0000005u, 998 },  { 0xC0000008u, 6 },    { 0xC000000Du, 87 },
+        { 0xC000000Fu, 2 },    { 0xC0000010u, 1 },    { 0xC0000011u, 38 },   { 0xC0000017u, 8 },
+        { 0xC0000022u, 5 },    { 0xC0000023u, 122 },  { 0xC0000024u, 6 },    { 0xC0000033u, 123 },
+        { 0xC0000034u, 2 },    { 0xC0000035u, 183 },  { 0xC000003Au, 3 },    { 0xC0000043u, 32 },
+        { 0xC000004Au, 156 },  { 0xC0000056u, 5 },    { 0xC000007Fu, 112 },  { 0xC000009Au, 1450 },
+        { 0xC00000BAu, 5 },    { 0xC00000BBu, 50 },   { 0xC0000101u, 145 },  { 0xC0000103u, 267 },
+        { 0xC0000120u, 995 },  { 0xC0000185u, 1117 },
+    };
+    const uint32_t status = ctx.r3.u32;
+    for (const Map& m : kMap)
+        if (m.status == status) { ctx.r3.u32 = m.error; return; }
+    if ((status & 0xFFFF0000u) == 0x80070000u || (status & 0xFFFF0000u) == 0xC0070000u) { ctx.r3.u32 = status & 0xFFFFu; return; }
+    static std::atomic<int> unknown{ 0 };
+    if (unknown.fetch_add(1) < 20) std::fprintf(stderr, "[status] RtlNtStatusToDosError(%08X): no mapping, 317\n", status);
+    ctx.r3.u32 = ERROR_MR_MID_NOT_FOUND;
 }
 
 // --- memory statistics: fill the guest MM_STATISTICS struct with plausible values ---
