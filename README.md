@@ -60,9 +60,6 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 
 ![The lounge's pause menu: RESUME, RESPAWN, SETTINGS, QUIT THE LOUNGE](.github/assets/lounge-pause-menu.jpg)
 
-> [!NOTE]
-> **This is a beta.** Controller controls are new and little tested: please [report](#reporting-bugs) what doesn't work.
-
 | | Xbox | PlayStation | Keyboard |
 |---|---|---|---|
 | Walk | Left stick | Left stick | `W` `A` `S` `D` |
