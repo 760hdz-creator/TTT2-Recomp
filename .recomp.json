@@ -1,0 +1,40 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Tekken Tag Tournament 2",
+  "wikidata": "Q672049",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": {
+    "region": "USA, Europe"
+  },
+  "project": "TTT2 Recomp",
+  "status": "released",
+  "targets": [
+    "Windows",
+    "Linux"
+  ],
+  "toolchain": "XenonRecomp",
+  "approach": "Static recompilation to C++ with a Direct3D 11 renderer",
+  "maintainers": [
+    {
+      "name": "8gram Labs",
+      "link": "https://8gramlabs.com"
+    }
+  ],
+  "links": [
+    {
+      "label": "Online ratings",
+      "url": "https://ranked.8gramlabs.com"
+    }
+  ],
+  "mirrors": [
+    "https://git.8gramlabs.com/8gramlabs/TTT2-Recomp",
+    "https://gitlab.com/octagram-labs-group/TTT2-Recomp"
+  ],
+  "launchers": [
+    {
+      "path": "recomplauncher.json"
+    }
+  ],
+  "notes": "Needs your own disc image and Title Update 3. Online play works. The Linux build is a beta and can be behind the Windows version."
+}
