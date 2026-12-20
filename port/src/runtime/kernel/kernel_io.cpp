@@ -270,7 +270,8 @@ static void DoOpen(PPCContext& ctx, uint8_t* base,bool create)
                 // (MSIX) launcher, e.g. the Claude desktop app, redirects %LOCALAPPDATA% writes to
                 // ...\\Packages\\<app>\\LocalCache\\Local. Reparse points in the logical root were
                 // already rejected (save_store NoReparse); the container itself must be none.
-                const std::wstring expected=FinalPathOf(container.parent_path())+L"\\"+container.filename().wstring();
+                // The platform's separator: final paths use '/' on Linux / Android.
+                const std::wstring expected=(std::filesystem::path(FinalPathOf(container.parent_path()))/container.filename()).wstring();
                 if(!GetFileInformationByHandle(parent,&pi) || (pi.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT) ||
                    actual.empty() || _wcsicmp(actual.c_str(),expected.c_str())) {
                     status=0xC0000022u;stage="final-path";
@@ -298,7 +299,19 @@ static void DoOpen(PPCContext& ctx, uint8_t* base,bool create)
                     // FILE_NO_INTERMEDIATE_BUFFERING (0x8, TTT2's save writes use 0x48) is dropped:
                     // on the host it demands sector-aligned sizes and buffers, failing small writes.
                     ULONG hostOptions=(options&~0x18u)|0x20u|0x00200000u;
-                    if(!ntCreate)status=0xC0000002u;
+                    if(!ntCreate) {
+                        // No ntdll (Linux / Android, win32_compat): the file by its full path in the verified container,
+                        // the NT disposition mapped to CreateFile's. Same results the game sees from NtCreateFile:
+                        // OBJECT_NAME_NOT_FOUND for a missing file, Information SUPERSEDED / OPENED / CREATED / OVERWRITTEN.
+                        const std::filesystem::path full=container/savePath.filename();
+                        std::error_code fec;const bool existed=std::filesystem::exists(full,fec);
+                        static const DWORD kDisposition[6]={CREATE_ALWAYS,OPEN_EXISTING,CREATE_NEW,OPEN_ALWAYS,TRUNCATE_EXISTING,CREATE_ALWAYS};
+                        const bool replaces=disposition==0||disposition==4||disposition==5;
+                        h=CreateFileW(full.wstring().c_str(),GENERIC_READ|(writable||replaces?GENERIC_WRITE:0),
+                                      FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,kDisposition[disposition],FILE_ATTRIBUTE_NORMAL,nullptr);
+                        if(h==INVALID_HANDLE_VALUE){status=FileErrorStatus(GetLastError());if(!status)status=existed?0xC0000022u:0xC0000034u;}
+                        else {status=0;ios.information=!existed?2:disposition==0?0:replaces?3:1;}
+                    }
                     // FILE_READ_ATTRIBUTES lets the reparse check below query a handle the guest
                     // opened for DELETE only (TTT2's safe-save probes the old slot that way).
                     else status=uint32_t(ntCreate(&h,ctx.r4.u32|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&ios,allocationPtr,
