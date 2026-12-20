@@ -469,7 +469,12 @@ Got an idea for a feature, a mode or something that could work better? Open an i
 
 ## Credits
 
-This project is built on **[shihabal3amri/tekken-tag-tournament-2-pc](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc)**, the original native Windows port by static recompilation. All credit for the port itself goes to that project and the tools it builds on ([XenonRecomp](https://github.com/hedge-dev/XenonRecomp), with [Unleashed Recompiled](https://github.com/hedge-dev/UnleashedRecomp) and [Xenia](https://github.com/xenia-project/xenia) as references).
+Thanks to the projects this one uses or learned from:
+
+- [tekken-tag-tournament-2-pc](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc) by shihabal3amri
+- [XenonRecomp](https://github.com/hedge-dev/XenonRecomp)
+- [Unleashed Recompiled](https://github.com/hedge-dev/UnleashedRecomp)
+- [Xenia](https://github.com/xenia-project/xenia)
 
 ## Legal
 
