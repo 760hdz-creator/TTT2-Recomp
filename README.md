@@ -25,12 +25,13 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 
 ## Contents
 
+- [Fighting Lounge (beta)](#fighting-lounge-beta)
 - [What is this?](#what-is-this)
 - [Features](#features)
 - [Install](#install)
+- [RecompLauncher](#recomplauncher)
 - [Linux (beta)](#linux-beta)
 - [Controllers](#controllers)
-- [Fighting Lounge (beta)](#fighting-lounge-beta)
 - [Ratings site](#ratings-site)
 - [Custom music (TEKKEN TUNES)](#custom-music-tekken-tunes)
 - [All patch notes](#all-patch-notes)
@@ -38,85 +39,6 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [Suggestions](#suggestions)
 - [Credits](#credits)
 - [Legal](#legal)
-
-## What is this?
-
-**TTT2 Recomp** by 8gram Labs is a patched build of the native PC static recompilation of *Tekken Tag Tournament 2* (Xbox 360), with fixes and quality-of-life improvements for online play. It's not an emulator: the game's own code runs natively on your PC.
-
-<p align="center">
-  <img src=".github/assets/screens/00-hero-lei-china.jpg" alt="Lei in the China stage" width="100%">
-</p>
-
-<table>
-  <tr>
-    <td><img src=".github/assets/screens/01-character-select.jpg" alt="Character select"></td>
-    <td><img src=".github/assets/screens/02-tag-vs-screen.jpg" alt="Tag versus screen"></td>
-    <td><img src=".github/assets/screens/03-jungle-jin-vs-jun.jpg" alt="Jin vs Jun in the jungle"></td>
-  </tr>
-  <tr>
-    <td><img src=".github/assets/screens/04-fight-china.jpg" alt="A fight in China"></td>
-    <td><img src=".github/assets/screens/05-tag-intro-alex-angel.jpg" alt="Alex and Angel tag intro"></td>
-    <td><img src=".github/assets/screens/06-fire-hit-china.jpg" alt="A fire hit"></td>
-  </tr>
-</table>
-
-## Features
-
-| | |
-|---|---|
-| 🌐 **Online play** | Ranked and Player Match over Steam, rollback netcode, community servers with leaderboards, teams and replays, ranked rematch, rage-quit penalties |
-| 🎮 **Every controller** | Xbox, DualShock 4, DualSense, Switch Pro / Joy-Con, 8BitDo, Steam Controller, arcade sticks, generic USB pads and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
-| 🖥️ **PC graphics** | Up to 4K at 60 fps, windowed / borderless / fullscreen, FSR 1, SMAA / FXAA, presets, V-Sync, render scale |
-| 🎙️ **Voice and text chat** | Open mic or push-to-talk, per-player mute, text chat in lobbies |
-| 🏯 **Fighting Lounge (beta)** | A 3D courtyard you walk around in with other players: your fighter as your avatar, 20 arcade cabinets, emotes, chat |
-| 🕹️ **Classic Offline** | An arcade-style mode where you unlock 37 fighters one ARCADE clear at a time |
-| 🔄 **Built-in updates** | The game tells you when a new version is out and installs it for you |
-
-> Steam must be running in the background for online play.
-
-## Install
-
-1. Download **[ttt2_setup.zip](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest)**, unzip it and run `ttt2_setup.exe` (or pick a version on the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page, which also has the bare `.exe`).
-   The installer isn't code-signed, so Windows or your antivirus may warn about it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
-2. Point it at your own *Tekken Tag Tournament 2 (USA, Europe)* Xbox 360 disc image and Title Update 3.
-3. Launch the game from your Desktop or Start menu.
-
-> [!IMPORTANT]
-> **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
-
-## Linux (beta)
-
-A native Linux build (x86_64) is on the 0.2.17 release: `ttt2-0.2.17-linux-x86_64.tar.gz`. It's the same game and the same online code as the Windows version, so Linux and Windows players should be able to meet online.
-
-1. Download **ttt2-<version>-linux-x86_64.tar.gz** from the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page and unpack it.
-2. Start `./ttt2.sh`. The first time it builds the game files from **your own** copy of the game, like the Windows installer: pick your disc image (`.iso`) and Title Update 3 (`TU_174Q22P_0000008000000.00000000000O2`), about 13 GB of free space is needed. File pickers appear when `zenity` or `kdialog` is installed; from a terminal it's `./ttt2.sh --install /path/to/disc.iso /path/to/TU3` (add `--dlc /path/to/folder` for your downloadable content).
-3. After that, just `./ttt2.sh`. `./ttt2.sh --desktop` adds a menu entry with the game's icon.
-
-Already have a `game` folder from the Windows installer (by default `C:\Program Files\Tekken Tag Tournament 2\game`)? Start once with `./ttt2.sh /path/to/game` instead: it links that folder.
-
-- **Needs:** glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13, Arch or newer), a Vulkan driver (Mesa or NVIDIA), and the Steam client for online play. SDL3, DXVK and the other libraries are in the archive.
-- Settings, saves, logs and music are in `~/.local/share/TTT2Recomp` instead of `%LOCALAPPDATA%\TTT2Recomp`.
-- **Not on Linux yet:** the in-game updater (download new versions from Releases), Discord, the Fighting Lounge's courtyard view (the lounge uses its menu list) and PlayStation/keyboard button icons.
-- **It's a beta:** it has only been tested booting to the attract mode. Controllers, online matches and gameplay on real hardware are untested, so please [report](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Linux:%20) how it goes.
-- Building it yourself: see the Linux section of [BUILDING.md](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/src/branch/linux/BUILDING.md) (branch `linux`).
-
-## Controllers
-
-Up to 4 controllers of any kind, mixed as you like, plus the keyboard. The first controller you press a button on is player 1.
-
-- **Xbox controllers** and every pad or arcade stick in Xbox (XInput, "X") mode: read the way the game always did.
-- **PlayStation:** DualShock 4, DualSense and DualSense Edge, over USB or Bluetooth, with vibration and PlayStation button icons.
-- **Everything else:** Switch Pro Controller, Joy-Con (a pair is one controller), Switch 2 controllers, GameCube adapters, Steam Controller, Stadia, Luna, 8BitDo and other Bluetooth pads, and DirectInput pads and arcade sticks (fight sticks in PS3 / PC mode, generic USB pads). These show the Xbox button icons. Buttons go by position: the bottom face button is A (Cross), the right one B (Circle), so on a Nintendo pad B is A.
-- A DirectInput pad that SDL does not know gets a common layout (button 1 = X, 2 = A, 3 = B, 4 = Y, then L1, R1, L2, R2, Select, Start). If yours comes out wrong, change the buttons in Options > Controller Setup, or put a line for it in a `gamecontrollerdb.txt` (from [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)) in `%LOCALAPPDATA%\TTT2Recomp` or next to the game. The log names every controller it finds.
-- **New in 0.2.19 and mostly untested:** Xbox and DualSense controllers are tested; for everything else, please [let us know](#reporting-bugs) what doesn't work (controller name + `log.txt`; its `[input]` lines list every controller found).
-- Using **DS4Windows**, **Steam Input** or another tool that turns your pad into an Xbox pad? If the game reads it twice, turn the native reading off (below).
-
-Settings, in the `[Input]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
-
-| Key | Default | Meaning |
-|---|---|---|
-| `PlayStationNative` | `1` | `0` stops reading Sony controllers directly (use with DS4Windows or Steam Input) |
-| `NativeControllers` | `1` | `0` stops reading the other non-Xbox controllers directly |
 
 <a id="fighting-lounge-beta"></a>
 ## Fighting Lounge (beta)
@@ -170,6 +92,98 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 - **Your own lounge music:** put a file named `lounge_music.mp3` (or `.wav`, `.wma`, `.m4a`) in `%LOCALAPPDATA%\TTT2Recomp`. It loops in the lounge in place of the menu music. Its volume is in the pause menu's SETTINGS. No music file comes with the game.
 - **Also in the courtyard:** eight garden benches to sit on and a hot tub you can sit in.
 - The old lounge list is still there: `LoungeRenderer=legacy` under `[Game]` in `settings.ini`. Linux uses the list for now.
+
+## What is this?
+
+**TTT2 Recomp** by 8gram Labs is a native PC static recompilation of *Tekken Tag Tournament 2* (Xbox 360), with online play, the Fighting Lounge and many quality-of-life improvements. It's not an emulator: the game's own code runs natively on your PC.
+
+<p align="center">
+  <img src=".github/assets/screens/00-hero-lei-china.jpg" alt="Lei in the China stage" width="100%">
+</p>
+
+<table>
+  <tr>
+    <td><img src=".github/assets/screens/01-character-select.jpg" alt="Character select"></td>
+    <td><img src=".github/assets/screens/02-tag-vs-screen.jpg" alt="Tag versus screen"></td>
+    <td><img src=".github/assets/screens/03-jungle-jin-vs-jun.jpg" alt="Jin vs Jun in the jungle"></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/screens/04-fight-china.jpg" alt="A fight in China"></td>
+    <td><img src=".github/assets/screens/05-tag-intro-alex-angel.jpg" alt="Alex and Angel tag intro"></td>
+    <td><img src=".github/assets/screens/06-fire-hit-china.jpg" alt="A fire hit"></td>
+  </tr>
+</table>
+
+## Features
+
+| | |
+|---|---|
+| 🌐 **Online play** | Ranked and Player Match over Steam, rollback netcode, community servers with leaderboards, teams and replays, ranked rematch, rage-quit penalties |
+| 🎮 **Every controller** | Xbox, DualShock 4, DualSense, Switch Pro / Joy-Con, 8BitDo, Steam Controller, arcade sticks, generic USB pads and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
+| 🖥️ **PC graphics** | Up to 4K at 60 fps, windowed / borderless / fullscreen, FSR 1, SMAA / FXAA, presets, V-Sync, render scale |
+| 🎙️ **Voice and text chat** | Open mic or push-to-talk, per-player mute, text chat in lobbies |
+| 🏯 **Fighting Lounge (beta)** | A 3D courtyard you walk around in with other players: your fighter as your avatar, 20 arcade cabinets, emotes, chat |
+| 🕹️ **Classic Offline** | An arcade-style mode where you unlock 37 fighters one ARCADE clear at a time |
+| 🚀 **RecompLauncher** | Each release has a zip that [RecompLauncher](#recomplauncher) can set up and start |
+| 🔄 **Built-in updates** | The game tells you when a new version is out and installs it for you |
+
+> Steam must be running in the background for online play.
+
+## Install
+
+1. Download **[ttt2_setup.zip](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest)**, unzip it and run `ttt2_setup.exe` (or pick a version on the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page, which also has the bare `.exe`).
+   The installer isn't code-signed, so Windows or your antivirus may warn about it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+2. Point it at your own *Tekken Tag Tournament 2 (USA, Europe)* Xbox 360 disc image and Title Update 3.
+3. Launch the game from your Desktop or Start menu.
+
+> [!IMPORTANT]
+> **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
+
+## RecompLauncher
+
+The game also runs from [RecompLauncher](https://recomplauncher.com), a launcher for PC recompilations.
+
+1. Download `TTT2-Recomp-<version>-Windows-x64.zip` from the [latest release](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest) (it is on GitLab and GitHub too).
+2. Add it in RecompLauncher and give it your disc image (`.iso`) and Title Update 3 when it asks.
+3. The launcher builds the game once (about 13 GB) and starts it from then on. It doesn't ask for administrator rights.
+
+- The zip holds the same installer as `ttt2_setup.exe` plus `recomplauncher.json`, which tells the launcher how to set the game up and start it.
+- Started from the launcher, the game leaves updates to the launcher: it doesn't offer its own.
+- Not using RecompLauncher? Use `ttt2_setup.exe` / `ttt2_setup.zip` as described under [Install](#install).
+
+## Linux (beta)
+
+A native Linux build (x86_64) is on the 0.2.17 release: `ttt2-0.2.17-linux-x86_64.tar.gz`. It's the same game and the same online code as the Windows version, so Linux and Windows players should be able to meet online.
+
+1. Download **ttt2-<version>-linux-x86_64.tar.gz** from the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page and unpack it.
+2. Start `./ttt2.sh`. The first time it builds the game files from **your own** copy of the game, like the Windows installer: pick your disc image (`.iso`) and Title Update 3 (`TU_174Q22P_0000008000000.00000000000O2`), about 13 GB of free space is needed. File pickers appear when `zenity` or `kdialog` is installed; from a terminal it's `./ttt2.sh --install /path/to/disc.iso /path/to/TU3` (add `--dlc /path/to/folder` for your downloadable content).
+3. After that, just `./ttt2.sh`. `./ttt2.sh --desktop` adds a menu entry with the game's icon.
+
+Already have a `game` folder from the Windows installer (by default `C:\Program Files\Tekken Tag Tournament 2\game`)? Start once with `./ttt2.sh /path/to/game` instead: it links that folder.
+
+- **Needs:** glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13, Arch or newer), a Vulkan driver (Mesa or NVIDIA), and the Steam client for online play. SDL3, DXVK and the other libraries are in the archive.
+- Settings, saves, logs and music are in `~/.local/share/TTT2Recomp` instead of `%LOCALAPPDATA%\TTT2Recomp`.
+- **Not on Linux yet:** the in-game updater (download new versions from Releases), Discord, the Fighting Lounge's courtyard view (the lounge uses its menu list) and PlayStation/keyboard button icons.
+- **It's a beta:** it has only been tested booting to the attract mode. Controllers, online matches and gameplay on real hardware are untested, so please [report](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Linux:%20) how it goes.
+- Building it yourself: see the Linux section of [BUILDING.md](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/src/branch/linux/BUILDING.md) (branch `linux`).
+
+## Controllers
+
+Up to 4 controllers of any kind, mixed as you like, plus the keyboard. The first controller you press a button on is player 1.
+
+- **Xbox controllers** and every pad or arcade stick in Xbox (XInput, "X") mode: read the way the game always did.
+- **PlayStation:** DualShock 4, DualSense and DualSense Edge, over USB or Bluetooth, with vibration and PlayStation button icons.
+- **Everything else:** Switch Pro Controller, Joy-Con (a pair is one controller), Switch 2 controllers, GameCube adapters, Steam Controller, Stadia, Luna, 8BitDo and other Bluetooth pads, and DirectInput pads and arcade sticks (fight sticks in PS3 / PC mode, generic USB pads). These show the Xbox button icons. Buttons go by position: the bottom face button is A (Cross), the right one B (Circle), so on a Nintendo pad B is A.
+- A DirectInput pad that SDL does not know gets a common layout (button 1 = X, 2 = A, 3 = B, 4 = Y, then L1, R1, L2, R2, Select, Start). If yours comes out wrong, change the buttons in Options > Controller Setup, or put a line for it in a `gamecontrollerdb.txt` (from [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)) in `%LOCALAPPDATA%\TTT2Recomp` or next to the game. The log names every controller it finds.
+- **New in 0.2.19 and mostly untested:** Xbox and DualSense controllers are tested; for everything else, please [let us know](#reporting-bugs) what doesn't work (controller name + `log.txt`; its `[input]` lines list every controller found).
+- Using **DS4Windows**, **Steam Input** or another tool that turns your pad into an Xbox pad? If the game reads it twice, turn the native reading off (below).
+
+Settings, in the `[Input]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `PlayStationNative` | `1` | `0` stops reading Sony controllers directly (use with DS4Windows or Steam Input) |
+| `NativeControllers` | `1` | `0` stops reading the other non-Xbox controllers directly |
 
 ## Ratings site
 
@@ -283,7 +297,7 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 <details>
 <summary><b>0.2.12</b></summary>
 
-- **Online PAIR PLAY (2v2, beta).** A new ONLINE MODE row for four players on four PCs, using the game's own PAIR PLAY screens. From the original port's 0.2.0.
+- **Online PAIR PLAY (2v2, beta).** A new ONLINE MODE row for four players on four PCs, using the game's own PAIR PLAY screens.
 - **Rematch menu after Player Match.** In a room you create, the end of a match offers REMATCH, STAGE SELECT, CHARACTER SELECT or RETURN TO ROOM. Turn it off with REMATCH MENU in the room. Fighting Lounge cabinet matches keep their own end menu.
 - **More picture options on GRAPHICS SETTINGS:** DEPTH OF FIELD, BLOOM, LIGHT SHAFTS, WEATHER EFFECTS and LOW LATENCY. **QUICK START** on EXTRA SETTINGS skips the logos and the intro movie.
 - **Installer: Add DLC.** Adds DLC music and movies from your Xbox 360 DLC files. The installer also checks its files with SHA-256.
@@ -395,7 +409,7 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 <details>
 <summary><b>0.2.0</b></summary>
 
-- **From upstream 0.1.7:** rollback netcode (Options > Game Options > ONLINE NETCODE), community servers with Ranked Match, leaderboards, teams, Tekken Channel replays and ghosts, Steam Friend Invite (Y in a Player Match room), pair play online, rooms no longer vanishing after a few matches, shaders prepared by the installer (no first-time stutter), texture mipmaps, laptops on the dedicated GPU, and 640x360 / 960x540 resolutions.
+- **Rollback netcode and community servers:** rollback netcode (Options > Game Options > ONLINE NETCODE), community servers with Ranked Match, leaderboards, teams, Tekken Channel replays and ghosts, Steam Friend Invite (Y in a Player Match room), pair play online, rooms no longer vanishing after a few matches, shaders prepared by the installer (no first-time stutter), texture mipmaps, laptops on the dedicated GPU, and 640x360 / 960x540 resolutions.
 - **Graphics Settings:** presets (LOW to ULTRA), FSR 1 upscaling with FSR modes, SMAA anti-aliasing, motion blur and shadows on/off. The page scrolls.
 - **Fix:** the voice chat panel's player list no longer reshuffles, so mute hits the player you picked.
 
