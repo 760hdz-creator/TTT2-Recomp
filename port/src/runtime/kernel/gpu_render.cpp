@@ -2197,7 +2197,9 @@ bool GpuExecuteDraw(const uint32_t* regs, uint32_t initiator, uint32_t indexAddr
         if (alphaTest)
         {
             bool pass;
-            float a2 = src[3];
+            // Snapped to 1/65536 like the hardware path (gpu_hw_translate.h PixelShaderHlsl, forge #17).
+            const float a2 = std::nearbyint(src[3] * 65536.0f) / 65536.0f;
+            const float alphaRef = std::nearbyint(AsFloat(regs[0x210E]) * 65536.0f) / 65536.0f;
             switch (alphaFunc)
             {
             case 0: pass = false; break;               case 1: pass = a2 <  alphaRef; break;

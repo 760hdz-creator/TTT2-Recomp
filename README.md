@@ -215,6 +215,12 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
 
+## What's new in 0.2.26
+
+- **Fixed: vertical streaks on the distant rocks in Heavenly Garden.** Rounding on PC left out some columns of pixels, so the sky showed through. The first start after the update prepares the shaders again, once.
+- Not tested yet: graphics cards other than an NVIDIA RTX 4080 SUPER, and other stages.
+- Online play is unchanged: 0.2.26 meets 0.2.12 to 0.2.25 players. Linux keeps the 0.2.17.1 build, without this fix.
+
 ## What's new in 0.2.25
 
 - **The official 8gram Labs server is now the network you start on.** A game that was on STEAM moves to it once. Change it back under ONLINE MODE > SERVER whenever you like: your choice is kept.
