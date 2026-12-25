@@ -1767,6 +1767,7 @@ static void ReadIndicesSse41(const uint8_t* src, uint32_t n, bool index32, bool 
     }
 }
 
+bool PhotoHidesHud();   // photo_camera.cpp
 bool GpuExecuteDraw(const uint32_t* regs, uint32_t initiator, uint32_t indexAddr,
                     bool index32, const GpuShader& vsRef, const GpuShader& psRef)
 {
@@ -2084,6 +2085,8 @@ bool GpuExecuteDraw(const uint32_t* regs, uint32_t initiator, uint32_t indexAddr
     bool zEnable = ((depthCtl >> 1) & 1) != 0, zWrite = zEnable && ((depthCtl >> 2) & 1) != 0;
     uint32_t zFunc = (depthCtl >> 4) & 7;
     uint32_t depthBase = regs[0x2002] & 0xFFF;
+    // The free camera's HUD off: the 2D sprites blended onto the finished picture (photo_camera.cpp).
+    if (colorBase == 0 && !zEnable && blend != 0x00010001 && PhotoHidesHud()) return false;
     // A depth-only pass still has to run: it is how the game clears Z.
     bool colorPass = writeMask != 0;
     // Stencil (RB_DEPTHCONTROL bit 0; ref / masks in RB_STENCILREFMASK): a stencil-only pass,

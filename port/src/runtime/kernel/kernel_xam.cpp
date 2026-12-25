@@ -830,6 +830,7 @@ static KeyboardPad ReadKeyboardPad()
 
 constexpr DWORD kXInputPads = 4, kKeyboardPad = kXInputPads + ps_pads::Slots, kHostPads = kKeyboardPad + 1;
 std::atomic<uint16_t> g_physicalButtons{0};
+std::atomic<uint32_t> g_physicalRightStick{0};      // the physical pads' right stick (x, y: 16 bits each)
 std::atomic<uint64_t> g_physicalAnalog{0};          // the physical pads' left stick (x, y: 16 bits each) and triggers (8 bits each)
 
 struct PadPollState
@@ -893,7 +894,8 @@ struct PadScript
 
 static uint16_t ParseButtons(const std::string& names, int* player = nullptr, uint8_t* stick = nullptr)
 {
-    static const std::pair<const char*, uint8_t> sticks[] = { { "LSL", 1 }, { "LSR", 2 }, { "LSU", 4 }, { "LSD", 8 } };
+    static const std::pair<const char*, uint8_t> sticks[] = { { "LSL", 1 }, { "LSR", 2 }, { "LSU", 4 }, { "LSD", 8 },
+                                                                     { "RSL", 16 }, { "RSR", 32 }, { "RSU", 64 }, { "RSD", 128 } };
     static const std::pair<const char*, uint16_t> map[] = {
         { "START", 0x0010 }, { "BACK", 0x0020 }, { "UP", 0x0001 }, { "DOWN", 0x0002 },
         { "LEFT", 0x0004 }, { "RIGHT", 0x0008 }, { "A", 0x1000 }, { "B", 0x2000 },
@@ -998,13 +1000,17 @@ static uint16_t ScriptButtons(PadScript& s, uint64_t now, int player = 0, uint8_
         }
     return b;
 }
-// A scripted left stick (LSL / LSR / LSU / LSD bits) on a player's pad state.
+// Scripted sticks (LSL / LSR / LSU / LSD and RSL / RSR / RSU / RSD bits) on a player's pad state.
 static void ApplyScriptStick(XINPUT_STATE& state, uint8_t stick)
 {
     if (stick & 1) state.Gamepad.sThumbLX = -32768;
     if (stick & 2) state.Gamepad.sThumbLX = 32767;
     if (stick & 4) state.Gamepad.sThumbLY = 32767;
     if (stick & 8) state.Gamepad.sThumbLY = -32768;
+    if (stick & 16) state.Gamepad.sThumbRX = -32768;
+    if (stick & 32) state.Gamepad.sThumbRX = 32767;
+    if (stick & 64) state.Gamepad.sThumbRY = 32767;
+    if (stick & 128) state.Gamepad.sThumbRY = -32768;
 }
 
 void PublishPad(DWORD index, bool connected, bool physical,
@@ -1173,7 +1179,7 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
 
     // The lounge owns WASD directly; expose pads before keyboard/script buttons are merged.
     uint16_t physicalButtons = 0;
-    int physicalX = 0, physicalY = 0, physicalLeft = 0, physicalRight = 0;
+    int physicalX = 0, physicalY = 0, physicalLeft = 0, physicalRight = 0, physicalRX = 0, physicalRY = 0;
     for (DWORD i = 0; i < kKeyboardPad; ++i)
     {
         if (!polling.physicalConnected[i]) continue;
@@ -1183,6 +1189,10 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
         if (int(pad.sThumbLX) * pad.sThumbLX + int(pad.sThumbLY) * pad.sThumbLY > physicalX * physicalX + physicalY * physicalY)
         {
             physicalX = pad.sThumbLX; physicalY = pad.sThumbLY;
+        }
+        if (int(pad.sThumbRX) * pad.sThumbRX + int(pad.sThumbRY) * pad.sThumbRY > physicalRX * physicalRX + physicalRY * physicalRY)
+        {
+            physicalRX = pad.sThumbRX; physicalRY = pad.sThumbRY;
         }
         if (pad.bLeftTrigger > physicalLeft) physicalLeft = pad.bLeftTrigger;
         if (pad.bRightTrigger > physicalRight) physicalRight = pad.bRightTrigger;
@@ -1194,7 +1204,15 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     // Scripted/injected test presses (TTT2_INPUT_SCRIPT, pad_inject.txt) act as a controller for the
     // lounge so tests can drive it; the user's keyboard stays out.
     physicalButtons |= scriptButtons;
+    if (stick1)
+    {
+        XINPUT_STATE pushed{};
+        ApplyScriptStick(pushed, stick1);
+        if (stick1 & 15) { physicalX = pushed.Gamepad.sThumbLX; physicalY = pushed.Gamepad.sThumbLY; }
+        if (stick1 & 240) { physicalRX = pushed.Gamepad.sThumbRX; physicalRY = pushed.Gamepad.sThumbRY; }
+    }
     g_physicalButtons.store(physicalButtons);
+    g_physicalRightStick.store(uint32_t(uint16_t(int16_t(physicalRX))) | uint32_t(uint16_t(int16_t(physicalRY))) << 16);
     g_physicalAnalog.store(uint64_t(uint16_t(int16_t(physicalX))) | uint64_t(uint16_t(int16_t(physicalY))) << 16 |
                            uint64_t(uint8_t(physicalLeft)) << 32 | uint64_t(uint8_t(physicalRight)) << 40);
 
@@ -1491,6 +1509,17 @@ void HostControllerAnalog(float& stickX, float& stickY, float& leftTrigger, floa
     rightTrigger = float(uint8_t(packed >> 40)) / 255.0f;
 }
 
+// The physical pads' right stick, no keyboard: -1 .. 1 each way, 0 inside the dead zone.
+void HostControllerRightStick(float& x, float& y)
+{
+    EnsurePadThread();
+    const uint32_t packed = g_physicalRightStick.load();
+    x = float(int16_t(uint16_t(packed))) / 32767.0f, y = float(int16_t(uint16_t(packed >> 16))) / 32767.0f;
+    const float size = std::sqrt(x * x + y * y), dead = .24f;
+    const float scaled = size > dead ? (std::min)((size - dead) / (1 - dead), 1.0f) / size : 0.0f;
+    x *= scaled; y *= scaled;
+}
+
 float HostControllerRightStickX()
 {
     EnsurePadThread();
@@ -1589,6 +1618,7 @@ PPC_FUNC(__imp__XamInputGetCapabilities)
     ctx.r3.u32 = 0;
 }
 
+bool PhotoOwnsInput();                  // photo_camera.cpp: the free camera has the controllers
 PPC_FUNC(__imp__XamInputGetState)
 {
     KTrace("XamInputGetState");
@@ -1605,7 +1635,7 @@ PPC_FUNC(__imp__XamInputGetState)
         std::lock_guard lk(g_pads[user].m);
         st = g_pads[user].state;
     }
-    if (SysUiOwnsInput())
+    if (SysUiOwnsInput() || PhotoOwnsInput())
         st.Gamepad = XINPUT_GAMEPAD{};          // a system screen has the controller
     else if (SysUiTitleWantsProfile())
         st.Gamepad.wButtons &= ~uint16_t(0x0010 | 0x1000);   // START / A open Select Profile instead
