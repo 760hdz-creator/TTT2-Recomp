@@ -799,7 +799,7 @@ public:
         color.samplePitch = st.pitch * st.sampX;
         if (slots.empty()) { ++stats_.emptyDraws; return true; }
 
-        ID3D11PixelShader* ps = PixelShader(psCode);
+        ID3D11PixelShader* ps = PixelShader(psCode, IsBakeDraw(st));
         if (!ps) { ++stats_.skippedDraws; return false; }
         const uint32_t textureSlots = lastSlots_;
 
@@ -1145,7 +1145,7 @@ public:
         color.touched = true;
         color.samplePitch = st.pitch * st.sampX;
         if (ix ? !ix->count : indices.empty()) { ++stats_.emptyDraws; return GpuVsResult::Drawn; }
-        ID3D11PixelShader* ps = PixelShader(psCode);
+        ID3D11PixelShader* ps = PixelShader(psCode, IsBakeDraw(st));
         if (!ps) { ++stats_.skippedDraws; return GpuVsResult::Skipped; }
         const uint32_t textureSlots = lastSlots_;
         dSu.Stop();
@@ -4922,7 +4922,17 @@ private:
         context_->Unmap(buffer, 0);
     }
 
-    ID3D11PixelShader* PixelShader(const std::vector<uint32_t>& code)
+    // A draw into a texture the game makes once and keeps: no depth, a square power-of-two target. At a fight's load each
+    // fighter's outfit textures are baked this way (1024x1024 at 4C0); skipped while the shader still compiled, a bake was
+    // lost for the whole fight (blue or purple clothes in the first fight after an update).
+    static bool IsBakeDraw(const DrawState& st)
+    {
+        const int w = st.scX1 - st.scX0, h = st.scY1 - st.scY0;
+        return !st.zEnable && st.writeMask && w == h && w >= 256 && (w & (w - 1)) == 0;
+    }
+
+    // `mustDraw`: wait for the shader's build however long it takes (IsBakeDraw).
+    ID3D11PixelShader* PixelShader(const std::vector<uint32_t>& code, bool mustDraw = false)
     {
         DiagScope dSh(diagTicks_[DpShaders]);
         const uint64_t key = PsKey(code);
@@ -4941,7 +4951,7 @@ private:
                     Built<PsEntry> r;
                     r.result = BuildPixelShader(code, r.entry, r.counts, r.why, true);
                     return r;
-                }))
+                }, true, mustDraw))
             {
                 ++stats_.pendingSkips;          // still compiling: its draws wait a frame or two
                 lastSlots_ = 0;
@@ -4991,13 +5001,13 @@ private:
     // held for a build that is all but never needed now that the cache is built ahead of time).
     template <class Entry, class Build>
     bool AwaitBuild(std::unordered_map<uint64_t, std::future<Built<Entry>>>& pending, uint64_t key, Built<Entry>& out, Build build,
-                    bool wait = true)
+                    bool wait = true, bool untilReady = false)
     {
         static const bool async = [] { const char* e = std::getenv("TTT2_SHADER_ASYNC"); return !e || std::strcmp(e, "0") != 0; }();
         auto it = pending.find(key);
         if (it == pending.end()) it = pending.emplace(key, std::async(std::launch::async, build)).first;
         const auto start = std::chrono::steady_clock::now();
-        const bool ready = !async ? (it->second.wait(), true)
+        const bool ready = !async || untilReady ? (it->second.wait(), true)
                                   : it->second.wait_for(std::chrono::duration<double, std::milli>(wait ? std::max(0.0, buildBudgetMs_) : 0.0)) ==
                                         std::future_status::ready;
         buildBudgetMs_ -= std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
