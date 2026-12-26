@@ -8,6 +8,9 @@
 //    removal forgetting the pinned key; refusal codes.
 //
 //   community_net_test <host:port> [expected key fingerprint]     exit code 0 = everything passed
+//   community_net_test --network [steam|<address>]   needs no server: prints the network servers.ini
+//       (TTT2_SERVERS_INI) starts on - "steam" or an address - after setting it when one is given. One process reads
+//       the file once, so the official server as the starting network is checked over several runs.
 // (the fingerprint as the server prints it: the game's SChannel re-encoding of the key must hash the same)
 #include "community_net.h"
 #include "server_list.h"
@@ -66,6 +69,13 @@ std::vector<uint8_t> Record(uint64_t id, uint64_t host)
 int main(int argc, char** argv)
 {
     if (argc < 2) { std::printf("usage: community_net_test <host:port>\n"); return 2; }
+    if (std::strcmp(argv[1], "--network") == 0)
+    {
+        if (argc > 2) server_list::SetCurrent(std::strcmp(argv[2], "steam") == 0 ? "" : argv[2]);
+        const std::string current = server_list::Current();
+        std::printf("%s\n", current.empty() ? "steam" : current.c_str());
+        return 0;
+    }
     Options base;
     if (!ParseAddress(argv[1], base.host, base.port)) { std::printf("bad address %s\n", argv[1]); return 2; }
     base.gameProtocol = "ttt2-port-7-rollback";
@@ -205,6 +215,7 @@ int main(int argc, char** argv)
         DeleteFileA(ini.c_str());
         SetEnvironmentVariableA("TTT2_SERVERS_INI", ini.c_str());
         _putenv_s("TTT2_SERVERS_INI", ini.c_str());
+        _putenv_s("TTT2_OFFICIAL_SERVER", "");   // no official server here (its row and its place as the first network)
         Check(server_list::Save({ argv[1], "", "pass word;=x" }), "a server is saved");
         server_list::SetCurrent(argv[1]);
         std::string text;

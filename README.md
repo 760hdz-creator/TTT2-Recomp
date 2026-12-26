@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src=".github/assets/banner.png" width="820" alt="TTT2 Recomp by 8gram Labs">
-
 # TTT2 Recomp
 
 **Tekken Tag Tournament 2 (Xbox 360) running natively on Windows and Linux. No emulator.**
@@ -27,10 +25,14 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 
 ## Contents
 
+- [Fighting Lounge (beta)](#fighting-lounge-beta)
 - [What is this?](#what-is-this)
 - [Features](#features)
 - [Install](#install)
+- [RecompLauncher](#recomplauncher)
 - [Linux (beta)](#linux-beta)
+- [Controllers](#controllers)
+- [Ratings site](#ratings-site)
 - [Custom music (TEKKEN TUNES)](#custom-music-tekken-tunes)
 - [All patch notes](#all-patch-notes)
 - [Reporting bugs](#reporting-bugs)
@@ -38,9 +40,59 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [Credits](#credits)
 - [Legal](#legal)
 
+<a id="fighting-lounge-beta"></a>
+## Fighting Lounge (beta)
+
+ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in it, see the other players, and sit down at one of 20 arcade cabinets to play them.
+
+**How it works**
+
+1. Open ONLINE MODE > FIGHTING LOUNGE, choose 8GRAM LABS SERVER and pick one of five lobbies. Each holds 32 players, and the list shows how many are in each.
+2. Walk to a cabinet and sit down. When both seated players press Ready, the match starts. The winner stays, the loser goes to the back of the queue.
+3. After the match you walk back into the lounge by yourself.
+4. **START** (`Esc`) opens the pause menu: RESUME, RESPAWN (if you get stuck), SETTINGS and QUIT THE LOUNGE. It is the only way out: the back button no longer leaves.
+
+![The lobby list: five lobbies, each showing its players of 32](.github/assets/lounge-lobbies.jpg)
+
+![The hot tub in the open east side of the courtyard, with the cabinets behind it](.github/assets/lounge-hot-tub.jpg)
+
+![A player sitting on one of the garden benches](.github/assets/lounge-bench.jpg)
+
+![The lounge's pause menu: RESUME, RESPAWN, SETTINGS, QUIT THE LOUNGE](.github/assets/lounge-pause-menu.jpg)
+
+| | Xbox | PlayStation | Keyboard |
+|---|---|---|---|
+| Walk | Left stick | Left stick | `W` `A` `S` `D` |
+| Run | Hold **RT**, or click the left stick | Hold **R2**, or click the left stick | Hold `Shift` |
+| Turn the camera | Right stick | Right stick | `Left` / `Right` |
+| Emote wheel (16 emotes) | Hold **LT**, point the left stick, let go | Hold **L2**, point, let go | `G`, then `1` to `8` |
+| Chat: type a line | **RB** | **R1** | `C`, `Enter` sends |
+| Quick chat lines | **Y** in the emote wheel | **Triangle** in the emote wheel | - |
+| Pause menu (respawn, settings, quit) | **START** | **OPTIONS** | `Esc` |
+| Choose your fighter | **LB** | **L1** | `F` |
+| Cabinet list | **Y** | **Triangle** | `Tab` |
+| Sit down / Ready | **A** | **Cross** | `E` |
+| Leave the seat | **X** | **Square** | `X` |
+| At the big screen: choose a match, then full screen | **A** | **Cross** | `E` |
+| At the big screen: change the match | **X** | **Square** | `X` |
+| At a bench or the hot tub: sit (move to get up) | **A** | **Cross** | `E` |
+| Seated at a cabinet: choose the stage | Click the left / right stick | Click the left / right stick | `N` / `M` |
+| In the fighter menu: change the outfit | **LB** / **RB** | **L1** / **R1** | `Q` / `E` |
+
+- **Your fighter as your avatar:** pick one of 54 fighters in the fighter menu. The game builds the models from your own installed game files the first time you open the lounge. Each fighter can be picked as soon as it lights up. It takes about a minute on a fast PC and 360 MB in `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars`, and it pauses while the lounge is closed. A player whose fighter isn't built on your PC yet is drawn as a block figure until it is.
+- **Cabinets:** both seated players press Ready, the match starts. The winner stays, the loser goes to the back of the queue. Two players alone at a cabinet keep playing each other until one leaves.
+- **Same fighters next match:** a cabinet remembers the fighters you picked. **BACK** / `R` before the match lets you pick again.
+- **Watch a match on the big screen:** walk up to the screen, pick a cabinet where a match is being played, and it shows live on the screen or over your whole view. There is no sound. The video comes from a fighter's game, which sends it to up to four viewers (about 1 Mbps each at most). `LoungeSpectate=0` under `[Game]` in `settings.ini` stops your game from sending. The fighters need 0.2.23 too.
+- **Outfits:** in the fighter menu, change the outfit of the fighter under the cursor. They are the fighter's own costumes from your game files, built the first time you pick one. Players on 0.2.23 or older see an outfit wearer as a block figure.
+- **Stage:** seated players choose the stage their cabinet's match is played on.
+- **Ratings:** on the official server cabinet matches are rated. See [Ratings site](#ratings-site).
+- **Your own lounge music:** put a file named `lounge_music.mp3` (or `.wav`, `.wma`, `.m4a`) in `%LOCALAPPDATA%\TTT2Recomp`. It loops in the lounge in place of the menu music. Its volume is in the pause menu's SETTINGS. No music file comes with the game.
+- **Also in the courtyard:** eight garden benches to sit on and a hot tub you can sit in.
+- The old lounge list is still there: `LoungeRenderer=legacy` under `[Game]` in `settings.ini`. Linux uses the list for now.
+
 ## What is this?
 
-**TTT2 Recomp** by 8gram Labs is a patched build of the native PC static recompilation of *Tekken Tag Tournament 2* (Xbox 360), with fixes and quality-of-life improvements for online play. It's not an emulator: the game's own code runs natively on your PC.
+**TTT2 Recomp** by 8gram Labs is a native PC static recompilation of *Tekken Tag Tournament 2* (Xbox 360), with online play, the Fighting Lounge and many quality-of-life improvements. It's not an emulator: the game's own code runs natively on your PC.
 
 <p align="center">
   <img src=".github/assets/screens/00-hero-lei-china.jpg" alt="Lei in the China stage" width="100%">
@@ -64,10 +116,12 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 | | |
 |---|---|
 | 🌐 **Online play** | Ranked and Player Match over Steam, rollback netcode, community servers with leaderboards, teams and replays, ranked rematch, rage-quit penalties |
-| 🎮 **Every controller** | Xbox, DualShock 4, DualSense and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
+| 🎮 **Every controller** | Xbox, DualShock 4, DualSense, Switch Pro / Joy-Con, 8BitDo, Steam Controller, arcade sticks, generic USB pads and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
 | 🖥️ **PC graphics** | Up to 4K at 60 fps, windowed / borderless / fullscreen, FSR 1, SMAA / FXAA, presets, V-Sync, render scale |
 | 🎙️ **Voice and text chat** | Open mic or push-to-talk, per-player mute, text chat in lobbies |
+| 🏯 **Fighting Lounge (beta)** | A 3D courtyard you walk around in with other players: your fighter as your avatar, 20 arcade cabinets, emotes, chat |
 | 🕹️ **Classic Offline** | An arcade-style mode where you unlock 37 fighters one ARCADE clear at a time |
+| 🚀 **RecompLauncher** | Each release has a zip that [RecompLauncher](#recomplauncher) can set up and start |
 | 🔄 **Built-in updates** | The game tells you when a new version is out and installs it for you |
 
 > Steam must be running in the background for online play.
@@ -81,6 +135,18 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
+
+## RecompLauncher
+
+The game also runs from [RecompLauncher](https://recomplauncher.com), a launcher for PC recompilations.
+
+1. Download `TTT2-Recomp-<version>-Windows-x64.zip` from the [latest release](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest) (it is on GitLab and GitHub too).
+2. Add it in RecompLauncher and give it your disc image (`.iso`) and Title Update 3 when it asks.
+3. The launcher builds the game once (about 13 GB) and starts it from then on. It doesn't ask for administrator rights.
+
+- The zip holds the same installer as `ttt2_setup.exe` plus `recomplauncher.json`, which tells the launcher how to set the game up and start it.
+- Started from the launcher, the game leaves updates to the launcher: it doesn't offer its own.
+- Not using RecompLauncher? Use `ttt2_setup.exe` / `ttt2_setup.zip` as described under [Install](#install).
 
 ## Linux (beta)
 
@@ -97,6 +163,35 @@ Already have a `game` folder from the Windows installer (by default `C:\Program 
 - **Not on Linux yet:** the in-game updater (download new versions from Releases), Discord, the Fighting Lounge's courtyard view (the lounge uses its menu list) and PlayStation/keyboard button icons.
 - **It's a beta:** it has only been tested booting to the attract mode. Controllers, online matches and gameplay on real hardware are untested, so please [report](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Linux:%20) how it goes.
 - Building it yourself: see the Linux section of [BUILDING.md](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/src/branch/linux/BUILDING.md) (branch `linux`).
+
+## Controllers
+
+Up to 4 controllers of any kind, mixed as you like, plus the keyboard. The first controller you press a button on is player 1.
+
+- **Xbox controllers** and every pad or arcade stick in Xbox (XInput, "X") mode: read the way the game always did.
+- **PlayStation:** DualShock 4, DualSense and DualSense Edge, over USB or Bluetooth, with vibration and PlayStation button icons.
+- **Everything else:** Switch Pro Controller, Joy-Con (a pair is one controller), Switch 2 controllers, GameCube adapters, Steam Controller, Stadia, Luna, 8BitDo and other Bluetooth pads, and DirectInput pads and arcade sticks (fight sticks in PS3 / PC mode, generic USB pads). These show the Xbox button icons. Buttons go by position: the bottom face button is A (Cross), the right one B (Circle), so on a Nintendo pad B is A.
+- A DirectInput pad that SDL does not know gets a common layout (button 1 = X, 2 = A, 3 = B, 4 = Y, then L1, R1, L2, R2, Select, Start). If yours comes out wrong, change the buttons in Options > Controller Setup, or put a line for it in a `gamecontrollerdb.txt` (from [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)) in `%LOCALAPPDATA%\TTT2Recomp` or next to the game. The log names every controller it finds.
+- **New in 0.2.19 and mostly untested:** Xbox and DualSense controllers are tested; for everything else, please [let us know](#reporting-bugs) what doesn't work (controller name + `log.txt`; its `[input]` lines list every controller found).
+- Using **DS4Windows**, **Steam Input** or another tool that turns your pad into an Xbox pad? If the game reads it twice, turn the native reading off (below).
+
+Settings, in the `[Input]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `PlayStationNative` | `1` | `0` stops reading Sony controllers directly (use with DS4Windows or Steam Input) |
+| `NativeControllers` | `1` | `0` stops reading the other non-Xbox controllers directly |
+
+## Ratings site
+
+**https://ranked.8gramlabs.com** shows the matches played on the official 8gram Labs server.
+
+![The ratings site: players online, the five lobbies, top players and latest matches](.github/assets/ranked-site.jpg)
+
+- **The official server is the network you start on.** To play on Steam's network or another server, change it under ONLINE MODE > SERVER. Your choice is kept.
+- **Two boards:** Ranked Match results go to the ranked board, Fighting Lounge cabinet matches to the lounge board. Ratings are Glicko-2, and a player is ranked after about ten rated matches.
+- **Also on the site:** player pages, match history, fighter statistics, and the five lobbies with who is in them right now.
+- Players are shown by their in-game profile name. Matches on Steam's network are not recorded.
 
 ## Custom music (TEKKEN TUNES)
 
@@ -120,6 +215,69 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
 
+## What's new in 0.2.26
+
+- **Fixed: vertical streaks on the distant rocks in Heavenly Garden.** Rounding on PC left out some columns of pixels, so the sky showed through. The first start after the update prepares the shaders again, once.
+- Not tested yet: graphics cards other than an NVIDIA RTX 4080 SUPER, and other stages.
+- Online play is unchanged: 0.2.26 meets 0.2.12 to 0.2.25 players. Linux keeps the 0.2.17.1 build, without this fix.
+
+## What's new in 0.2.25
+
+- **The official 8gram Labs server is now the network you start on.** A game that was on STEAM moves to it once. Change it back under ONLINE MODE > SERVER whenever you like: your choice is kept.
+- **Five lounge lobbies of 32 players.** The lobby list shows the players in each (it showed "100%").
+- **Pause menu in the lounge:** START (`Esc`) opens RESUME, RESPAWN, SETTINGS and QUIT THE LOUNGE. The back button no longer drops you out of the lounge.
+- **Your own lounge music:** a `lounge_music.mp3` in `%LOCALAPPDATA%\TTT2Recomp` plays in the lounge, with a volume slider in SETTINGS.
+- **Courtyard:** the long benches are gone and the eight garden benches are the seats. The hot tub moved to open ground, where players no longer get stuck beside it.
+- **Chat button:** RB / R1 types a line. The quick chat lines are Y / Triangle inside the emote wheel.
+- **Ratings site:** new design, with the five lobbies live. See [Ratings site](#ratings-site).
+- **With 0.2.24 in the same lounge:** a 0.2.24 player counts as in LOBBY 1 and sees the old courtyard, so someone on a bench or in the tub shows in another place for them.
+- Not tested yet: a full lobby, and the lounge between two Steam accounts through the official server.
+- Online play is unchanged: 0.2.25 meets 0.2.12 to 0.2.24 players. Linux keeps the 0.2.17 build.
+
+## What's new in 0.2.24
+
+- **The official 8gram Labs server is built in:** ONLINE MODE > SERVER lists "8gram Labs Official" first. The default network is still STEAM.
+- **Ratings site: https://ranked.8gramlabs.com.** Matches played on the official server are rated (Glicko-2): leaderboards, player pages, matches, fighters and the Fighting Lounge live. Ranked Match results go to the ranked board, lounge cabinet matches to the lounge board. Matches on the Steam network are not recorded.
+- **Fighting Lounge (beta):** entered through the game's own WORLD ARENA mode, outfits for your avatar, seats in the hot tub, a stage choice at the cabinets, and the controller works while another window has the focus. See [Fighting Lounge (beta)](#fighting-lounge-beta).
+- Not tested yet: a rated Ranked Match between two PCs, and the lounge between two Steam accounts through the official server.
+- Online play is unchanged: 0.2.24 meets 0.2.12 to 0.2.23 players. Linux keeps the 0.2.17 build.
+
+## What's new in 0.2.23
+
+- **Watch a live match on the big screen in the Fighting Lounge (beta).** Walk up to the screen, choose a cabinet, and watch there or in full screen. See [Fighting Lounge (beta)](#fighting-lounge-beta). Tested with three copies of the game on one PC, not yet between PCs over Steam.
+- Online play is unchanged: 0.2.23 meets 0.2.12 to 0.2.22 players. Watching needs 0.2.23 on both sides. Linux keeps the 0.2.17 build.
+
+## What's new in 0.2.22
+
+- **Fixed: green, purple and red patches on the water in Fontana di Trevi.** The game read a small texture from the wrong place in memory, so the colors depended on what had been loaded before. Other stages that use such small textures can look slightly different now too.
+- Online is unchanged: 0.2.22 meets 0.2.12 to 0.2.21 players. Linux keeps the 0.2.17 build.
+
+## What's new in 0.2.21
+
+- **Choose your fighter as your avatar in the Fighting Lounge.** All 54 fighters can be picked now. The game builds the models from your own installed files the first time you open the lounge. See [Fighting Lounge (beta)](#fighting-lounge-beta).
+- **The courtyard shows the game's own art:** the logo on the cabinets, fighter banners, and four characters at the pool. They are built from your files too.
+- Online is unchanged: 0.2.21 meets 0.2.12 to 0.2.20 players. Linux keeps the 0.2.17 build.
+
+## What's new in 0.2.20
+
+- **Fighting Lounge is a 3D courtyard now (beta).** Walk around with other players, sit at 20 cabinets, use 16 emotes and chat without leaving the lounge. See [Fighting Lounge (beta)](#fighting-lounge-beta).
+- **Fixed: blurry picture at 4K and on any display scaled in Windows (125%, 150%, 200%).** Windows was stretching the game's picture; the game now draws in the display's own pixels. If you set "Override high DPI scaling" for the game by hand, you no longer need it.
+- **New: LANGUAGE** on Options > EXTRA SETTINGS: English, French, German, Italian, Spanish or Russian. Restart the game after you change it.
+- **Fixed: the game could stay in Task Manager after you closed it.** A helper process for Steam, shown under the game's name, could keep running.
+- Online is unchanged: 0.2.20 meets 0.2.12 to 0.2.19 players. Players on older versions see you in the lounge's cabinet list, not in the courtyard. Linux keeps the 0.2.17 build.
+
+## What's new in 0.2.19
+
+- **Every controller works now:** Switch Pro, Joy-Con, Switch 2, GameCube adapters, Steam Controller, Stadia, Luna, 8BitDo and other Bluetooth pads, DirectInput pads and arcade sticks, besides Xbox, DualShock 4 and DualSense. See [Controllers](#controllers).
+- **Tell us what doesn't work:** only Xbox and DualSense controllers are tested so far. If yours isn't found, a button is wrong or it's read twice, [open an issue](#reporting-bugs) with the controller's name and your `log.txt`.
+- Online is unchanged: 0.2.19 meets 0.2.12 to 0.2.18 players. Linux keeps the 0.2.17 build.
+
+## What's new in 0.2.18
+
+- **Fixed: a short freeze every 5 seconds on slower PCs**, which showed up as frame drops mid-fight. A diagnostics report ran on the rendering thread; it now runs on its own thread.
+- Online is unchanged: 0.2.18 meets 0.2.12, 0.2.13, 0.2.15, 0.2.16 and 0.2.17 players.
+- Linux keeps the 0.2.17 build: it never had this freeze.
+
 ## What's new in 0.2.17
 
 - **Fixed: missing character skins and other missing graphics under Proton/Wine and on the native Linux build.** Wine's shader compiler rejected about 2,200 of the game's pixel shaders, and the game skipped the draws that used them. All of them now compile. Windows is not affected.
@@ -142,7 +300,7 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 <details>
 <summary><b>0.2.12</b></summary>
 
-- **Online PAIR PLAY (2v2, beta).** A new ONLINE MODE row for four players on four PCs, using the game's own PAIR PLAY screens. From the original port's 0.2.0.
+- **Online PAIR PLAY (2v2, beta).** A new ONLINE MODE row for four players on four PCs, using the game's own PAIR PLAY screens.
 - **Rematch menu after Player Match.** In a room you create, the end of a match offers REMATCH, STAGE SELECT, CHARACTER SELECT or RETURN TO ROOM. Turn it off with REMATCH MENU in the room. Fighting Lounge cabinet matches keep their own end menu.
 - **More picture options on GRAPHICS SETTINGS:** DEPTH OF FIELD, BLOOM, LIGHT SHAFTS, WEATHER EFFECTS and LOW LATENCY. **QUICK START** on EXTRA SETTINGS skips the logos and the intro movie.
 - **Installer: Add DLC.** Adds DLC music and movies from your Xbox 360 DLC files. The installer also checks its files with SHA-256.
@@ -198,9 +356,7 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 <details>
 <summary><b>0.2.6</b></summary>
 
-- **Fighting Lounge is still in alpha testing and being built.** Here is concept art of what I'm aiming for and no it does not look like this yet.
-
-  ![Fighting Lounge concept art: a temple courtyard with cabinet banks, a featured match screen and players walking around](.github/assets/lounge-concept-temple-courtyard.jpg)
+- **Fighting Lounge is still in alpha testing and being built.**
 
   This build adds a first, simple 3D blockout of the courtyard and its cabinets. It is local only for now: other players don't walk around in it yet. Both seated players still have to press ready before a cabinet match starts.
 - **Controller Setup shows your controller:** the big controller picture switches to a PS4 or PS5 controller, or a keyboard and mouse with your bound keys lit up, following whatever you last pressed (or your button prompt setting). Xbox shows the game's original picture.
@@ -256,7 +412,7 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 <details>
 <summary><b>0.2.0</b></summary>
 
-- **From upstream 0.1.7:** rollback netcode (Options > Game Options > ONLINE NETCODE), community servers with Ranked Match, leaderboards, teams, Tekken Channel replays and ghosts, Steam Friend Invite (Y in a Player Match room), pair play online, rooms no longer vanishing after a few matches, shaders prepared by the installer (no first-time stutter), texture mipmaps, laptops on the dedicated GPU, and 640x360 / 960x540 resolutions.
+- **Rollback netcode and community servers:** rollback netcode (Options > Game Options > ONLINE NETCODE), community servers with Ranked Match, leaderboards, teams, Tekken Channel replays and ghosts, Steam Friend Invite (Y in a Player Match room), pair play online, rooms no longer vanishing after a few matches, shaders prepared by the installer (no first-time stutter), texture mipmaps, laptops on the dedicated GPU, and 640x360 / 960x540 resolutions.
 - **Graphics Settings:** presets (LOW to ULTRA), FSR 1 upscaling with FSR modes, SMAA anti-aliasing, motion blur and shadows on/off. The page scrolls.
 - **Fix:** the voice chat panel's player list no longer reshuffles, so mute hits the player you picked.
 
@@ -316,7 +472,12 @@ Got an idea for a feature, a mode or something that could work better? Open an i
 
 ## Credits
 
-This project is built on **[shihabal3amri/tekken-tag-tournament-2-pc](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc)**, the original native Windows port by static recompilation. All credit for the port itself goes to that project and the tools it builds on ([XenonRecomp](https://github.com/hedge-dev/XenonRecomp), with [Unleashed Recompiled](https://github.com/hedge-dev/UnleashedRecomp) and [Xenia](https://github.com/xenia-project/xenia) as references).
+Thanks to the projects this one uses or learned from:
+
+- [tekken-tag-tournament-2-pc](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc) by shihabal3amri
+- [XenonRecomp](https://github.com/hedge-dev/XenonRecomp)
+- [Unleashed Recompiled](https://github.com/hedge-dev/UnleashedRecomp)
+- [Xenia](https://github.com/xenia-project/xenia)
 
 ## Legal
 

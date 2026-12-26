@@ -1776,10 +1776,14 @@ TIMED_HOOK(825DEBD0)
 // The battle tick: rollback.cpp needs to know which updates ran the fight.
 void RollbackBattleTick(bool start);
 extern "C" PPC_FUNC(__imp__sub_822D36C8);
+bool PhotoHoldsFight(bool gamePaused);                 // photo_camera.cpp
+void PhotoTickDone(uint8_t* base);
 PPC_FUNC(sub_822D36C8)
 {
+    if (PhotoHoldsFight(ctx.r3.u32 != 0)) ctx.r3.u64 = 1;   // the free camera: paused, as under the pause menu
     RollbackBattleTick(true);
     TimeCall("sub_822D36C8", ctx, base, __imp__sub_822D36C8);
+    PhotoTickDone(base);
     RollbackBattleTick(false);
 }
 

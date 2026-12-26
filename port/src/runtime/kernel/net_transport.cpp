@@ -11,6 +11,7 @@
 #include "net_transport.h"
 #include "community_net.h"
 #include "profiles.h"
+#include "server_list.h"
 #include "steam_net.h"
 #include "voice_chat.h"
 #include "title_server.h"
@@ -333,6 +334,7 @@ bool LoginOptions(const std::string& address, const std::string& password, commu
     o.gameProtocol = GameProtocol();
     o.clientVersion = "tekken_recomp";
     o.knownServersFile = KnownServersFile();
+    if (server_list::IsOfficial(address)) o.pinnedKey = server_list::OfficialKey();
     o.password = password;
     return true;
 }

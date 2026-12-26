@@ -28,6 +28,7 @@ struct Options
     std::string gameProtocol;                 // e.g. "ttt2-port-7-rollback"
     std::string clientVersion;
     std::string knownServersFile;             // pinned server keys (trust on first use)
+    std::string pinnedKey;                    // the key this server must have (64 hex digits); "" = the file decides
     int timeoutMs = 8000;
 };
 
@@ -48,6 +49,8 @@ struct Welcome
     bool files = false;                       // the server keeps the players' license files (PutFile / GetFile)
     bool conduct = false;                     // the server keeps ranked conduct (ReportLeft / GetConduct)
     bool serverRanks = false;                 // the ranks are the server's own (server/PROTOCOL.md "Ranks")
+    bool results = false;                     // the server keeps how matches went (ReportResult)
+    bool lounges = false;                     // the server shows the lounges its players host (ReportLounge)
     std::string name, region, motd;
     std::string fingerprint;                  // the server key, 8 groups of 4 hex digits
     std::string tls;                          // negotiated protocol
@@ -118,6 +121,16 @@ public:
     // `localPlayers` players here (2: pair play): the server's match history. Only to a server whose WELCOME says it
     // records matches (bit 3); to any other it is not sent (an unknown frame ends the connection).
     void ReportMatch(uint64_t sessionId, bool started, uint8_t localPlayers, const std::vector<uint64_t>& peers);
+    // How the match of session `sessionId` went, sent when the game knows it (after the match's end is reported) (server/PROTOCOL.md "Match
+    // results"): `won` this PC's side won; the rounds each PC won and the stage (0xFF: not known); `lounge` a
+    // Fighting Lounge cabinet match; each PC's fighters (character ids, at most 2). Only to a server whose WELCOME
+    // says it keeps results (bit 7).
+    void ReportResult(uint64_t sessionId, bool won, uint8_t roundsOwn, uint8_t roundsOther, uint8_t stage, bool lounge,
+                      const std::vector<uint8_t>& ownFighters, const std::vector<uint8_t>& otherFighters);
+    // The Fighting Lounge this game hosts, as a LOUNGE_STATE's payload (server/PROTOCOL.md "Lounges"; lounge.cpp
+    // builds it). Only to a server whose WELCOME says it shows lounges (its second flags byte, bit 0). False: not
+    // sent (no such server).
+    bool ReportLounge(const std::vector<uint8_t>& state);
 
     // Ranked conduct (server/PROTOCOL.md "Ranked conduct"; only to a server whose WELCOME has bit 5, and statistics):
     // ReportLeft - the opponent in ranked match `sessionId` left before its end; GetConduct - a player's record by

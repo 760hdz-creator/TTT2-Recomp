@@ -58,8 +58,11 @@ const (
 	authFailLimit     = 5                      // failed logins from one prefix ...
 	authFailWindow    = time.Minute
 	authBlockTime     = time.Minute // ... block it this long
-	verifyConcurrency = 16
-	verifyPerSecond   = 20
+	verifyConcurrency = 64  // Steam checks at a time
+	verifyPerSecond   = 100 // ... and per second (as many at once after a quiet time)
+	// A login over that rate waits its turn this long at most, then is told the server is busy. The game gives a
+	// login 8 s in all (TLS, this wait, the Steam call): a longer wait would only check games that already left.
+	verifyMaxWait = 5 * time.Second
 )
 
 // Player is one connected game.
@@ -81,7 +84,8 @@ type Player struct {
 
 	// rates, used by the player's reader goroutine only
 	frames, puts, lists, invites, gins, statWrites, statReadRate, arbs, logs, peerChecks, names bucket
-	matchEvents, matchOpens, filePuts, fileGets, rankedLefts, conductReads                      bucket
+	matchEvents, matchResults, matchOpens, filePuts, fileGets, rankedLefts, conductReads        bucket
+	loungeStates                                                                                bucket
 	ownXUID                                                                                     uint64       // the online XUID the player's game reported (statistics), reader goroutine only
 	rankedUntil                                                                                 atomic.Int64 // the end of the player's ranked cooldown (unix seconds; conduct.go)
 	// The ranks are this server's own (config ranks = "server", told in WELCOME: fixed for the connection), and the
@@ -131,7 +135,7 @@ type Hub struct {
 	tlsCfg   *tls.Config
 	verifier Verifier
 	verifies chan struct{} // concurrent Steam checks
-	verifyRt bucket        // Steam checks per second (under mu)
+	verifyQ  turns         // whose turn a Steam check is: verifyPerSecond of them a second (under mu)
 	log      *log.Logger
 	started  time.Time
 	bans     *Bans
@@ -155,7 +159,8 @@ type Hub struct {
 	pendPrefix map[string]int
 	pending    int
 	fails      map[string]*failState
-	inviteRate map[uint64]*bucket // invites received, per target
+	inviteRate map[uint64]*bucket      // invites received, per target
+	lounges    map[uint64]*loungeState // the lounges said by their hosts, by host (lounges.go)
 
 	udp  *net.UDPConn
 	info infoState
@@ -184,6 +189,7 @@ func New(cfg config.Config, id tlsid.Identity, verifier Verifier, bans *Bans, lo
 		pendPrefix: map[string]int{},
 		fails:      map[string]*failState{},
 		inviteRate: map[uint64]*bucket{},
+		lounges:    map[uint64]*loungeState{},
 	}
 	if h.bans == nil {
 		h.bans = NewBans("")
@@ -511,10 +517,11 @@ func (h *Hub) login(c *tls.Conn, raw net.Conn, ip, prefix string) (*Player, erro
 		if !plausibleTicket(ticket) {
 			return nil, refuse(c, wire.ErrAuth, "Steam could not confirm your account.", errors.New("malformed Steam ticket"), true)
 		}
+		raw.SetDeadline(time.Time{}) // the wait for a turn and the Steam call have their own limits
 		if !h.beginVerify() {
+			raw.SetDeadline(time.Now().Add(lingerTime + time.Second))
 			return nil, refuse(c, wire.ErrAuth, "The server is busy checking accounts. Try again in a moment.", errors.New("Steam checks at their limit"), false)
 		}
-		raw.SetDeadline(time.Time{}) // the Steam call has its own timeout
 		id, err := h.verifier.Verify(string(ticket), h.id.SteamIdentity())
 		<-h.verifies
 		raw.SetDeadline(time.Now().Add(lingerTime + time.Second))
@@ -587,26 +594,61 @@ func (h *Hub) login(c *tls.Conn, raw net.Conn, ip, prefix string) (*Player, erro
 	if p.serverRanks {
 		flags |= 64 // the ranks are this server's own: OWN_RANKS, FILE_DEL ("Ranks")
 	}
+	if h.matchDB != nil {
+		flags |= 128 // match results are kept: the game sends MATCH_RESULT
+	}
 	w.U8(flags)
 	w.Str(cfg.Name)
 	w.Str(cfg.Region)
 	w.Str(cfg.MOTD)
+	w.U8(1) // more flags (an older game stops reading before them). Bit 0: lounges are shown - LOUNGE_STATE
 	p.send(wire.Welcome, w.B)
 	return p, nil
 }
 
-// beginVerify takes one of the Steam-check slots (concurrency and rate), or reports the server is busy.
+// turns gives out turns at a rate, in the order asked: `burst` of them at once after a quiet time, then one every
+// 1/rate seconds.
+type turns struct{ next time.Time }
+
+// reserve is the time of the next free turn (now or earlier: go at once). False - and the line does not move - when
+// that turn is more than maxWait away.
+func (q *turns) reserve(rate float64, burst int, maxWait time.Duration, now time.Time) (time.Time, bool) {
+	step := time.Duration(float64(time.Second) / rate)
+	if first := now.Add(-time.Duration(burst-1) * step); q.next.Before(first) {
+		q.next = first
+	}
+	at := q.next
+	if at.Sub(now) > maxWait {
+		return time.Time{}, false
+	}
+	q.next = at.Add(step)
+	return at, true
+}
+
+// beginVerify takes one of the Steam-check slots (rate, then concurrency), waiting its turn for at most
+// verifyMaxWait. False: the server is busy - more logins at once than it checks in that time.
 func (h *Hub) beginVerify() bool {
+	now := time.Now()
 	h.mu.Lock()
-	ok := h.verifyRt.take(verifyPerSecond, verifyPerSecond, time.Now())
+	at, ok := h.verifyQ.reserve(verifyPerSecond, verifyPerSecond, verifyMaxWait, now)
 	h.mu.Unlock()
 	if !ok {
 		return false
+	}
+	if d := at.Sub(now); d > 0 {
+		time.Sleep(d)
 	}
 	select {
 	case h.verifies <- struct{}{}:
 		return true
 	default:
+	}
+	t := time.NewTimer(time.Until(now.Add(verifyMaxWait)))
+	defer t.Stop()
+	select {
+	case h.verifies <- struct{}{}:
+		return true
+	case <-t.C:
 		return false
 	}
 }
@@ -860,6 +902,30 @@ func (h *Hub) frame(p *Player, typ uint8, payload []byte) error {
 			return nil
 		}
 		h.matchEvent(p, ev, now)
+	case wire.MatchResult:
+		// how a match went (PROTOCOL.md "Match results"): only sent to a server whose WELCOME says it keeps them
+		if h.matchDB == nil {
+			return errors.New("match results are not kept here")
+		}
+		f, err := readMatchResult(&r)
+		if err != nil {
+			return err
+		}
+		if !p.matchResults.take(1, 4, now) {
+			h.logPlayer(p, "match results from %q dropped: too many", p.Name)
+			return nil
+		}
+		h.matchResult(p, f, now)
+	case wire.LoungeState:
+		// who is in the lounge this game hosts (PROTOCOL.md "Lounges")
+		s, err := readLoungeState(&r)
+		if err != nil {
+			return err
+		}
+		if !p.loungeStates.take(1, 6, now) {
+			return nil // the next one says it again
+		}
+		h.loungeSaid(p, s, now)
 	case wire.FilePut, wire.FileGet:
 		if !h.keepsFiles() {
 			return errors.New("player files are not kept here")
@@ -1039,6 +1105,7 @@ func (h *Hub) removeLocked(p *Player) {
 		}
 	}
 	delete(h.inviteRate, p.Peer)
+	delete(h.lounges, p.Peer)
 }
 
 func (p *Player) send(typ uint8, payload []byte) {

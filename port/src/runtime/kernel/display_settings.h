@@ -112,6 +112,19 @@ void SetInputDelayOn(bool on);
 bool GetKeyboardPlayer();
 void SetKeyboardPlayer(bool separate);
 
+// Options -> Extra Settings -> LANGUAGE: the console language the game is told (XGetLanguage and the console's
+// language setting, kernel_xam.cpp). The game reads it once, while it starts, so a change shows after a restart.
+// [Game] Language=<Xbox 360 language id>, default 1 (English). kLanguages: the ids this game shows its own text
+// for (seen on its title screen). With the others (2 Japanese, 7 Korean, 8 and 10 Chinese, 9 Portuguese, 11 Polish)
+// it stays in English, so they are not offered.
+struct Language { int id; const char* name; };
+inline constexpr Language kLanguages[] = {
+    {1, "ENGLISH"}, {4, "FRENCH"}, {3, "GERMAN"}, {6, "ITALIAN"}, {5, "SPANISH"}, {12, "RUSSIAN"},
+};
+int GetLanguage();
+void SetLanguage(int id);
+int LanguageAtStart();     // the one the running game was told
+
 // Options -> Game Options -> VIBRATION: ON (default) - the game's rumble goes to the host pads (Xbox / XInput and
 // PlayStation; kernel_xam.cpp); OFF - no pad ever vibrates. [Game] Vibration=1|0, default 1 (ON).
 bool GetVibration();
@@ -122,6 +135,19 @@ void SetVibration(bool on);
 // [Game] UnlockAllItems=0|1, default 0.
 bool GetUnlockAllItems();
 void SetUnlockAllItems(bool on);
+// [Game] LoungeRenderer=native|legacy, default native: the Fighting Lounge's own 3D renderer (lounge_render_d3d11.h)
+// or the earlier painted courtyard. The legacy one is also the fallback when the level or the renderer fails.
+bool GetLoungeNative();
+void SetLoungeNative(bool on);
+// [Game] LoungeSpectate=0: this PC sends no video of its lounge matches to viewers (lounge_spectate.h); default 1.
+// [Game] LoungeFighter=<code>, default none: the lounge avatar's fighter (lounge_fighters.h), a packed code, with
+// [Game] LoungeOutfit=<n>, default 0: its outfit (lounge_fighters::WithOutfit). Read
+// at load into lounge_view::state::fighter; the lounge's fighter menu sets it.
+void SetLoungeFighter(uint32_t packed);
+// [Game] LoungeMusicVolume=0..100, default 70: how loud the player's own lounge music plays (lounge_music.h); the
+// lounge's pause menu sets it.
+int GetLoungeMusicVolume();
+void SetLoungeMusicVolume(int percent);
 
 // Options -> GRAPHICS SETTINGS (menu_ext.cpp's system UI page; the presenter applies them each
 // frame). [Graphics] in settings.ini. The game itself always runs at 60 fps: its simulation steps

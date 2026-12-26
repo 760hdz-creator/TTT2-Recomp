@@ -15,12 +15,19 @@
 !/README.md
 !/BUILDING.md
 !/FIGHTING_LOUNGE.md
+!/FIGHTING_LOUNGE_ROADMAP.md
+!/FIGHTING_LOUNGE_PROGRESS.md
+!/FIGHTING_LOUNGE_CHANGELOG.md
+!/FIGHTING_LOUNGE_ASSET_CREDITS.md
+!/lounge/
 !/.github/
 !/.gitlab/
 !/port/
 !/tools/
 !/re/
 !/server/
+!/leaderboard/
+/leaderboard/.wrangler/
 
 /port/*
 !/port/CMakeLists.txt
@@ -38,6 +45,11 @@
 !/tools/configure_ffmpeg_linux.sh
 !/tools/prepare_dxvk_native.py
 !/tools/build_linux.sh
+!/tools/lounge_blender/
+
+# Fighting Lounge 2.0: original, generated content only. The editable .blend and the pipeline logs stay local.
+/lounge/environments/*/source/
+/lounge/environments/*/logs/
 
 # The recompiler configuration only (addresses and jump tables, no game bytes).
 /re/*
@@ -118,6 +130,8 @@ Thumbs.db
 
 # --- README artwork (original, port/tools/make_banner.py) - after the *.png rule above ---
 !/.github/assets/*.png
+# lounge texture sets (computed by tools/lounge_blender/generate_textures.py): the game loads them next to the level
+!/lounge/environments/*/textures/*.png
 # README screenshots (.github/assets/screens/*.jpg): captures of the port running, added at the
 # owner's request (2026-10-14) - the only game imagery allowed in the repository.
 
@@ -130,3 +144,4 @@ server/ttt2-server
 
 # lounge_re asset indexes (built from the game files)
 port/tools/lounge_re/*.json
+port/tools/lounge_re/*.pkl

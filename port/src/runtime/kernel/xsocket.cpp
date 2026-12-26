@@ -20,6 +20,7 @@
 #include "xsocket_service.h"
 #include "title_server.h"
 #include "lounge.h"
+#include "lounge_view.h"
 #include "online_2v2.h"
 #include <algorithm>
 #include <atomic>
@@ -476,8 +477,17 @@ bool XSocketSendRematch(uint64_t peer, const void* data, size_t size)
 // lounge.cpp: a FIGHTING LOUNGE message.
 bool XSocketSendLounge(uint64_t peer, const void* data, size_t size)
 {
+    if (peer) lounge_view::state::netSent += size;           // the lounge's metrics overlay (F3)
     return peer && EnsureTransport() &&
            SendPacket(peer, net::Channel::Reliable, Op::Lounge, 0, false, 0, 0, 0, static_cast<const uint8_t*>(data), size);
+}
+
+// lounge_spectate.cpp: a frame of a match's video. Unreliable: a late one is worth nothing.
+bool XSocketSendLoungeVideo(uint64_t peer, const void* data, size_t size)
+{
+    if (peer) lounge_view::state::netSent += size;
+    return peer && EnsureTransport() &&
+           SendPacket(peer, net::Channel::Unreliable, Op::Lounge, 0, false, 0, 0, 0, static_cast<const uint8_t*>(data), size);
 }
 
 // rollback_session.cpp: a frame-advantage report to the match's peer (the last one whose datagrams
@@ -748,9 +758,32 @@ static int SendCommon(uint8_t* base, uint32_t handle, uint32_t buffer, uint32_t 
     TraceBytes("sendto", handle, xlive::AddrOfPeer(peer), port, base + buffer, int(length));
     return int(length);
 }
+// TTT2_ARENA_SPIKE=1 (development): who sends and receives on streams (the arena's lobby protocol).
+static int AppendBacktrace(const PPCContext& ctx, uint8_t* base, char* line, int n, int size)   // as xma.cpp's
+{
+    uint32_t frame = ctx.r1.u32;
+    for (int i = 0; i < 12 && frame && frame < 0xFFFFFFF0u && n < size - 12; ++i)
+    {
+        const uint32_t prev = GRead32(base, frame);
+        if (!prev || prev <= frame || prev - frame > 0x10000) break;
+        n += std::snprintf(line + n, size - n, " %08X", GRead32(base, prev - 8));
+        frame = prev;
+    }
+    return n;
+}
+static void ArenaSpikeBt(const char* what, PPCContext& ctx, uint8_t* base, uint32_t bytes)
+{
+    static const bool on = [] { const char* e = std::getenv("TTT2_ARENA_SPIKE"); return e && *e == '1'; }();
+    if (!on) return;
+    char line[256];
+    int n = std::snprintf(line, sizeof(line), "[arena-bt] %s %u bytes, lr %08X bt:", what, bytes, uint32_t(ctx.lr));
+    n = AppendBacktrace(ctx, base, line, n, int(sizeof(line)));
+    std::fprintf(stderr, "%s\n", line);
+}
 PPC_FUNC(__imp__NetDll_send)
 {
     KTrace("NetDll_send");
+    ArenaSpikeBt("send", ctx, base, ctx.r6.u32);
     ctx.r3.u64 = uint32_t(SendCommon(base, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, 0));
 }
 bool RollbackSuppressSend();   // rollback.cpp: an online task's send in a re-simulated frame
@@ -813,7 +846,9 @@ static int RecvCommon(uint8_t* base, uint32_t handle, uint32_t buffer, uint32_t 
 PPC_FUNC(__imp__NetDll_recv)
 {
     KTrace("NetDll_recv");
+    const uint32_t buffer = ctx.r5.u32, want = ctx.r6.u32;
     ctx.r3.u64 = uint32_t(RecvCommon(base, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, 0, 0));
+    if (int32_t(ctx.r3.u32) > 0) { ArenaSpikeBt("recv", ctx, base, ctx.r3.u32); std::fprintf(stderr, "[arena-bt]   into %08X (asked %u)\n", buffer, want); }
 }
 PPC_FUNC(__imp__NetDll_recvfrom)
 {

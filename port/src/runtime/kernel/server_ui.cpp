@@ -52,7 +52,8 @@ const char* const kOnlineMenu = "FrameOnlineMenu";
 // The ONLINE MODE menu's rows a community server is needed for (the user: "Gray out ranked and other stuff that
 // needs server if player selected playing on steam"): on Steam they are not selectable - the game draws a row it
 // cannot open grayed and its cursor passes it, as VS BATTLE with one controller. WORLD ARENA needs Namco's lobby
-// service, which no network offers: never selectable. Rows of "MenuOnlineMenu" by place: 0 RANKED MATCH, 1 PLAYER
+// service, which no network offers: never selectable. Its row is the FIGHTING LOUNGE's when menu_doc.cpp made it so
+// (MenuLoungeRow): open on every network. Rows of "MenuOnlineMenu" by place: 0 RANKED MATCH, 1 PLAYER
 // MATCH, 2 PAIR PLAY, 3 WORLD ARENA, 4 TEAM, 5 TEKKEN CHANNEL, 6 LEADERBOARDS, 7 SERVER - without the PAIR PLAY row
 // (menu_doc.cpp MenuPairPlayRow) those after PLAYER MATCH one place up.
 // RANKED MATCH is open on Steam too (the user, 2026-10-28): there each player plays with the rank on their PC and
@@ -741,6 +742,7 @@ RowText TextOf(const Entry& e)
     if (connecting) r.value = "CONNECTING";
     std::string help;
     if (e.kind == Entry::Kind::Lan) help = "On your local network. ";
+    if (e.kind == Entry::Kind::Saved && server_list::IsOfficial(e.address)) help = "Official. ";
     if (e.live.state == server_list::State::Answered)
     {
         if (Compatible(i)) help += Playing(i) + ". ";
@@ -864,7 +866,8 @@ void ListFrame(PPCContext& ctx, uint8_t* base, bool windowFree)
             else if ((pressed & kX) && entry.kind == Entry::Kind::Saved)
             {
                 menu_host::PlaySound(ctx, base, menu_host::SoundDecide);
-                RemoveServer(entry);
+                if (server_list::IsOfficial(entry.address)) Info("The official server stays in your list.");
+                else RemoveServer(entry);
             }
         }
     }
@@ -1136,13 +1139,16 @@ void Frame(PPCContext& ctx, uint8_t* base)
         g_status = std::move(status);
     }
 
+    // The lounge's arena mode (and TTT2_ARENA_SPIKE=1): the arena server's state reads RUN (lib::GetServerState(SERVER_TYPE_ARENA) = [82E16A90 + 20];
+    // lib::MenuEnableWorldArena, sub_82571B88, wants 1 - MEASURED 2026-12-17: 0 here, "Online service ... has not yet started")
+    if ((menu_doc::MenuArenaSpike() || menu_doc::MenuLoungeArena()) && frame == kOnlineMenu) PPC_STORE_U32(0x82E16A90u + 20, 1);
     // the rows that need a server: selectable on a server only (again whenever the menu shows or the network changes)
     if (frame != kOnlineMenu) g.rowsSet = false;
     else if (!g.job && (!g.rowsSet || g.rowsNetwork != g.address))
     {
         const bool onServer = !g.address.empty();
         for (const char* row : kServerOnlyRows) menu_host::SetFocusable(ctx, base, row, onServer);
-        menu_host::SetFocusable(ctx, base, kWorldArenaRow, false);
+        menu_host::SetFocusable(ctx, base, kWorldArenaRow, menu_doc::MenuLoungeRow() || menu_doc::MenuArenaSpike());   // the FIGHTING LOUNGE's row, or the arena's own
         g.rowsSet = true;
         g.rowsNetwork = g.address;
         g.nextStep = 0;
@@ -1172,7 +1178,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
     if (frame == kOnlineMenu && g.rowsSet && !g.job && NowMs() >= g.nextStep)
     {
         const int at = menu_host::Cursor(ctx, base, kOnlineMenuItems);
-        bool off = at == Place(kWorldArenaPlace);
+        bool off = !menu_doc::MenuLoungeRow() && !menu_doc::MenuArenaSpike() && at == Place(kWorldArenaPlace);
         for (int place : kServerOnlyPlaces) off = off || (g.address.empty() && at == Place(place));
         if (off)
         {

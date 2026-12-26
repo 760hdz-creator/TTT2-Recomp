@@ -689,6 +689,9 @@ __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 
+// How the process was made DPI aware (main), for the log once it is open.
+static const char* g_dpiForm = "";
+
 int main(int argc, char** argv)
 {
 #ifndef _WIN32
@@ -708,6 +711,23 @@ int main(int argc, char** argv)
     // The Steam helper process (kernel/steam_bridge.cpp): Steam lives there so Steam Input does
     // not hide the controllers from the game. Nothing of the game starts in it.
     if (argc >= 2 && std::strcmp(argv[1], "--steam-bridge") == 0) return steamnet::RunBridge(argc, argv);
+    // The game sizes its window and its picture in the display's own pixels. Without this, on a display set to
+    // 150% or 200% in Windows the process was told a smaller desktop (2560x1440 for a 4K display at 150%) and Windows
+    // stretched its picture: "4K" was drawn at 1440p and blurred. Per monitor, version 2: Windows 10 1703 and
+    // later; older systems get the per-process form, and the oldest are left as they were.
+    {
+        bool aware = false;
+        const char* form = "per monitor v2";
+        if (HMODULE user = GetModuleHandleW(L"user32.dll"))
+            if (auto set = reinterpret_cast<BOOL(WINAPI*)(HANDLE)>(GetProcAddress(user, "SetProcessDpiAwarenessContext")))
+                aware = set(HANDLE(-4)) != 0;                       // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+        if (!aware)
+            if (HMODULE shcore = LoadLibraryW(L"shcore.dll"))
+                if (auto set = reinterpret_cast<HRESULT(WINAPI*)(int)>(GetProcAddress(shcore, "SetProcessDpiAwareness")))
+                    if ((aware = SUCCEEDED(set(2)))) form = "per monitor";   // PROCESS_PER_MONITOR_DPI_AWARE
+        if (!aware) { aware = SetProcessDPIAware() != 0; form = "system"; }
+        g_dpiForm = aware ? form : "none (Windows scales the picture)";
+    }
     // --build-shaders [game folder] [game image] [threads]: the game's pixel shaders into the disk cache
     // ahead of time (the installer runs it; gpu_hw_d3d11.h PrebuildShaders). Default: the installed
     // layout next to the exe (game\data002.bin, data003.bin, tekken.img), else the development tree.
@@ -812,6 +832,7 @@ int main(int argc, char** argv)
             throttleHow = "ok (execution speed only)";
         }
         const MMRESULT period = timeBeginPeriod(1);
+        std::fprintf(stderr, "[runtime] DPI awareness: %s\n", g_dpiForm);
         std::fprintf(stderr, "[runtime] timer resolution: timeBeginPeriod(1)=%s power-throttling-optout=%s\n",
                      period == TIMERR_NOERROR ? "ok" : "FAILED", throttleOk ? throttleHow : "FAILED");
     }

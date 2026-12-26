@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<!-- The ?v= of style.css, names.js and app.js: change it with every deploy that changes one of them (browsers keep those files for 4 hours). -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTT2 Recomp Ranked</title>
+<meta name="description" content="Ratings, player pages, match history and the Fighting Lounge of the TTT2 Recomp official server.">
+<meta property="og:title" content="TTT2 Recomp Ranked">
+<meta property="og:description" content="Ratings, player pages, match history and the Fighting Lounge of the TTT2 Recomp official server.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0b0c0f">
+<link rel="preload" href="/fonts/barlow-condensed-700i.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css?v=919633aa">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#/" aria-label="TTT2 Recomp Ranked: home">
+      <span class="mark" aria-hidden="true"><i>T2</i></span>
+      <span class="brandtext"><b>TTT2 Recomp</b><small>Ranked</small></span>
+    </a>
+    <nav aria-label="Sections" id="nav">
+      <a href="#/leaderboard/ranked" data-nav="leaderboard">Leaderboard</a>
+      <a href="#/lounge" data-nav="lounge">Lounge</a>
+      <a href="#/matches" data-nav="matches">Matches</a>
+      <a href="#/fighters/ranked" data-nav="fighters">Fighters</a>
+      <a href="#/tournaments" data-nav="tournaments">Tournaments</a>
+    </nav>
+    <form class="search" id="search" role="search" autocomplete="off">
+      <label class="sr" for="q">Find a player</label>
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" name="q" type="search" placeholder="Find a player" minlength="2" maxlength="32" aria-controls="found" aria-expanded="false">
+      <ul id="found" class="found" hidden></ul>
+    </form>
+  </div>
+</header>
+<main id="main" class="wrap" tabindex="-1"></main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Fan-made ratings for online play on the <a href="https://8gramlabs.com">8gram Labs</a> official server of TTT2 Recomp. Not affiliated with, approved or supported by Bandai Namco. <i>Tekken</i> is a trademark of its owner.</p>
+    <p>Ratings are Glicko-2. A player is ranked after about ten rated matches. Players appear under their in-game profile name.</p>
+  </div>
+</footer>
+<script src="/names.js?v=919633aa"></script>
+<script src="/app.js?v=919633aa"></script>
+</body>
+</html>

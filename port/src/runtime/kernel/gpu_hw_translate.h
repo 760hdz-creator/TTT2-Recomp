@@ -974,7 +974,10 @@ struct PSIn { float4 pos : SV_Position; float4 a[16] : TEXCOORD0; };
     if (o.killed) discard;
     if (alphaTest != 0)
     {
-        float a = o.color.a; bool ok;            // ("pass" is reserved in HLSL)
+        // An interpolated constant 1 comes back as 0.9999999 on some pixels and failed "alpha >= 1": the far
+        // rock of Heavenly Garden was cut into stripes (forge #17). Both sides are snapped to 1/65536.
+        float a = round(o.color.a * 65536.0) / 65536.0, alphaRef = round(::alphaRef * 65536.0) / 65536.0;
+        bool ok;                                 // ("pass" is reserved in HLSL)
         switch (alphaFunc)
         {
         case 0: ok = false; break;             case 1: ok = a < alphaRef; break;

@@ -20,6 +20,7 @@
 // into the room the game's way: nothing started - RETURN TO ROOM; the session started - the game's close after a match (the
 // session's end, the room's entry: online2v2::MatchCloseStep) first, and when the room cannot be entered GameMode's own
 // way out of a Player Match (state_gamemode_player_match_term, as its room entry does).
+#include "lounge_music.h"
 #include "online_2v2.h"
 #undef PlaySound
 #include "menu_host.h"
@@ -723,6 +724,9 @@ PPC_FUNC(sub_8264B048)
 {
     std::fprintf(stderr, "[bgm] play track %d (r5 %d r6 %d, lr %08X)\n", int32_t(ctx.r4.u32), int32_t(ctx.r5.u32), int32_t(ctx.r6.u32),
                  uint32_t(ctx.lr));
+    // the lounge plays the player's own music (lounge_music.h): a menu's track waits until the lounge is left.
+    // 0x8250DE48 is the stage scene's call (a fight's track), which is never the one to go back to.
+    if (lounge_music::HoldTrack(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, uint32_t(ctx.lr) == 0x8250DE48)) return;
     __imp__sub_8264B048(ctx, base);
 }
 extern "C" PPC_FUNC(__imp__sub_8264B518);

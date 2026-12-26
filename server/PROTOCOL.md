@@ -50,7 +50,8 @@ connections that send nothing for 30 s (the client pings every 5 s) and handshak
 | 20 | CONDUCT_GET | C->S | u32 request id, u64 Steam ID (0: the sender's own): that player's ranked record ("Ranked conduct"); only to a server whose WELCOME has flag bit 5 |
 | 21 | OWN_RANKS | C->S | (empty): the game takes its ranks from this server ("Ranks"); sent right after WELCOME; only to a server whose WELCOME has flag bit 6 |
 | 22 | FILE_DEL | C->S | u64 own XUID, str item (`licence.dat`, `penalty.dat`): delete this player's own copy ("Ranks"); after OWN_RANKS only; counted with FILE_PUT |
-| 101 | WELCOME | S->C | u64 peer id (= Steam ID), u8 flags (bit 0: the Steam ID was checked with Steam; bit 1: GIN_REQUEST is answered; bit 2: statistics are kept - frames 10..13; bit 3: matches are recorded - frame 16; bit 4: player files are kept - frames 17, 18; bit 5: ranked conduct is kept - frames 19, 20; bit 6: the ranks are this server's own - frames 21, 22, needs bit 4), str server name, str region, str message of the day |
+| 24 | LOUNGE_STATE | C->S | the Fighting Lounge the sender hosts ("Lounges"); only to a server whose WELCOME ends with a second flags byte that has bit 0 |
+| 101 | WELCOME | S->C | u64 peer id (= Steam ID), u8 flags (bit 0: the Steam ID was checked with Steam; bit 1: GIN_REQUEST is answered; bit 2: statistics are kept - frames 10..13; bit 3: matches are recorded - frame 16; bit 4: player files are kept - frames 17, 18; bit 5: ranked conduct is kept - frames 19, 20; bit 6: the ranks are this server's own - frames 21, 22, needs bit 4), str server name, str region, str message of the day, u8 more flags (bit 0: lounges are shown - frame 24; an older server sends no such byte, an older game reads none) |
 | 102 | ERROR | S->C | u32 code, str text for the player; the server closes the connection after it |
 | 103 | PONG | S->C | u64 nonce |
 | 104 | SESSION_LIST_RESULT | S->C | u32 request id, u32 count, count x blob record |
@@ -90,7 +91,7 @@ received) are ignored; 4 hosted sessions; 2 MiB of replies waiting for a game
 that does not read. Connections: per IPv4 address or IPv6 /64, at most `max_connections_per_ip` open and 4 in
 their handshake (1024 for the whole server); TLS within 5 s, HELLO + AUTH within 10 s more. Five failed logins
 (wrong password, failed Steam check, malformed login) from one address within a minute block it for a minute.
-Steam checks: at most 16 at a time and 20 per second. On a server that does not check Steam IDs, a second
+Steam checks: at most 64 at a time and 100 per second (100 at once after a quiet time); a login over that waits its turn for at most 5 s, in the order it came, and only then is refused (error 5, "busy") - the game gives a login 8 s in all. On a server that does not check Steam IDs, a second
 connection with the Steam ID of an online player is refused (error 7, "already connected"); on a checking server
 it replaces the old one (a reconnect).
 
@@ -257,6 +258,75 @@ Limits: MATCH_EVENT as ARB_REGISTER, 1 per second (burst 4), beyond that ignored
 in a burst, then one every 20 s (joining an open match does not count), the server at most 16 x max_players open
 ones. Malformed (an event other than 1 / 2, players outside 1..4, more than 7 peers, session 0, bytes missing or
 left over): error 8. Matches older than `keep_matches_days` (365 by default; 0 = for ever) are deleted once a day.
+
+## Match results
+
+A server whose WELCOME has flag bit 7 keeps how each match went (it needs the match history, bit 3). At the end of a
+match each game sends MATCH_RESULT (type 23): u64 session, u8 outcome (0 no winner,
+1 the sender's PC won, 2 the other PC won), u8 rounds the sender's PC won, u8 rounds the other PC won (255: not
+known), u8 stage (255: not known), u8 flags (bit 0: a Fighting Lounge cabinet match), u8 count + u8 fighters of the
+sender's PC, u8 count + u8 fighters of the other PC (at most 2 each: a tag team). The game sends the frame only to a
+server that set the bit (to any other it is an unknown frame type, which closes the connection).
+
+- The result belongs to the sender's match of that session: the open one, or the one closed last (it takes results 2
+  more minutes - the game knows the result a moment after it reported the end). A result within 10 s of a new match's start is the previous
+  match's when that one has none from the sender yet. A player's first result for a match counts; later ones are
+  ignored.
+- A result is kept only for a match of two PCs, once both games sent theirs and name the same winner: the server sees
+  no match traffic, so one game alone is not believed. Kept then: who won (`match_players.won`); the rounds and the
+  stage when both said the same; each PC's fighters as its own game named them (`match_chars`). Games that disagree on
+  the winner leave the match without a result (logged).
+- Ratings: every 30 s the server rates the ended matches with a kept winner, in the order they ended, each once -
+  a ranked match whose ranked results were `agreed` on the board `ranked`, a match both games flagged as a
+  cabinet match on the board `lounge` (whatever kind its room is); other matches are not rated. Glicko-2, one game at a time (`internal/glicko`):
+  a new player starts at 1500 with deviation 350; a rating is ranked once its deviation is 110 or less (about ten
+  games), and the deviation grows again while the player is away. A ranked match a player left (`forfeit`) is not rated.
+
+Limits: MATCH_RESULT 1 per second (burst 4), beyond that ignored. Malformed (an outcome above 2, an unknown flag,
+more than 2 fighters, session 0, bytes missing or left over): error 8.
+
+## Lounges
+
+The game that hosts a Fighting Lounge tells the server who is in it and what its cabinets do, so a site can show it.
+LOUNGE_STATE (type 24): u64 lounge id (its session id), u8 member count (0..32; 0: the lounge closed) + u64 members
+(Steam IDs, the host among them), u8 cabinet count (0..20: only cabinets with a player) + per cabinet: u8 number
+(0..19), u8 flags (bit 0: a match runs; bit 1, 2: seat 1, 2 is ready), u64 seat 1, u64 seat 2 (0: free), u8 stage
+(0xFF: random), u8 players waiting, u32 matches played at it, u64 champion (who won there last; 0: nobody, or they
+left the cabinet), u8 the champion's wins in a row.
+
+Sent when something changed, at most every 2 seconds, and every 30 seconds anyway. Nothing is stored: a lounge is
+forgotten when its host says it closed, leaves the server, or is silent for 90 seconds. One lounge per game; a state
+without its sender among the members counts as closed. The server sees no lounge traffic, so this is the host's
+word: the public API shows only members who are connected to this server, by the name this server knows them by,
+each in one lounge; anyone else is a count. Limits: 1 per second (burst 6), beyond that ignored. Malformed (no id,
+more than 32 members or 20 cabinets, a member or cabinet twice, an unknown flag, trailing bytes): ERROR 8.
+
+Lobbies: the game's lobby list has 5 lobbies, each lounge is in one of them and holds 32 players. The lobby is the
+context 7E5E0011 (value 1..5) of the lounge's session record, which the game publishes as any room; the server reads
+it there for the lounge with the same id and host. Without it (a game from before the lobbies) the lounge is in
+lobby 1.
+
+## Public API
+
+With `public_api = true` the server answers read-only JSON over plain HTTP on `public_api_port` (28280), for a
+leaderboard site. Players are named by their profile name and a random 13-character id (`public_ids`), never by
+Steam ID. GET only; every answer is kept a few seconds; an address may ask 5 times a second (burst 30), beyond that
+HTTP 429. `board` is `ranked` (the default) or `lounge`.
+
+- `/v1/home`: the server's name and region, players online and in matches, each board's totals.
+- `/v1/leaderboard?board=&page=`: 50 ranked players a page, best first, with rating, deviation, games, wins, losses,
+  win rate, streak, best streak, peak and the two fighters played most.
+- `/v1/player?id=`: a player's name, first and last visit, rating on each board (null without one) and fighters.
+- `/v1/player/matches?id=&before=`, `/v1/matches?before=`: the newest 50 matches with a kept winner (a player's, or
+  everyone's) - board, times, stage, and per side the player, rounds, fighters, the rating after it and its change;
+  `next` is the `before` of the next page (0: no more).
+- `/v1/fighters?board=`: each fighter's picks, wins and win rate.
+- `/v1/search?q=`: players by a part of their name (2 to 32 characters).
+- `/v1/lounge`: the open Fighting Lounges ("Lounges"): `players` in all of them, `capacity` (players one lounge
+  holds), `lobbies` (all 5, each with its `players` and `lounges` count), and per lounge `lobby`, `since`, `members`,
+  `players` (name, and `id` when the player has a public page) and `cabinets` (number 1..20, `playing`, the two
+  `seats` - null: free, or a player not connected here -, `ready`, `stage` (-1: random), `queue`, `matches`,
+  `champion`, `streak`). `/v1/home` carries `inLounge`.
 
 ## Player files
 

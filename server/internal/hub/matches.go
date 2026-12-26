@@ -18,6 +18,8 @@ type MatchStore interface {
 	AddMatchPlayer(match int64, steamID uint64, name string, localPlayers int, own bool) error
 	EndMatch(match int64, at time.Time, result string) error
 	SettleRanked(r store.RankedResult) error
+	SetMatchResult(match int64, stage int, lounge bool, sides []store.MatchSide) error
+	RateMatches(now time.Time) (int, error)
 	PruneMatches(before time.Time) (int64, error)
 }
 
@@ -46,6 +48,7 @@ const (
 type matchState struct {
 	mu        sync.Mutex
 	bySession map[uint64]*openMatch
+	closed    map[uint64]*openMatch       // session -> its match closed last, while it still takes results (results.go)
 	current   map[uint64]*openMatch       // Steam ID -> the open match it joined last
 	queue     chan func(MatchStore) error // the writer's work, queued under mu (the events' order)
 	dropped   atomic.Int64                // writes dropped on a full queue (logged by the sweeper)
@@ -58,6 +61,10 @@ type openMatch struct {
 	started time.Time
 	seen    time.Time      // the last sweep that found one of its players online in it
 	players map[uint64]int // Steam ID -> the players at that PC its own game reported (0: only named by another game)
+	// results.go: what each PC's game said of the match's result, whether that was decided, and when the match closed
+	results  map[uint64]matchResultFrame
+	decided  bool
+	closedAt time.Time
 }
 
 // matchRow is a match's database row: its id is set (by the insert) and read on the writer goroutine only.
@@ -80,6 +87,7 @@ type matchEventFrame struct {
 func (h *Hub) SetMatches(db MatchStore) {
 	h.matchDB = db
 	h.matches.bySession = map[uint64]*openMatch{}
+	h.matches.closed = map[uint64]*openMatch{}
 	h.matches.current = map[uint64]*openMatch{}
 	h.matches.queue = make(chan func(MatchStore) error, matchQueue)
 }
@@ -192,6 +200,8 @@ func (h *Hub) closeMatchLocked(m *openMatch, at time.Time, result string) {
 	if ms.bySession[m.session] == m {
 		delete(ms.bySession, m.session)
 	}
+	m.closedAt = time.Now()
+	ms.closed[m.session] = m
 	for id := range m.players {
 		if ms.current[id] == m {
 			delete(ms.current, id)
@@ -260,6 +270,11 @@ func (h *Hub) sweepMatches(now time.Time) {
 			h.closeMatchLocked(m, m.seen, "unfinished")
 		}
 	}
+	for session, m := range ms.closed {
+		if time.Since(m.closedAt) >= matchResultGrace {
+			delete(ms.closed, session)
+		}
+	}
 }
 
 // recordRanked gives a settled ranked match its result in the history (from apply, outside every lock).
@@ -317,6 +332,7 @@ func (h *Hub) matchSweeper(stop <-chan struct{}) {
 			return
 		case now := <-t.C:
 			h.sweepMatches(now)
+			h.rateMatches(now)
 			if n := h.matches.dropped.Swap(0); n > 0 {
 				h.log.Printf("match history: %d database writes dropped (the database is too slow)", n)
 			}

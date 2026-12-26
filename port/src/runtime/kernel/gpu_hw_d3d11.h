@@ -24,6 +24,7 @@
 #include "voice_chat.h"
 #include "toast.h"
 #include "lounge_view.h"
+#include "lounge_native.h"
 #include "AreaTex.h"                  // SMAA's lookup textures (third_party/smaa, MIT)
 #include "SearchTex.h"
 #include "log_utf8.h"
@@ -643,6 +644,19 @@ public:
         WideCharToMultiByte(CP_UTF8, 0, adesc.Description, -1, name, sizeof(name) - 1, nullptr, nullptr);
         std::fprintf(stderr, "[gpu-hw] active on %s (feature level %X), mode=%s\n", name, (unsigned)actual,
                      RequestedMode() == Mode::Compare ? "compare" : "on");
+        {
+            // GitHub #1 (frame drops on an i5-8365U + UHD 620): what the driver offers for moving D3D11 work off the
+            // command processor thread - command lists recorded by the driver itself, and NO_OVERWRITE maps of the
+            // dynamic rings (constant buffers / buffer SRVs), which a deferred context would need.
+            D3D11_FEATURE_DATA_THREADING th{};
+            D3D11_FEATURE_DATA_D3D11_OPTIONS op{};
+            const bool thOk = SUCCEEDED(device_->CheckFeatureSupport(D3D11_FEATURE_THREADING, &th, sizeof(th)));
+            const bool opOk = SUCCEEDED(device_->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &op, sizeof(op)));
+            std::fprintf(stderr, "[gpu-hw] driver: command lists %s, concurrent creates %s; no-overwrite maps: constant buffers %s, "
+                         "buffer SRVs %s\n", !thOk ? "?" : th.DriverCommandLists ? "yes" : "no", !thOk ? "?" : th.DriverConcurrentCreates ? "yes" : "no",
+                         !opOk ? "?" : op.MapNoOverwriteOnDynamicConstantBuffer ? "yes" : "no",
+                         !opOk ? "?" : op.MapNoOverwriteOnDynamicBufferSRV ? "yes" : "no");
+        }
         // GitHub #1 / forge #10: the draw viewport is SurfaceH rows tall while the targets hold only
         // the rows in use (768 in a fight). Intel drivers (HD/UHD 620/630, Ice Lake UHD) drop or corrupt
         // everything below target rows / viewport rows = 37.5% of the screen. On Intel the targets grow
@@ -785,7 +799,7 @@ public:
         color.samplePitch = st.pitch * st.sampX;
         if (slots.empty()) { ++stats_.emptyDraws; return true; }
 
-        ID3D11PixelShader* ps = PixelShader(psCode);
+        ID3D11PixelShader* ps = PixelShader(psCode, IsBakeDraw(st));
         if (!ps) { ++stats_.skippedDraws; return false; }
         const uint32_t textureSlots = lastSlots_;
 
@@ -1131,7 +1145,7 @@ public:
         color.touched = true;
         color.samplePitch = st.pitch * st.sampX;
         if (ix ? !ix->count : indices.empty()) { ++stats_.emptyDraws; return GpuVsResult::Drawn; }
-        ID3D11PixelShader* ps = PixelShader(psCode);
+        ID3D11PixelShader* ps = PixelShader(psCode, IsBakeDraw(st));
         if (!ps) { ++stats_.skippedDraws; return GpuVsResult::Skipped; }
         const uint32_t textureSlots = lastSlots_;
         dSu.Stop();
@@ -3271,6 +3285,8 @@ private:
     void DrawLounge(ID3D11RenderTargetView* rtv, const D3D11_VIEWPORT& vp, PostCB cb)
     {
         if (loungeFailed_) return;
+        // the native 3D courtyard draws itself and restores the context's state; anything else: the painted one below
+        if (lounge_native::Draw(device_.Get(), context_.Get(), rtv, vp)) { lounge_view::SetAvailable(true); return; }
         const uint64_t before = loungeSerial_;
         if (!lounge_view::Paint(loungePixels_, loungeSerial_)) return;
         if (!loungeTex_)
@@ -3368,6 +3384,55 @@ private:
         context_->PSSetConstantBuffers(0, 1, &b);
         context_->Draw(3, 0);
     }
+    // The fight for the lounge players who watch it (lounge_spectate.h): the game's picture, without this PC's notes
+    // and counters, drawn small and read back some frames later. Nothing here waits for the GPU.
+    static constexpr int kWatchRing = 4;
+    ComPtr<ID3D11Texture2D> watchTex_, watchRead_[kWatchRing];
+    ComPtr<ID3D11RenderTargetView> watchRtv_;
+    int watchNext_ = 0, watchOldest_ = 0, watchPending_ = 0;
+    bool watchFailed_ = false;
+    void CaptureForViewers(ID3D11PixelShader* ps, ID3D11ShaderResourceView* srv, UINT srcW, UINT srcH, PostCB cb)
+    {
+        using namespace lounge_spectate;
+        if (watchFailed_ || !CaptureDue()) return;
+        const auto t0 = std::chrono::steady_clock::now();
+        if (!watchRtv_)
+        {
+            D3D11_TEXTURE2D_DESC d{};
+            d.Width = Width; d.Height = Height; d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+            d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET;
+            HRESULT hr = device_->CreateTexture2D(&d, nullptr, &watchTex_);
+            if (SUCCEEDED(hr)) hr = device_->CreateRenderTargetView(watchTex_.Get(), nullptr, &watchRtv_);
+            d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            for (auto& read : watchRead_) if (SUCCEEDED(hr)) hr = device_->CreateTexture2D(&d, nullptr, &read);
+            if (FAILED(hr)) { watchFailed_ = true; std::fprintf(stderr, "[lounge] video: no capture (%08X)\n", unsigned(hr)); return; }
+        }
+        // after a pause the copies left over are another match's
+        if (std::chrono::duration<double>(t0 - watchAt_).count() > 0.5) { watchPending_ = 0; watchOldest_ = watchNext_; }
+        watchAt_ = t0;
+        // the oldest one first: its copy has had a frame or more to finish
+        if (watchPending_)
+        {
+            D3D11_MAPPED_SUBRESOURCE map{};
+            if (SUCCEEDED(context_->Map(watchRead_[watchOldest_].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &map)))
+            {
+                Captured(static_cast<const uint8_t*>(map.pData), map.RowPitch, watchMs_);
+                context_->Unmap(watchRead_[watchOldest_].Get(), 0);
+                watchOldest_ = (watchOldest_ + 1) % kWatchRing; --watchPending_;
+            }
+        }
+        if (watchPending_ < kWatchRing)
+        {
+            cb.srcSize[0] = float(srcW); cb.srcSize[1] = float(srcH); cb.srcSize[2] = 1.0f / float(srcW); cb.srcSize[3] = 1.0f / float(srcH);
+            cb.dstSize[0] = float(Width); cb.dstSize[1] = float(Height); cb.dstSize[2] = 1.0f / Width; cb.dstSize[3] = 1.0f / Height;
+            PostPass(ps, srv, watchRtv_.Get(), D3D11_VIEWPORT{ 0, 0, float(Width), float(Height), 0, 1 }, cb);
+            context_->CopyResource(watchRead_[watchNext_].Get(), watchTex_.Get());
+            watchNext_ = (watchNext_ + 1) % kWatchRing; ++watchPending_;
+        }
+        watchMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();   // told with the next one
+    }
+    double watchMs_ = 0;
+    std::chrono::steady_clock::time_point watchAt_{};
     void PresentScaled(ID3D11Texture2D* source, ID3D11Texture2D* back, bool swap)
     {
         pipe_.valid = false;     // the passes below set the pipeline themselves: the next draw sets all of it again (ApplyPipe)
@@ -3499,6 +3564,7 @@ private:
             else
                 PostPass(downsamplePs_.Get(), cur->srv.Get(), rtv, vp, cb);
         }
+        CaptureForViewers(ps.Get(), srv.Get(), sd.Width, sd.Height, cb);
         if (gfx_.fpsCounter)
         {
             const float cell = std::max(2.0f, std::floor(vh / 200.0f));
@@ -4860,7 +4926,17 @@ private:
         context_->Unmap(buffer, 0);
     }
 
-    ID3D11PixelShader* PixelShader(const std::vector<uint32_t>& code)
+    // A draw into a texture the game makes once and keeps: no depth, a square power-of-two target. At a fight's load each
+    // fighter's outfit textures are baked this way (1024x1024 at 4C0); skipped while the shader still compiled, a bake was
+    // lost for the whole fight (blue or purple clothes in the first fight after an update).
+    static bool IsBakeDraw(const DrawState& st)
+    {
+        const int w = st.scX1 - st.scX0, h = st.scY1 - st.scY0;
+        return !st.zEnable && st.writeMask && w == h && w >= 256 && (w & (w - 1)) == 0;
+    }
+
+    // `mustDraw`: wait for the shader's build however long it takes (IsBakeDraw).
+    ID3D11PixelShader* PixelShader(const std::vector<uint32_t>& code, bool mustDraw = false)
     {
         DiagScope dSh(diagTicks_[DpShaders]);
         const uint64_t key = PsKey(code);
@@ -4879,7 +4955,7 @@ private:
                     Built<PsEntry> r;
                     r.result = BuildPixelShader(code, r.entry, r.counts, r.why, true);
                     return r;
-                }))
+                }, true, mustDraw))
             {
                 ++stats_.pendingSkips;          // still compiling: its draws wait a frame or two
                 lastSlots_ = 0;
@@ -4929,13 +5005,13 @@ private:
     // held for a build that is all but never needed now that the cache is built ahead of time).
     template <class Entry, class Build>
     bool AwaitBuild(std::unordered_map<uint64_t, std::future<Built<Entry>>>& pending, uint64_t key, Built<Entry>& out, Build build,
-                    bool wait = true)
+                    bool wait = true, bool untilReady = false)
     {
         static const bool async = [] { const char* e = std::getenv("TTT2_SHADER_ASYNC"); return !e || std::strcmp(e, "0") != 0; }();
         auto it = pending.find(key);
         if (it == pending.end()) it = pending.emplace(key, std::async(std::launch::async, build)).first;
         const auto start = std::chrono::steady_clock::now();
-        const bool ready = !async ? (it->second.wait(), true)
+        const bool ready = !async || untilReady ? (it->second.wait(), true)
                                   : it->second.wait_for(std::chrono::duration<double, std::milli>(wait ? std::max(0.0, buildBudgetMs_) : 0.0)) ==
                                         std::future_status::ready;
         buildBudgetMs_ -= std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -6235,6 +6311,10 @@ private:
         ID3D11ShaderResourceView* fallback = array ? defaultArraySrv_.Get() : defaultSrv_.Get();
         if (!t.valid || t.width > 8192 || t.height > 8192)
             return { fallback, 0x688, 0, 1, 1, 1.0f, 1.0f, 1, 1, 0 };
+        // With packed mips a texture whose shorter side is 16 texels or less keeps level 0 in the packed tile too, beside
+        // the tile's corner. Read from the corner, it showed what the memory held before: the 16x16 tint over the water of
+        // Fontana di Trevi came out as green, purple and red squares (forge #13).
+        if (MipLevel m; t.packedMips && TextureMipLevel(t, 0, m)) { t.originX = m.x; t.originY = m.y; }
         // Depth textures (24_8 / 24_8_FLOAT) over a GPU depth resolve: the R32F copy, depth
         // replicated (mode 3). TTT2's shadow map and scene-depth passes read these.
         if (!array && (t.format == FMT_24_8 || t.format == FMT_24_8_FLOAT))
@@ -6317,7 +6397,7 @@ private:
         const bool fast = t.format == FMT_8_8_8_8 || t.format == FMT_8 ||
                           t.format == FMT_DXT1 || t.format == FMT_DXT2_3 || t.format == FMT_DXT4_5;
         TexKey key{ t.base, t.format, t.width, t.height, t.pitch, t.tiled ? 1u : 0u, t.endian, fast ? 0xFFFFFFFFu : t.swizzle,
-                    slices | (array ? 0x100u : 0u), levels > 1 ? t.mipBase : 0u, levels | (levels > 1 && t.packedMips ? 0x100u : 0u) };
+                    slices | (array ? 0x100u : 0u), levels > 1 ? t.mipBase : 0u, levels | ((levels > 1 || t.originX || t.originY) && t.packedMips ? 0x100u : 0u) };
         dirty_.SyncOnce(t.base, bytes, "texture");
         if (mipSize) dirty_.SyncOnce(mipStart, mipSize, "texture mips");
         GpuNoteMemory(5, t.base, bytes);
@@ -7784,7 +7864,7 @@ private:
             DiagThreadsReportAsync(tscPerMs, presents, seconds * 1000.0 / double(presents));
             lastCpMs_ = cpMs;
         }
-        ReportThreadCpu(seconds, threadTscPerMs, processCores);
+        ReportThreadCpuAsync(threadTscPerMs, processCores);
         gpuFrameMs_.clear();
         costCpCycles_ = cp; costMainCycles_ = mainCycles; costTsc_ = tsc; costProc100ns_ = proc;
     }
@@ -7794,9 +7874,11 @@ private:
     // under one, and the thread dump only showed RIPs in some DLL outside the exe - this names the
     // threads (guest entry, or the module their start address is in) and their share.
     // Free when quiet: below one core for the whole process there is no thread snapshot at all (it
-    // lists every thread on the system, and this runs under g_backendMutex) and the start counts are
-    // dropped. The first busy window only takes the start counts; the next one prints.
-    std::unordered_map<DWORD, uint64_t> threadCycles_;   // tid -> QueryThreadCycleTime at the last report
+    // lists every thread on the system) and the start counts are dropped. The first busy window only
+    // takes the start counts; the next one prints.
+    // GitHub #1 (i5-8365U + UHD 620): on the command processor thread the snapshot cost 65-80 ms every
+    // 5 s - a visible hitch in every fight. It runs on a thread of its own now (like DiagThreadsReport);
+    // a window whose report is still running is skipped.
     struct OwnedHandle
     {
         HANDLE h;
@@ -7805,10 +7887,26 @@ private:
         OwnedHandle& operator=(const OwnedHandle&) = delete;
         ~OwnedHandle() { if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h); }
     };
-    void ReportThreadCpu(double seconds, double tscPerMs, double processCores) noexcept
+    void ReportThreadCpuAsync(double tscPerMs, double processCores)
     {
+        static std::atomic<bool> running{ false };
+        if (running.exchange(true)) return;
+        const DWORD mainTid = g_mainThreadHandle ? GetThreadId(g_mainThreadHandle) : 0, cpTid = GetCurrentThreadId();
         try
         {
+            std::thread([tscPerMs, processCores, mainTid, cpTid] { ReportThreadCpu(tscPerMs, processCores, mainTid, cpTid); running.store(false); }).detach();
+        }
+        catch (...) { running.store(false); }
+    }
+    static void ReportThreadCpu(double tscPerMs, double processCores, DWORD mainTid, DWORD cpTid) noexcept
+    {
+        static std::unordered_map<DWORD, uint64_t> threadCycles_;   // tid -> QueryThreadCycleTime at the last report
+        static uint64_t lastTsc = 0;                                // the window: this thread's own report times
+        try
+        {
+            const uint64_t tsc = __rdtsc();
+            const double seconds = lastTsc && tscPerMs > 0 ? double(tsc - lastTsc) / tscPerMs / 1000.0 : 0.0;
+            lastTsc = tsc;
             if (!(tscPerMs > 0 && seconds > 0 && processCores >= 1.0)) { threadCycles_.clear(); return; }
             const bool report = !threadCycles_.empty();
             const DWORD pid = GetCurrentProcessId();
@@ -7846,7 +7944,6 @@ private:
             threadCycles_.swap(now);                       // threads that ended drop out
             if (!report || busy.empty()) return;
             std::sort(busy.begin(), busy.end(), [](const Busy& a, const Busy& b) { return a.cores > b.cores; });
-            const DWORD mainTid = g_mainThreadHandle ? GetThreadId(g_mainThreadHandle) : 0, cpTid = GetCurrentThreadId();
             std::string line;
             double other = 0;
             int shown = 0;
@@ -7866,7 +7963,7 @@ private:
     // main / cp / guest <entry> / the module of the thread's start address ("host" for the exe),
     // plus its description (SetThreadDescription) when it has one. The module is found with
     // VirtualQuery + the mapped file name, not GetModuleHandleExW / GetModuleFileNameW: those take
-    // the loader lock, and this runs under g_backendMutex while some thread may be inside a DLL load.
+    // the loader lock, and some thread may be inside a DLL load while this runs.
     static std::string ThreadLabel(DWORD tid, DWORD mainTid, DWORD cpTid)
     {
         if (tid == mainTid) return "main";
@@ -8105,6 +8202,7 @@ inline bool Guarded(const char* what, F&& f)
     {
         g_failed.store(true, std::memory_order_relaxed);
         lounge_view::SetAvailable(false);
+        lounge_native::DeviceLost();
         std::fprintf(stderr, "[gpu-hw] DISABLED after failure in %s: %s (device removed reason %08X)\n",
                      what, e.what(), (unsigned)Get().RemovedReason());
         return false;

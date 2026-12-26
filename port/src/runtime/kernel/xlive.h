@@ -50,6 +50,7 @@ int64_t XSocketSilenceMs(uint64_t peer);        // ms since that peer's last pac
 int64_t XSocketMatchSilenceMs(uint64_t peer);   // the same for match packets only (not lounge / rematch / file messages)
 bool XSocketSendRematch(uint64_t peer, const void* data, size_t size);   // ranked_match.cpp's messages
 bool XSocketSendLounge(uint64_t peer, const void* data, size_t size);    // lounge.cpp's messages
+bool XSocketSendLoungeVideo(uint64_t peer, const void* data, size_t size);   // lounge_spectate.cpp: may get lost, never waits
 
 // Polled from XNotifyGetNext: a Steam "Join Game" or a Discord Join becomes XN_LIVE_INVITE_ACCEPTED, answered by
 // XInviteGetAcceptedInfo with that session.

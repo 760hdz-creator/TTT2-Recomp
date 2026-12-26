@@ -1,6 +1,7 @@
 // The saved community servers and their live INFO answers (server_list.h).
 //
-// servers.ini: "[Network]" with Current=steam|<address>, then one "[Server]" section per saved server (Address=,
+// servers.ini: "[Network]" with Current=steam|<address> (and OfficialDefault=1 once the official server was made the
+// starting network: DefaultOfficial), then one "[Server]" section per saved server (Address=,
 // Name=, Password=dpapi:<base64> - CryptProtectData, readable only by this Windows user). Written whole to a
 // temporary file and moved over the old one.
 //
@@ -139,10 +140,55 @@ struct Store
     bool loaded = false;
     std::vector<Saved> servers;
     std::string current;
+    bool officialDefault = false;   // the official server was made the network once (DefaultOfficial)
     std::vector<Ban> bans;
 } g_store;
 uint64_t NowUnix() { return uint64_t(std::time(nullptr)); }
 bool Active(const Ban& b) { return !b.until || b.until > NowUnix(); }
+
+// The official server. Its address before it had a name is taken for it (a list saved by a test build).
+constexpr const char* kOfficialAddress = "ttt2.8gramlabs.com";
+constexpr const char* kOfficialOldAddress = "129.80.79.6";
+constexpr const char* kOfficialName = "8gram Labs Official";
+constexpr const char* kOfficialKey = "98356adccc01ebfc602d1563a444a2237fbc13f790e629deaa19fccdfd87ca46";
+
+std::string OfficialAddress()
+{
+    if (const char* e = std::getenv("TTT2_OFFICIAL_SERVER")) return e;
+    return kOfficialAddress;
+}
+
+// The official server first in the list, whatever the file says.
+void PlaceOfficial()
+{
+    const std::string official = OfficialAddress();
+    if (official.empty()) return;
+    Saved entry{ official, kOfficialName, "" };
+    const auto same = [&](const std::string& a) { return SameAddress(a, official) || SameAddress(a, kOfficialOldAddress); };
+    for (const Saved& s : g_store.servers)
+        if (same(s.address)) { if (!s.name.empty()) entry.name = s.name; entry.password = s.password; }
+    std::erase_if(g_store.servers, [&](const Saved& s) { return same(s.address); });
+    g_store.servers.insert(g_store.servers.begin(), entry);
+    if (!g_store.current.empty() && same(g_store.current)) g_store.current = official;
+}
+
+void Write();
+
+// The official server is the network a player starts on (the user, 2026-12-19: "make our server default ... but
+// still leave the option to switch"): once per servers.ini - a new player, and a player from before this whose
+// network is Steam. After that the file's choice stands, STEAM included (the SERVER page). A player the official
+// server keeps out stays on Steam.
+void DefaultOfficial()
+{
+    if (g_store.officialDefault) return;
+    const std::string official = OfficialAddress();
+    if (official.empty()) return;                      // no official server (tests): asked again when there is one
+    g_store.officialDefault = true;
+    const bool banned = std::any_of(g_store.bans.begin(), g_store.bans.end(),
+                                    [&](const Ban& b) { return Active(b) && SameAddress(b.address, official); });
+    if (g_store.current.empty() && !banned) g_store.current = official;
+    Write();
+}
 
 void Load()
 {
@@ -166,6 +212,8 @@ void Load()
         const std::string key = Lower(line.substr(0, eq)), value = line.substr(eq + 1);
         if (section == "[network]" && key == "current")
             g_store.current = Lower(value) == "steam" ? std::string() : OneLine(value, 260);
+        else if (section == "[network]" && key == "officialdefault")
+            g_store.officialDefault = value == "1";
         else if (section == "[server]" && !g_store.servers.empty())
         {
             Saved& s = g_store.servers.back();
@@ -186,6 +234,8 @@ void Load()
                                          [&](const Saved& s) { return !community::ParseAddress(s.address, host, port); }),
                           g_store.servers.end());
     std::erase_if(g_store.bans, [](const Ban& b) { return b.address.empty() || !Active(b); });
+    PlaceOfficial();
+    DefaultOfficial();
     std::fprintf(stderr, "[servers] %zu saved, network %s (%s)\n", g_store.servers.size(),
                  g_store.current.empty() ? "STEAM" : g_store.current.c_str(), FilePath().c_str());
 }
@@ -200,6 +250,7 @@ void Write()
     std::ostringstream out;
     out << "; TTT2 Recomp - community servers (the game writes this file)\n[Network]\nCurrent="
         << (g_store.current.empty() ? "steam" : g_store.current) << "\n";
+    if (g_store.officialDefault) out << "OfficialDefault=1\n";
     for (const Saved& s : g_store.servers)
     {
         out << "\n[Server]\nAddress=" << OneLine(s.address, 260) << "\nName=" << OneLine(s.name, 64) << "\n";
@@ -499,6 +550,14 @@ Target& TargetOf(const std::string& address)
 
 } // namespace
 
+std::string Official() { return OfficialAddress(); }
+bool IsOfficial(const std::string& address)
+{
+    const std::string official = OfficialAddress();
+    return !official.empty() && SameAddress(address, official);
+}
+const char* OfficialKey() { return kOfficialKey; }
+
 std::vector<Saved> List()
 {
     std::lock_guard l(g_mutex);
@@ -532,6 +591,7 @@ bool Save(const Saved& server)
 
 void Remove(const std::string& address)
 {
+    if (IsOfficial(address)) return;
     std::lock_guard l(g_mutex);
     Load();
     const size_t before = g_store.servers.size();

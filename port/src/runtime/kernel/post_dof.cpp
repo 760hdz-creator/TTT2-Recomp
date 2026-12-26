@@ -23,6 +23,11 @@
 // processor nearly idle - its clock is not our GPU's load), ON cost the same CPU (2.82 vs 2.80 cores) and fps, the
 // GPU 1.6 ms less a frame, half the picture's width, and a second present at each width change (early present guessed
 // the old resolve). TTT2_DYNRES=0 / 1 forces full / the game's (developers), =ab alternates with the report windows.
+// Level 7 is the console's interlaced picture (forge #16): victory scenes drawn 1280x360,
+// every other line a frame, and woven together with the frame before - combs and half the detail. The renderer weaves
+// when the flag at +12 is set and the level's byte in the table at 0x82DDC7E0 is 1 (only level 7's is), and takes the
+// size from the level, so level 0 draws those scenes like the fight: 1280x720, no weaving. Picture only, like the widths.
+// TTT2_INTERLACE=1 keeps the console's; TEST ONLY: TTT2_INTERLACE=<path> keeps it while that file exists.
 #include "kernel_shared.h"
 #include "display_settings.h"
 #include <atomic>
@@ -125,6 +130,16 @@ void TakeFxStats(uint64_t* asked)
 {
     for (int i = 0; i < 5; ++i) asked[i] = g_fxAsked[i].exchange(0, std::memory_order_relaxed);
 }
+// The console's interlaced scenes are kept (developers).
+bool KeepInterlace()
+{
+    static const char* const e = std::getenv("TTT2_INTERLACE");
+    if (!e || !*e || std::strcmp(e, "0") == 0) return false;
+    if (std::strcmp(e, "1") == 0) return true;
+    FILE* f = std::fopen(e, "rb");
+    if (f) std::fclose(f);
+    return f != nullptr;
+}
 bool DynHeld()
 {
     return DynMode() == 0 || DynMode() == 3 || (DynMode() == 2 && AbOff());
@@ -153,6 +168,11 @@ PPC_FUNC(sub_822645A0)
     __imp__sub_822645A0(ctx, base);
     constexpr uint32_t kLevel = 0x82EEDB58 + 4, kSpecial = 0x82EEDB58 + 12;
     const uint32_t level = PPC_LOAD_U32(kLevel);
+    if (level == 7)
+    {
+        if (!post_dof::KeepInterlace()) PPC_STORE_U32(kLevel, 0);
+        return;
+    }
     if (level < 1 || level > 5 || PPC_LOAD_U8(kSpecial)) return;
     post_dof::g_dynReduced.fetch_add(1, std::memory_order_relaxed);
     if (!post_dof::DynHeld()) return;

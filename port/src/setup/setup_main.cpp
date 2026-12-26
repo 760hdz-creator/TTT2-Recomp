@@ -360,6 +360,9 @@ static bool RunUpdate(InstallJob* job) {
     job->Set(70, L"Replacing the game's files\x2026");
     for (const std::wstring& from : staged) {
         const std::wstring to = job->dest + from.substr(staging.size());
+        // a file in a folder of its own (the Fighting Lounge's level, lounge\environments\...): new with this version
+        if (const size_t slash = to.find_last_of(L'\\'); slash != std::wstring::npos && slash > job->dest.size())
+            MakeDirs(to.substr(0, slash));
         if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             DeleteTree(staging);
             return Fail(job, L"Could not replace " + to.substr(job->dest.size() + 1) +

@@ -58,7 +58,7 @@ PPC_FUNC(__imp__ExGetXConfigSetting)
         case 0x0001: case 0x0002: case 0x0003: case 0x0004:          // time-zone fields: zero
         case 0x0005: case 0x0006: case 0x0007:
             value = 0; known = true; break;
-        case 0x0009: value = 1;          known = true; break;        // language: English
+        case 0x0009: value = uint32_t(display_settings::LanguageAtStart()); known = true; break;   // language (LANGUAGE setting)
         case 0x000A: value = 0x00040000; known = true; break;        // video flags: widescreen
         case 0x000C: value = 1;          known = true; break;        // retail flags
         case 0x000E: value = 103;        known = true; break;        // country: United States
@@ -83,7 +83,11 @@ PPC_FUNC(__imp__XGetGameRegion)
     KTrace("XGetGameRegion"); ctx.r3.u32 = 0x03FF; }                 // region-free
 PPC_FUNC(__imp__XGetLanguage)
 {
-    KTrace("XGetLanguage"); ctx.r3.u32 = 1; }                        // English
+    // Options -> Extra Settings -> LANGUAGE ([Game] Language, default English). The same answer for the whole run.
+    KTrace("XGetLanguage"); ctx.r3.u32 = uint32_t(display_settings::LanguageAtStart());
+    static bool told = false;
+    if (!told) { told = true; std::fprintf(stderr, "[xam] XGetLanguage -> %u\n", ctx.r3.u32); }
+}
 PPC_FUNC(__imp__XGetAVPack)
 {
     KTrace("XGetAVPack"); ctx.r3.u32 = 0; }
@@ -754,10 +758,11 @@ PPC_FUNC(__imp__ExRegisterTitleTerminateNotification)
 {
     KTrace("ExRegisterTitleTerminateNotification"); ctx.r3.u32 = 0; }
 
-// --- input: host XInput and PlayStation pads, plus focused keyboard controls for player 0 ---
+// --- input: host XInput and SDL pads, plus focused keyboard controls for player 0 ---
 // Guest users 0-3 are the host pads (big-endian gamepad struct; the Xbox 360 XAMINPUT layouts
-// and button masks match PC XInput exactly): host pads 0-3 are the XInput slots, 4-7 the
-// DualShock 4 / DualSense pads SDL3 reads (ps_pads.h), already mapped to XINPUT_GAMEPAD. Users
+// and button masks match PC XInput exactly): host pads 0-3 are the XInput slots, 4-7 the other
+// controllers SDL3 reads (ps_pads.h: PlayStation, Switch, DirectInput pads and arcade sticks,
+// ...), already mapped to XINPUT_GAMEPAD. Users
 // are assigned by use rather than by slot: the first pad to press a button or trigger becomes
 // user 0, the only signed-in profile, the next one user 1, and so on (see PadPollState::guestOf).
 //
@@ -825,6 +830,8 @@ static KeyboardPad ReadKeyboardPad()
 
 constexpr DWORD kXInputPads = 4, kKeyboardPad = kXInputPads + ps_pads::Slots, kHostPads = kKeyboardPad + 1;
 std::atomic<uint16_t> g_physicalButtons{0};
+std::atomic<uint32_t> g_physicalRightStick{0};      // the physical pads' right stick (x, y: 16 bits each)
+std::atomic<uint64_t> g_physicalAnalog{0};          // the physical pads' left stick (x, y: 16 bits each) and triggers (8 bits each)
 
 struct PadPollState
 {
@@ -842,19 +849,20 @@ struct PadPollState
     // claimed yet fill the free users in host order, so a lone pad is user 0 before any press.
     int guestOf[kHostPads]{ -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     // Button prompts (button_prompts.h) follow the device player 1 last pressed something on.
-    bool hostPs5[kHostPads]{};
+    ps_pads::Kind hostKind[kHostPads]{};
     uint16_t prevPressed[kHostPads]{};        // buttons + triggers (0x0400 / 0x0800) last poll
     bool keyboardDown = false, promptNoted = false;
     // Vibration last sent to each host pad (left << 16 | right; 0 = stopped), the next SDL re-send
-    // of a running PlayStation rumble, and whether "[input] vibration on host pad N" was logged.
+    // of a running SDL rumble, and whether "[input] vibration on host pad N" was logged.
     uint32_t rumbleSent[kHostPads]{};
     uint64_t rumbleResendAtMs[kHostPads]{};
     bool rumbleLogged[kHostPads]{};
 };
 
-// What XInputGetCapabilities reports for a wired Xbox 360 pad, both motors included: the guest's
-// vibration is played through SDL (ApplyVibration, ps_pads::Rumble).
-static XINPUT_CAPABILITIES PlayStationCaps()
+// What XInputGetCapabilities reports for a wired Xbox 360 pad, both motors included, given for
+// every SDL pad: the guest's vibration is played through SDL (ApplyVibration, ps_pads::Rumble),
+// which does nothing on pads without motors.
+static XINPUT_CAPABILITIES SdlPadCaps()
 {
     XINPUT_CAPABILITIES caps{};
     caps.Type = XINPUT_DEVTYPE_GAMEPAD;
@@ -886,7 +894,8 @@ struct PadScript
 
 static uint16_t ParseButtons(const std::string& names, int* player = nullptr, uint8_t* stick = nullptr)
 {
-    static const std::pair<const char*, uint8_t> sticks[] = { { "LSL", 1 }, { "LSR", 2 }, { "LSU", 4 }, { "LSD", 8 } };
+    static const std::pair<const char*, uint8_t> sticks[] = { { "LSL", 1 }, { "LSR", 2 }, { "LSU", 4 }, { "LSD", 8 },
+                                                                     { "RSL", 16 }, { "RSR", 32 }, { "RSU", 64 }, { "RSD", 128 } };
     static const std::pair<const char*, uint16_t> map[] = {
         { "START", 0x0010 }, { "BACK", 0x0020 }, { "UP", 0x0001 }, { "DOWN", 0x0002 },
         { "LEFT", 0x0004 }, { "RIGHT", 0x0008 }, { "A", 0x1000 }, { "B", 0x2000 },
@@ -991,13 +1000,17 @@ static uint16_t ScriptButtons(PadScript& s, uint64_t now, int player = 0, uint8_
         }
     return b;
 }
-// A scripted left stick (LSL / LSR / LSU / LSD bits) on a player's pad state.
+// Scripted sticks (LSL / LSR / LSU / LSD and RSL / RSR / RSU / RSD bits) on a player's pad state.
 static void ApplyScriptStick(XINPUT_STATE& state, uint8_t stick)
 {
     if (stick & 1) state.Gamepad.sThumbLX = -32768;
     if (stick & 2) state.Gamepad.sThumbLX = 32767;
     if (stick & 4) state.Gamepad.sThumbLY = 32767;
     if (stick & 8) state.Gamepad.sThumbLY = -32768;
+    if (stick & 16) state.Gamepad.sThumbRX = -32768;
+    if (stick & 32) state.Gamepad.sThumbRX = 32767;
+    if (stick & 64) state.Gamepad.sThumbRY = 32767;
+    if (stick & 128) state.Gamepad.sThumbRY = -32768;
 }
 
 void PublishPad(DWORD index, bool connected, bool physical,
@@ -1024,7 +1037,7 @@ void PublishPad(DWORD index, bool connected, bool physical,
 // once, so a motor does not keep running. A disconnected pad is not called at all (XInput calls on
 // disconnected slots are the slow ones); it counts as stopped and gets the request again when it
 // reconnects. XInputSetState holds the speeds until changed; SDL rumble stops after its duration,
-// so a running PlayStation rumble is re-sent every 50 ms with a 200 ms duration. The keyboard pad
+// so a running SDL rumble is re-sent every 50 ms with a 200 ms duration. The keyboard pad
 // has no motors. XInputSetState failures are ignored. VIBRATION OFF (Game Options): every pad is
 // wanted at 0, so a running rumble is stopped once and nothing more is sent.
 static void ApplyVibration(PadPollState& polling, const int source[4], uint64_t elapsedMs)
@@ -1140,15 +1153,15 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
             polling.retryAtMs[i] = elapsedMs + 2000; // retry physical discovery in 2 s
         }
     }
-    ps_pads::Pad playStation[ps_pads::Slots];
-    ps_pads::Poll(playStation);
+    ps_pads::Pad sdlPads[ps_pads::Slots];
+    ps_pads::Poll(sdlPads);
     for (DWORD k = 0; k < ps_pads::Slots; ++k)
     {
         const DWORD i = kXInputPads + k;
-        polling.physicalConnected[i] = playStation[k].connected;
-        polling.hostPs5[i] = playStation[k].ps5;
-        sampled[i].Gamepad = playStation[k].gamepad;
-        if (playStation[k].connected) hostCaps[i] = PlayStationCaps();
+        polling.physicalConnected[i] = sdlPads[k].connected;
+        polling.hostKind[i] = sdlPads[k].kind;
+        sampled[i].Gamepad = sdlPads[k].gamepad;
+        if (sdlPads[k].connected) hostCaps[i] = SdlPadCaps();
     }
     {
         polling.keyboardPadUsed |= keys.buttons || keys.leftTrigger || keys.rightTrigger;
@@ -1159,18 +1172,30 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
         g.bRightTrigger = keys.rightTrigger ? 255 : 0;
         if (polling.physicalConnected[kKeyboardPad])
         {
-            hostCaps[kKeyboardPad] = PlayStationCaps();
+            hostCaps[kKeyboardPad] = SdlPadCaps();
             hostCaps[kKeyboardPad].Vibration = {};   // the keyboard has no motors
         }
     }
 
     // The lounge owns WASD directly; expose pads before keyboard/script buttons are merged.
     uint16_t physicalButtons = 0;
+    int physicalX = 0, physicalY = 0, physicalLeft = 0, physicalRight = 0, physicalRX = 0, physicalRY = 0;
     for (DWORD i = 0; i < kKeyboardPad; ++i)
     {
         if (!polling.physicalConnected[i]) continue;
         const XINPUT_GAMEPAD& pad = sampled[i].Gamepad;
         physicalButtons |= pad.wButtons;
+        // the stick that is pushed furthest, the trigger that is pulled furthest
+        if (int(pad.sThumbLX) * pad.sThumbLX + int(pad.sThumbLY) * pad.sThumbLY > physicalX * physicalX + physicalY * physicalY)
+        {
+            physicalX = pad.sThumbLX; physicalY = pad.sThumbLY;
+        }
+        if (int(pad.sThumbRX) * pad.sThumbRX + int(pad.sThumbRY) * pad.sThumbRY > physicalRX * physicalRX + physicalRY * physicalRY)
+        {
+            physicalRX = pad.sThumbRX; physicalRY = pad.sThumbRY;
+        }
+        if (pad.bLeftTrigger > physicalLeft) physicalLeft = pad.bLeftTrigger;
+        if (pad.bRightTrigger > physicalRight) physicalRight = pad.bRightTrigger;
         if (pad.sThumbLY > 16000) physicalButtons |= 0x0001;
         if (pad.sThumbLY < -16000) physicalButtons |= 0x0002;
         if (pad.sThumbLX < -16000) physicalButtons |= 0x0004;
@@ -1179,7 +1204,17 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     // Scripted/injected test presses (TTT2_INPUT_SCRIPT, pad_inject.txt) act as a controller for the
     // lounge so tests can drive it; the user's keyboard stays out.
     physicalButtons |= scriptButtons;
+    if (stick1)
+    {
+        XINPUT_STATE pushed{};
+        ApplyScriptStick(pushed, stick1);
+        if (stick1 & 15) { physicalX = pushed.Gamepad.sThumbLX; physicalY = pushed.Gamepad.sThumbLY; }
+        if (stick1 & 240) { physicalRX = pushed.Gamepad.sThumbRX; physicalRY = pushed.Gamepad.sThumbRY; }
+    }
     g_physicalButtons.store(physicalButtons);
+    g_physicalRightStick.store(uint32_t(uint16_t(int16_t(physicalRX))) | uint32_t(uint16_t(int16_t(physicalRY))) << 16);
+    g_physicalAnalog.store(uint64_t(uint16_t(int16_t(physicalX))) | uint64_t(uint16_t(int16_t(physicalY))) << 16 |
+                           uint64_t(uint8_t(physicalLeft)) << 32 | uint64_t(uint8_t(physicalRight)) << 40);
 
     auto claimed = [&](int user) {
         for (DWORD j = 0; j < kHostPads; ++j)
@@ -1214,7 +1249,7 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     // An online 2v2 host's guest is there from the moment the team is (no press needed: the room counts this machine's
     // players when it is entered).
     if (online2v2::CurrentRole() != online2v2::Role::None && online2v2::Teammate()) used |= 2u;   // and a partner's: its PAIR select
-    for (DWORD i = 0; i < kHostPads; ++i)   // PlayStation pads and the keyboard sign in guests too
+    for (DWORD i = 0; i < kHostPads; ++i)   // SDL pads and the keyboard sign in guests too
         if (polling.guestOf[i] > 0) used |= 1u << polling.guestOf[i];
     if (const uint32_t added = used & ~g_usedUsers.fetch_or(used))
         for (uint32_t user = 1; user < 4; ++user)
@@ -1246,8 +1281,10 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
             const XINPUT_GAMEPAD& g = sampled[s].Gamepad;
             const uint16_t pressed = uint16_t(g.wButtons | (g.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD ? 0x0400 : 0) |
                                               (g.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD ? 0x0800 : 0));
-            const Device device = DWORD(s) == kKeyboardPad ? Device::Keyboard : DWORD(s) < kXInputPads ? Device::Xbox
-                                  : polling.hostPs5[s] ? Device::PlayStation5 : Device::PlayStation4;
+            const ps_pads::Kind kind = DWORD(s) < kXInputPads ? ps_pads::Kind::Other : polling.hostKind[s];
+            const Device device = DWORD(s) == kKeyboardPad ? Device::Keyboard
+                                  : kind == ps_pads::Kind::PlayStation5 ? Device::PlayStation5
+                                  : kind == ps_pads::Kind::PlayStation4 ? Device::PlayStation4 : Device::Xbox;
             if ((pressed & ~polling.prevPressed[s]) || !polling.promptNoted) { button_prompts::NoteInput(device); polling.promptNoted = true; }
             polling.prevPressed[s] = pressed;
         }
@@ -1456,6 +1493,49 @@ uint16_t HostPhysicalControllerButtons()
     return g_physicalButtons.load();
 }
 
+void HostControllerAnalog(float& stickX, float& stickY, float& leftTrigger, float& rightTrigger)
+{
+    EnsurePadThread();
+    const uint64_t packed = g_physicalAnalog.load();
+    const float x = float(int16_t(uint16_t(packed))) / 32767.0f, y = float(int16_t(uint16_t(packed >> 16))) / 32767.0f;
+    const float size = std::sqrt(x * x + y * y), dead = .24f;
+    stickX = stickY = 0;
+    if (size > dead)
+    {
+        const float scaled = (std::min)((size - dead) / (1 - dead), 1.0f);
+        stickX = x / size * scaled; stickY = y / size * scaled;
+    }
+    leftTrigger = float(uint8_t(packed >> 32)) / 255.0f;
+    rightTrigger = float(uint8_t(packed >> 40)) / 255.0f;
+}
+
+// The physical pads' right stick, no keyboard: -1 .. 1 each way, 0 inside the dead zone.
+void HostControllerRightStick(float& x, float& y)
+{
+    EnsurePadThread();
+    const uint32_t packed = g_physicalRightStick.load();
+    x = float(int16_t(uint16_t(packed))) / 32767.0f, y = float(int16_t(uint16_t(packed >> 16))) / 32767.0f;
+    const float size = std::sqrt(x * x + y * y), dead = .24f;
+    const float scaled = size > dead ? (std::min)((size - dead) / (1 - dead), 1.0f) / size : 0.0f;
+    x *= scaled; y *= scaled;
+}
+
+float HostControllerRightStickX()
+{
+    EnsurePadThread();
+    float best = 0;
+    for (auto& pad : g_pads)
+    {
+        if (!pad.connected.load()) continue;
+        std::lock_guard lk(pad.m);
+        const int raw = pad.state.Gamepad.sThumbRX;
+        if (raw > -9000 && raw < 9000) continue;
+        const float v = float(raw > 0 ? raw - 9000 : raw + 9000) / (32767.0f - 9000.0f);
+        if (std::abs(v) > std::abs(best)) best = v;
+    }
+    return best < -1 ? -1.0f : best > 1 ? 1.0f : best;
+}
+
 // The system UI's view of the controllers (sys_ui.h): every connected pad's buttons (keyboard
 // included) with the left stick as a D-pad - read even while the game is given neutral input.
 uint16_t HostControllerButtons()
@@ -1538,6 +1618,7 @@ PPC_FUNC(__imp__XamInputGetCapabilities)
     ctx.r3.u32 = 0;
 }
 
+bool PhotoOwnsInput();                  // photo_camera.cpp: the free camera has the controllers
 PPC_FUNC(__imp__XamInputGetState)
 {
     KTrace("XamInputGetState");
@@ -1554,7 +1635,7 @@ PPC_FUNC(__imp__XamInputGetState)
         std::lock_guard lk(g_pads[user].m);
         st = g_pads[user].state;
     }
-    if (SysUiOwnsInput())
+    if (SysUiOwnsInput() || PhotoOwnsInput())
         st.Gamepad = XINPUT_GAMEPAD{};          // a system screen has the controller
     else if (SysUiTitleWantsProfile())
         st.Gamepad.wButtons &= ~uint16_t(0x0010 | 0x1000);   // START / A open Select Profile instead

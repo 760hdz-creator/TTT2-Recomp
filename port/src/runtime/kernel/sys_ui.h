@@ -94,6 +94,10 @@ uint16_t SysUiGameButtonMask();
 uint16_t HostControllerButtons();
 // Physical pads only (left stick as D-pad), for views that read their own keyboard controls.
 uint16_t HostPhysicalControllerButtons();
+// The right stick's sideways push of the connected pads, -1 (left) .. 1, 0 inside its dead zone (the lounge's camera).
+float HostControllerRightStickX();
+// The physical controllers' left stick (-1..1 each way, past a dead zone) and triggers (0..1); the keyboard is not in it.
+void HostControllerAnalog(float& stickX, float& stickY, float& leftTrigger, float& rightTrigger);
 // The triggers are not buttons: true while any connected pad holds one.
 bool HostTriggerHeld();
 void HostPulseStart();

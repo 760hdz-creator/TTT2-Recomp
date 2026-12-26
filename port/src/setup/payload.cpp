@@ -29,6 +29,18 @@ const Item kItems[] = {
     { IDR_README,          L"README.txt" },
 };
 
+// The Fighting Lounge's level files (CMakeLists.txt writes the table): paths with folders, under the install folder.
+const Item kLoungeItems[] = {
+#include "setup/lounge_payload.inc"
+};
+
+// The folders of `path` (a full file path) from `root` down exist after this.
+void MakeFolders(const std::wstring& root, const std::wstring& path)
+{
+    for (size_t at = path.find(L'\\', root.size() + 1); at != std::wstring::npos; at = path.find(L'\\', at + 1))
+        CreateDirectoryW(path.substr(0, at).c_str(), nullptr);
+}
+
 bool FindRes(int id, const void*& data, DWORD& size)
 {
     HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(id), RT_RCDATA);
@@ -134,12 +146,18 @@ uint64_t PayloadBytes()
         const void* d = nullptr; DWORD n = 0;
         if (FindRes(it.id, d, n)) t += n;
     }
+    for (const Item& it : kLoungeItems) {
+        const void* d = nullptr; DWORD n = 0;
+        if (FindRes(it.id, d, n)) t += n;
+    }
     return t;
 }
 
 bool WritePayload(const wchar_t* destDir, std::string& err, std::vector<std::wstring>* written)
 {
-    for (const Item& it : kItems) {
+    std::vector<Item> items(std::begin(kItems), std::end(kItems));
+    items.insert(items.end(), std::begin(kLoungeItems), std::end(kLoungeItems));
+    for (const Item& it : items) {
         const void* d = nullptr; DWORD n = 0;
         if (!FindRes(it.id, d, n)) {
             err = "The installer is damaged (a required file is missing from it). Please download it again.";
@@ -155,6 +173,7 @@ bool WritePayload(const wchar_t* destDir, std::string& err, std::vector<std::wst
             return false;
         }
         const std::wstring path = std::wstring(destDir) + L"\\" + it.name;
+        MakeFolders(destDir, path);
         if (written) written->push_back(path);
         if (!WriteFileBytes(path, d, n, err)) return false;
         if (FileSha256Hex(path, true) != want) {

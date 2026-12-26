@@ -56,6 +56,11 @@ type Config struct {
 	AdminPanelAllow []string
 	// A real certificate's PEM files (chain, key); empty: the server's own identity certificate (internal/tlsid).
 	AdminPanelCert, AdminPanelKey string
+	// The public API (internal/api): read-only JSON for a leaderboard site, plain HTTP on its own TCP port. Read at
+	// start (a change needs a restart).
+	PublicAPI     bool
+	PublicAPIPort int
+	PublicAPIBind string
 }
 
 // Default is the configuration a new server starts with.
@@ -76,6 +81,8 @@ func Default() Config {
 		Ranks:              RanksPlayer,
 		AdminPanelPort:     28201,
 		AdminPanelBind:     "0.0.0.0",
+		PublicAPIPort:      28280,
+		PublicAPIBind:      "0.0.0.0",
 	}
 }
 
@@ -145,6 +152,13 @@ admin_panel_allow = []
 # file). Empty: the server's own self-signed certificate - the browser warns; compare the fingerprint the log shows.
 admin_panel_cert = ""
 admin_panel_key = ""
+
+# The public API: ratings, player pages, match results and who is online as read-only JSON, for a leaderboard site
+# (plain HTTP on its own TCP port: put the site's host or a proxy with HTTPS in front of it). Players are named by
+# their profile name and a random id, never by Steam ID. Off by default; a change needs a restart.
+public_api = false
+public_api_port = 28280
+public_api_bind = "0.0.0.0"
 `
 
 // Load reads a configuration file; a missing file is created with DefaultFile first.
@@ -241,6 +255,12 @@ func Parse(s *bufio.Scanner, name string) (Config, error) {
 			c.AdminPanelCert, err = parseString(value)
 		case "admin_panel_key":
 			c.AdminPanelKey, err = parseString(value)
+		case "public_api":
+			c.PublicAPI, err = parseBool(value)
+		case "public_api_port":
+			c.PublicAPIPort, err = parseInt(value)
+		case "public_api_bind":
+			c.PublicAPIBind, err = parseString(value)
 		default:
 			return fail("unknown setting %q", key)
 		}
@@ -291,6 +311,10 @@ func (c Config) Check() error {
 		return fmt.Errorf("accepted_protocols is empty")
 	case c.AdminPanelPort < 1 || c.AdminPanelPort > 65535:
 		return fmt.Errorf("admin_panel_port %d", c.AdminPanelPort)
+	case c.PublicAPIPort < 1 || c.PublicAPIPort > 65535:
+		return fmt.Errorf("public_api_port %d", c.PublicAPIPort)
+	case c.PublicAPI && (c.PublicAPIPort == c.Port || (c.AdminPanel && c.PublicAPIPort == c.AdminPanelPort)):
+		return fmt.Errorf("public_api_port %d is taken by the game or the admin panel: pick another", c.PublicAPIPort)
 	case c.AdminPanel && c.AdminPanelPort == c.Port:
 		return fmt.Errorf("admin_panel_port %d is the game's port: pick another", c.AdminPanelPort)
 	case c.AdminPanelBind != "" && net.ParseIP(c.AdminPanelBind) == nil:

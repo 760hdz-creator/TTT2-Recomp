@@ -24,6 +24,11 @@ std::string ApplyPcEdits(const uint8_t* doc, size_t size, const PcLists& lists, 
 
 // The ONLINE MODE menu has the PAIR PLAY row (after PLAYER MATCH: the rows after it one place down).
 bool MenuPairPlayRow();
+// The ONLINE MODE menu's WORLD ARENA row is the FIGHTING LOUNGE's (same name and place); false: the arena's own, grayed.
+bool MenuLoungeRow();
+// ... and it opens the game's WORLD ARENA mode, whose lobby list leads to the lounge (false: the lounge's page at once).
+bool MenuLoungeArena();
+bool MenuArenaSpike();   // TTT2_ARENA_SPIKE=1 (development): the game's own WORLD ARENA row, open
 // The online document has the rematch menu (FrameRematch5 / FrameRematch6, online_rematch.cpp) and the room's REMATCH
 // MENU row.
 bool MenuRematchFrames();

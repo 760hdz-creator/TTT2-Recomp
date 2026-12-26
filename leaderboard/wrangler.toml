@@ -1,0 +1,8 @@
+# Cloudflare Pages project of the leaderboard site: `npx wrangler pages deploy` in this folder.
+name = "ttt2-leaderboard"
+pages_build_output_dir = "public"
+compatibility_date = "2026-06-01"
+
+[vars]
+# The game server's public API (server/PROTOCOL.md "Public API"), fetched by functions/api.
+ORIGIN = "http://ttt2.8gramlabs.com:28280"

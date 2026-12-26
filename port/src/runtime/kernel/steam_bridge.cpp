@@ -344,8 +344,10 @@ bool Launch()
     si.StartupInfo.hStdError = childErr;
     if (attrsOk) si.lpAttributeList = attrs;
     // The frame pipes' handle values (inherited, the same in the helper).
-    wchar_t pipes[64];
-    std::swprintf(pipes, 64, L" %llX %llX", (unsigned long long)uintptr_t(childIn), (unsigned long long)uintptr_t(childOut));
+    // After them the game's process id: the helper watches that process and goes when it does (RunBridge).
+    wchar_t pipes[96];
+    std::swprintf(pipes, 96, L" %llX %llX %lu", (unsigned long long)uintptr_t(childIn), (unsigned long long)uintptr_t(childOut),
+                  GetCurrentProcessId());
     std::wstring line = L"\"" + std::wstring(self) + L"\" --steam-bridge" + pipes;
     PROCESS_INFORMATION pi = {};
     const BOOL created = CreateProcessW(self, line.data(), nullptr, nullptr, TRUE,
@@ -833,6 +835,18 @@ int RunBridge(int argc, char** argv)
         g_out.h = HANDLE(uintptr_t(std::strtoull(argv[3], nullptr, 16)));
     }
     if (!in || in == INVALID_HANDLE_VALUE || !g_out.h || g_out.h == INVALID_HANDLE_VALUE) return 2;
+    // The helper never outlives the game. Task Manager shows it under the game's name, so a helper left behind
+    // looks like a game that did not close. The job object the game puts it in is the first guard (the game's end
+    // closes the job); it cannot be relied on alone: where the game itself runs in a job that allows no other
+    // (some launchers, Windows 7), the helper is in none. So the helper also waits for the game's process and ends
+    // itself at once - not by returning from main: Steam's libraries run code at a normal exit, and that can wait.
+    if (argc >= 5)
+        if (const HANDLE game = OpenProcess(SYNCHRONIZE, FALSE, DWORD(std::strtoul(argv[4], nullptr, 10))))
+            std::thread([game] {
+                WaitForSingleObject(game, INFINITE);
+                std::fprintf(stderr, "[steam-helper] the game's process ended - the helper exits\n");
+                TerminateProcess(GetCurrentProcess(), 0);
+            }).detach();
     // TTT2_STEAM_HELPER_FAKE=1 (tests of the bridge itself - no Steam is touched): READY with a made-up Steam id,
     // sends dropped, lobbies only logged, searches empty. With it, TTT2_STEAM_HELPER_JUNK_AFTER=<s> prints text to
     // stdout after s seconds (it must reach the log, not the frames) and TTT2_STEAM_HELPER_EXIT_AFTER=<s> ends the
@@ -995,7 +1009,11 @@ int RunBridge(int argc, char** argv)
         }
     }
     // The game closed its end (it exited or crashed): Steam leaves the lobbies with this process.
+    // Ended like the game itself (TerminateProcess): a return from main runs the exit code of Steam's libraries,
+    // which has no time limit.
     std::fprintf(stderr, "[steam-helper] the game closed its pipe - the helper exits\n");
+    std::fflush(stderr);
+    TerminateProcess(GetCurrentProcess(), 0);
     return 0;
 }
 

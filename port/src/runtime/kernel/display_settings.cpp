@@ -16,7 +16,9 @@
 //   QuickStart=0|1        (the logos and the intro movie: shown / skipped)
 //   KeyboardPlayer=0|1    (the keyboard: part of player 1's controller / a player of its own)
 //   Vibration=1|0         (the game's rumble sent to the host pads / never)
+//   Language=1..12        (the console language the game is told, an Xbox 360 language id; 1 English)
 //   UnlockAllItems=0|1    (every Customize item owned while on; the save's own items are kept)
+//   LoungeRenderer=native|legacy   (the Fighting Lounge's 3D courtyard, or the earlier painted one)
 //   [Graphics]
 //   VSync=0|1  RenderScale=100|125|150|200  Upscaler=0|1  FsrMode=100|77|67|59|50
 //   AntiAliasing=0|1|2 (FXAA=0|1 before it)  Anisotropy=1|2|4|8|16  Sharpen=0..3
@@ -31,6 +33,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "display_settings.h"
+#include "lounge_view.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -59,8 +62,13 @@ std::atomic<int> g_sharpness{ 0 }, g_antiAliasing{ 0 }, g_textureFilter{ 0 }, g_
 std::atomic<int> g_keyboardPlayer{ 0 };
 // VIBRATION, read by the input poll thread every millisecond: lock-free too.
 std::atomic<int> g_vibration{ 1 };
+// LANGUAGE (an Xbox 360 language id), and the one the game was told when it asked.
+std::atomic<int> g_language{ 1 }, g_languageAtStart{ 0 };
 // UNLOCK ALL ITEMS, read by the Customize item checks: lock-free too.
 std::atomic<int> g_unlockAllItems{ 0 };
+std::atomic<int> g_loungeNative{ 1 };
+std::atomic<int> g_loungeMusicVolume{ 70 };              // [Game] LoungeMusicVolume, percent
+std::atomic<int> g_loungeFighter{ 0 };                    // lounge_fighters::Pack of [Game] LoungeFighter, 0 none
 // The game's own effects (post_dof.cpp, stage_fx.cpp: every frame) - copies of g_graphics too - and LOW LATENCY
 // (low_latency.cpp, gpu_hw_d3d11.h) and QUICK START (online_2v2_select.cpp).
 std::atomic<int> g_depthOfField{ 1 }, g_bloom{ 1 }, g_lightShafts{ 1 }, g_weather{ 1 }, g_fpsCounter{ FpsOff };
@@ -156,7 +164,28 @@ void LoadLocked()
     g_inputDelay = GetPrivateProfileIntA("Game", "InputDelay", 0, ini.c_str()) != 0;
     g_keyboardPlayer = GetPrivateProfileIntA("Game", "KeyboardPlayer", 0, ini.c_str()) != 0 ? 1 : 0;
     g_vibration = GetPrivateProfileIntA("Game", "Vibration", 1, ini.c_str()) != 0 ? 1 : 0;
+    {
+        const int id = GetPrivateProfileIntA("Game", "Language", 1, ini.c_str());
+        g_language = 1;
+        for (const Language& l : kLanguages) if (l.id == id) g_language = id;
+    }
     g_unlockAllItems = GetPrivateProfileIntA("Game", "UnlockAllItems", 0, ini.c_str()) != 0 ? 1 : 0;
+    {
+        char renderer[16] = "";
+        GetPrivateProfileStringA("Game", "LoungeRenderer", "native", renderer, sizeof(renderer), ini.c_str());
+        g_loungeNative = _stricmp(renderer, "legacy") != 0 ? 1 : 0;
+        // TTT2_LOUNGE_RENDERER=legacy|native overrides the file for this run (tests, a quick comparison)
+        if (const char* e = std::getenv("TTT2_LOUNGE_RENDERER"); e && *e) g_loungeNative = _stricmp(e, "legacy") != 0 ? 1 : 0;
+        lounge_view::state::nativeWanted = g_loungeNative.load() != 0;
+        lounge_spectate::state::sending = GetPrivateProfileIntA("Game", "LoungeSpectate", 1, ini.c_str()) != 0;
+        g_loungeMusicVolume = std::clamp(int(GetPrivateProfileIntA("Game", "LoungeMusicVolume", 70, ini.c_str())), 0, 100);
+        char fighter[8] = "";
+        GetPrivateProfileStringA("Game", "LoungeFighter", "", fighter, sizeof(fighter), ini.c_str());
+        g_loungeFighter = int(lounge_fighters::CodeOf(lounge_fighters::EntryOf(lounge_fighters::Pack(fighter))));   // a known code or none
+        // [Game] LoungeOutfit=<n>: the fighter's outfit, 0 (or no entry) its first costume
+        g_loungeFighter = int(lounge_fighters::WithOutfit(uint32_t(g_loungeFighter.load()), GetPrivateProfileIntA("Game", "LoungeOutfit", 0, ini.c_str())));
+        lounge_view::state::fighter = uint32_t(g_loungeFighter.load());
+    }
     const Graphics d;
     Graphics& g = g_graphics;
     g.vsync = GetPrivateProfileIntA("Graphics", "VSync", d.vsync, ini.c_str()) != 0;
@@ -229,7 +258,18 @@ void SaveLocked()
     WritePrivateProfileStringA("Game", "InputDelay", g_inputDelay ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "KeyboardPlayer", g_keyboardPlayer.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "Vibration", g_vibration.load() ? "1" : "0", ini.c_str());
+    WritePrivateProfileStringA("Game", "Language", std::to_string(g_language.load()).c_str(), ini.c_str());
     WritePrivateProfileStringA("Game", "UnlockAllItems", g_unlockAllItems.load() ? "1" : "0", ini.c_str());
+    if (const char* e = std::getenv("TTT2_LOUNGE_RENDERER"); !(e && *e))   // an override for one run is not saved
+        WritePrivateProfileStringA("Game", "LoungeRenderer", g_loungeNative.load() ? "native" : "legacy", ini.c_str());
+    {
+        char fighter[4];
+        lounge_fighters::Unpack(uint32_t(g_loungeFighter.load()), fighter);
+        WritePrivateProfileStringA("Game", "LoungeFighter", fighter, ini.c_str());
+        WritePrivateProfileStringA("Game", "LoungeMusicVolume", std::to_string(g_loungeMusicVolume.load()).c_str(), ini.c_str());
+        WritePrivateProfileStringA("Game", "LoungeOutfit", std::to_string(lounge_fighters::OutfitOf(uint32_t(g_loungeFighter.load()))).c_str(), ini.c_str());
+        WritePrivateProfileStringA("Game", "LoungeSpectate", lounge_spectate::state::sending.load() ? "1" : "0", ini.c_str());
+    }
     auto put = [&](const char* key, int v) {
         std::snprintf(value, sizeof(value), "%d", v);
         WritePrivateProfileStringA("Graphics", key, value, ini.c_str());
@@ -492,9 +532,30 @@ void SetTextureFilter(int mode) { Graphics g = GetGraphics(); g.anisotropy = std
 bool GetKeyboardPlayer() { return GetAtomic(g_keyboardPlayer) != 0; }
 void SetKeyboardPlayer(bool separate) { SetAtomic(g_keyboardPlayer, separate ? 1 : 0, 0, 1, "keyboard player (1 = separate)"); }
 bool GetVibration() { return GetAtomic(g_vibration) != 0; }
+int GetLanguage() { return GetAtomic(g_language); }
+void SetLanguage(int id)
+{
+    for (const Language& l : kLanguages)
+        if (l.id == id) { SetAtomic(g_language, id, 1, 12, "language (Xbox 360 id; from the next start)"); return; }
+}
+int LanguageAtStart()
+{
+    int told = g_languageAtStart.load();
+    if (!told) { int none = 0; g_languageAtStart.compare_exchange_strong(none, GetLanguage()); told = g_languageAtStart.load(); }
+    return told;
+}
 void SetVibration(bool on) { SetAtomic(g_vibration, on ? 1 : 0, 0, 1, "vibration"); }
 bool GetUnlockAllItems() { return GetAtomic(g_unlockAllItems) != 0; }
 void SetUnlockAllItems(bool on) { SetAtomic(g_unlockAllItems, on ? 1 : 0, 0, 1, "unlock all items"); }
+bool GetLoungeNative() { return GetAtomic(g_loungeNative) != 0; }
+void SetLoungeNative(bool on)
+{
+    SetAtomic(g_loungeNative, on ? 1 : 0, 0, 1, "lounge renderer (1 = native)");
+    lounge_view::state::nativeWanted = on;
+}
+int GetLoungeMusicVolume() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); return g_loungeMusicVolume.load(); }
+void SetLoungeMusicVolume(int percent) { SetAtomic(g_loungeMusicVolume, percent, 0, 100, "lounge music volume"); }
+void SetLoungeFighter(uint32_t packed) { SetAtomic(g_loungeFighter, int(packed & 0x0FFFFFFF), 0, 0x0FFFFFFF, "lounge fighter (packed code and outfit)"); }
 void SetVSync(bool on) { Graphics g = GetGraphics(); g.vsync = on; SetGraphics(g); }
 void SetShadows(bool on) { Graphics g = GetGraphics(); g.shadows = on; SetGraphics(g); }
 // BRIGHTNESS is GRAPHICS SETTINGS' (0..10, 5 unchanged), applied by the presenter's own pass: upstream's gamma-table
