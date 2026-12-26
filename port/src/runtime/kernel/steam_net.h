@@ -14,7 +14,7 @@ namespace steamnet {
 using Receiver = void (*)(uint64_t fromPeer, bool reliable, const uint8_t* data, size_t size);
 
 // A Steam friend who is online (Friends), playing this game (`inGame`: the same App ID) or not.
-struct FriendInfo { uint64_t id = 0; std::string name; bool inGame = false; };
+struct FriendInfo { uint64_t id = 0; std::string name; bool inGame = false; bool offline = false; };   // offline: or invisible
 
 // Starts Steam once (idempotent): false when Steam is unavailable. `receiver` gets every packet
 // on the service thread.
@@ -54,6 +54,7 @@ struct VoiceHandlers
     void (*name)(uint64_t peer, const std::string& name) = nullptr;   // a voice peer's Steam name
 };
 void VoiceSetHandlers(const VoiceHandlers& handlers);    // before Start
+void FastSend(bool on);                                   // Steam's send limit up for a friend's PAIR PLAY picture (coop_play.cpp)
 void VoiceRecord(bool on);                                // the microphone open (open mic / talk key held)
 void VoicePeers(const std::vector<uint64_t>& peers);      // who our voice goes to
 
@@ -77,6 +78,7 @@ void RemoveLobby(uint64_t sessionId);
 std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs, bool pair);   // pair: PAIR PLAY's lobbies only
 bool TakeJoinRequest(std::vector<uint8_t>& record);
 void VoiceSetHandlers(const VoiceHandlers& handlers);
+void FastSend(bool on);
 void VoiceRecord(bool on);
 void VoicePeers(const std::vector<uint64_t>& peers);
 bool WebApiTicket(const std::string& identity, std::string& hex, uint32_t& handle, int timeoutMs);

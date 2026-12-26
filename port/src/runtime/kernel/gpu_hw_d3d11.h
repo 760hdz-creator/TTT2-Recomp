@@ -25,6 +25,7 @@
 #include "toast.h"
 #include "lounge_view.h"
 #include "lounge_native.h"
+#include "coop_play.h"
 #include "AreaTex.h"                  // SMAA's lookup textures (third_party/smaa, MIT)
 #include "SearchTex.h"
 #include "log_utf8.h"
@@ -3459,6 +3460,144 @@ private:
         if (!ps)
         {
             std::string src = "float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {\n"
+    // PAIR PLAY with a friend (coop_play.h). The host's picture, at 1280x720 and every frame, drawn into textures shared
+    // with a second device: its thread (coop_capture.cpp) waits for the GPU and reads them, so a picture leaves as soon
+    // as it is done and nothing here waits (read back here it left at the next present, 15 ms later).
+    struct FriendSlot { ComPtr<ID3D11Texture2D> tex; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<IDXGIKeyedMutex> mutex; };
+    FriendSlot friendSlots_[3];
+    int friendNext_ = 0;
+    bool friendReady_ = false, friendFailed_ = false;
+    // Where textures cannot be shared (Linux, some drivers): copies on this device, read at a later present.
+    struct FriendCopy { ComPtr<ID3D11Texture2D> read; uint32_t padSeq = 0; int64_t at = 0; int presents = 0; bool waits = false; };
+    FriendCopy friendCopies_[4];
+    ComPtr<ID3D11Texture2D> friendPlain_;
+    ComPtr<ID3D11RenderTargetView> friendPlainRtv_;
+    int friendWrite_ = 0, friendRead_ = 0;
+    bool OpenFriendCopies()
+    {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = coop::Width; d.Height = coop::Height; d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET;
+        HRESULT hr = device_->CreateTexture2D(&d, nullptr, &friendPlain_);
+        if (SUCCEEDED(hr)) hr = device_->CreateRenderTargetView(friendPlain_.Get(), nullptr, &friendPlainRtv_);
+        d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        for (FriendCopy& c : friendCopies_) if (SUCCEEDED(hr)) hr = device_->CreateTexture2D(&d, nullptr, &c.read);
+        std::fprintf(stderr, "[coop] pictures are read on the game's own device (%08X)\n", unsigned(hr));
+        if (FAILED(hr)) friendPlain_.Reset();
+        return SUCCEEDED(hr);
+    }
+    void ReadFriendCopies()
+    {
+        for (FriendCopy& c : friendCopies_) ++c.presents;
+        bool one = false;                                 // one a present: of two at once the sender would only see the second
+        while (friendPlain_ && friendCopies_[friendRead_].waits)
+        {
+            FriendCopy& c = friendCopies_[friendRead_];
+            if (one && c.presents < 2) return;
+            D3D11_MAPPED_SUBRESOURCE map{};
+            UINT flags = D3D11_MAP_FLAG_DO_NOT_WAIT;
+#ifndef _WIN32
+            // DXVK (tools/patches, nonblocking-readback) says "still drawing" for as long as its worker has anything to
+            // do, and here it always has. Two presents later the copy is done, and waiting costs next to nothing.
+            if (c.presents >= 2) flags = 0;
+#endif
+            const HRESULT hr = context_->Map(c.read.Get(), 0, D3D11_MAP_READ, flags, &map);
+            if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return;
+            c.waits = false;
+            friendRead_ = (friendRead_ + 1) % 4;
+            if (FAILED(hr)) continue;
+            coop::Captured(static_cast<const uint8_t*>(map.pData), map.RowPitch, c.padSeq, c.at);
+            context_->Unmap(c.read.Get(), 0);
+            one = true;
+        }
+    }
+    ComPtr<ID3D11Texture2D> friendShown_;
+    ComPtr<ID3D11ShaderResourceView> friendSrv_;
+    std::vector<uint32_t> friendPixels_;
+    uint64_t friendSerial_ = 0;
+    bool OpenFriendSlots()
+    {
+        // TTT2_COOP_PLAIN=1 (tests): as if nothing could be shared
+        if (const char* e = std::getenv("TTT2_COOP_PLAIN"); e && *e == '1') return OpenFriendCopies();
+        ComPtr<IDXGIDevice> dxgi;
+        ComPtr<IDXGIAdapter> adapter;
+        HANDLE shared[3] = {};
+        HRESULT hr = device_.As(&dxgi);
+        if (SUCCEEDED(hr)) hr = dxgi->GetAdapter(&adapter);
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = coop::Width; d.Height = coop::Height; d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.Usage = D3D11_USAGE_DEFAULT;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE; d.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+        for (int i = 0; i < 3 && SUCCEEDED(hr); ++i)
+        {
+            FriendSlot& s = friendSlots_[i];
+            hr = device_->CreateTexture2D(&d, nullptr, &s.tex);
+            if (SUCCEEDED(hr)) hr = device_->CreateRenderTargetView(s.tex.Get(), nullptr, &s.rtv);
+            if (SUCCEEDED(hr)) hr = s.tex.As(&s.mutex);
+            ComPtr<IDXGIResource> resource;
+            if (SUCCEEDED(hr)) hr = s.tex.As(&resource);
+            if (SUCCEEDED(hr)) hr = resource->GetSharedHandle(&shared[i]);
+        }
+        if (SUCCEEDED(hr) && coop::CaptureOpen(adapter.Get(), shared, 3)) return true;
+        std::fprintf(stderr, "[coop] textures cannot be shared (%08X)\n", unsigned(hr));
+        return OpenFriendCopies();
+    }
+    void CaptureForFriend(ID3D11PixelShader* ps, ID3D11ShaderResourceView* srv, UINT srcW, UINT srcH, PostCB cb)
+    {
+        ReadFriendCopies();
+        if (friendFailed_ || !coop::CaptureDue()) return;
+        if (!friendReady_ && !(friendReady_ = OpenFriendSlots())) { friendFailed_ = true; return; }
+        FriendSlot& s = friendSlots_[friendNext_];
+        FriendCopy& c = friendCopies_[friendWrite_];
+        if (friendPlain_ ? c.waits : s.mutex->AcquireSync(0, 0) != S_OK) return;       // the reader is behind: this picture is skipped
+        cb.srcSize[0] = float(srcW); cb.srcSize[1] = float(srcH); cb.srcSize[2] = 1.0f / float(srcW); cb.srcSize[3] = 1.0f / float(srcH);
+        cb.dstSize[0] = float(coop::Width); cb.dstSize[1] = float(coop::Height); cb.dstSize[2] = 1.0f / coop::Width; cb.dstSize[3] = 1.0f / coop::Height;
+        PostPass(ps, srv, friendPlain_ ? friendPlainRtv_.Get() : s.rtv.Get(), D3D11_VIEWPORT{ 0, 0, float(coop::Width), float(coop::Height), 0, 1 }, cb);
+        ID3D11RenderTargetView* none = nullptr;
+        context_->OMSetRenderTargets(1, &none, nullptr);
+        if (friendPlain_)
+        {
+            context_->CopyResource(c.read.Get(), friendPlain_.Get());
+            context_->Flush();
+            c.padSeq = coop::PadHeard();
+            c.at = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            c.presents = 0;
+            c.waits = true;
+            friendWrite_ = (friendWrite_ + 1) % 4;
+            return;
+        }
+        s.mutex->ReleaseSync(1);
+        context_->Flush();
+        coop::CaptureDrawn(friendNext_);
+        friendNext_ = (friendNext_ + 1) % 3;
+    }
+    // The friend's end: the host's game over this one's picture.
+    void DrawFriendsGame(ID3D11RenderTargetView* rtv, const D3D11_VIEWPORT& vp, PostCB cb)
+    {
+        const uint64_t before = friendSerial_;
+        if (!coop::Picture(friendPixels_, friendSerial_)) return;
+        if (!friendShown_)
+        {
+            D3D11_TEXTURE2D_DESC d{};
+            d.Width = coop::Width; d.Height = coop::Height; d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+            d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            if (FAILED(device_->CreateTexture2D(&d, nullptr, &friendShown_)) ||
+                FAILED(device_->CreateShaderResourceView(friendShown_.Get(), nullptr, &friendSrv_))) { friendShown_.Reset(); return; }
+        }
+        if (before != friendSerial_)
+            context_->UpdateSubresource(friendShown_.Get(), 0, nullptr, friendPixels_.data(), coop::Width * 4, 0);
+        // TTT2_COOP_SHOT=<file> (tests): the shown picture once a second, 1280x720 BGRA
+        static const char* const shot = std::getenv("TTT2_COOP_SHOT");
+        static auto shotAt = std::chrono::steady_clock::now();
+        if (shot && std::chrono::steady_clock::now() - shotAt > std::chrono::seconds(1))
+        {
+            shotAt = std::chrono::steady_clock::now();
+            if (std::FILE* f = std::fopen(shot, "wb")) { std::fwrite(friendPixels_.data(), 4, friendPixels_.size(), f); std::fclose(f); }
+        }
+        cb.params[0] = 1; cb.params[1] = 0;
+        context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+        PostPass(toastPs_.Get(), friendSrv_.Get(), rtv, vp, cb);
+    }
                               "  float4 c = src.SampleLevel(smp, uv, 0)";
             src += (variant & 1) ? ".bgra;\n" : ";\n";
             if (variant & 2)
@@ -3593,6 +3732,7 @@ private:
 
     // Pass-through vertex shaders by interpolator count: the CPU already produced clip-space
     // vertices; the pixel shader always receives 16 interpolators (the unsent ones are zero,
+        CaptureForFriend(ps.Get(), srv.Get(), sd.Width, sd.Height, cb);
     // exactly what the interpreter sees for interpolators a vertex shader never exported).
     struct PassthroughVs { ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11InputLayout> layout; };
     std::array<PassthroughVs, 17> passthrough_;
@@ -3600,6 +3740,7 @@ private:
     {
         PassthroughVs& p = passthrough_[n];
         if (p.vs) return p;
+        DrawFriendsGame(rtv, vp, cb);
         std::string src = "struct V { float4 p : POSITION;";
         if (n) src += " float4 a[" + std::to_string(n) + "] : TEXCOORD0;";
         src += " };\nstruct O { float4 p : SV_Position; float4 a[16] : TEXCOORD0; };\n"

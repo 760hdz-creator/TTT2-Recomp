@@ -8,6 +8,7 @@
 #define DR_WAV_IMPLEMENTATION
 #define DR_MP3_IMPLEMENTATION
 #define DR_FLAC_IMPLEMENTATION
+#include "coop_play.h"
 #include "dr_wav.h"
 #include "dr_mp3.h"
 #include "dr_flac.h"
@@ -290,6 +291,7 @@ void Worker()
         if (command)
         {
             release();
+            coop::MusicEnds();
             if (next)
             {
                 if (useAudio && !engine) createEngine();
@@ -319,8 +321,9 @@ void Worker()
         }
         if (!current) continue;
 
-        const float volume = g_volume.load();
+        const float volume = coop::Current() == coop::State::Guest ? 0.0f : g_volume.load();   // the friend's game is heard
         if (voice && volume != applied) { voice->SetVolume(volume); applied = volume; }
+        coop::MusicPlays(nullptr, 0, 0, volume);
 
         uint32_t queued = 0;
         uint64_t played = 0;
@@ -341,6 +344,7 @@ void Worker()
             float* buffer = ring.data() + size_t(ringIndex) * kFrames * 2;
             const uint32_t n = current->Read(buffer, kFrames);
             if (!n) { eof = true; break; }
+            coop::MusicPlays(buffer, n, current->rate, volume);
             if (voice)
             {
                 XAUDIO2_BUFFER b{};

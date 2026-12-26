@@ -198,17 +198,18 @@ void FromSteam(uint64_t peer, bool reliable, const uint8_t* data, size_t size)
 }
 
 // Network conditions for tests (loopback only): TTT2_NET_DELAY=<ms one way>, TTT2_NET_JITTER=<ms,
-// 0..n more per packet>, TTT2_NET_LOSS=<percent of unreliable packets dropped>, TTT2_NET_SEED.
+// 0..n more per packet>, TTT2_NET_LOSS=<percent of unreliable packets dropped>, TTT2_NET_SEED, TTT2_NET_RATE=<KB a
+// second the line carries: what waits for it is late, and dropped above 512 KB, as Steam's send buffer does>.
 // Packets wait in a queue and leave from a sender thread at their time; the reliable channel is
 // never dropped and keeps its order (it stands in for Steam's reliable messages).
-struct Conditions { int delayMs = 0, jitterMs = 0, lossPct = 0; };
+struct Conditions { int delayMs = 0, jitterMs = 0, lossPct = 0, rateKB = 0; };
 const Conditions& Cond()
 {
     static const Conditions c = [] {
         auto get = [](const char* n, int hi) { const char* e = std::getenv(n); return e ? (std::max)(0, (std::min)(std::atoi(e), hi)) : 0; };
-        Conditions r{ get("TTT2_NET_DELAY", 2000), get("TTT2_NET_JITTER", 2000), get("TTT2_NET_LOSS", 100) };
-        if (r.delayMs || r.jitterMs || r.lossPct)
-            std::fprintf(stderr, "[net] test conditions: %d ms one way + 0..%d ms jitter, %d%% unreliable loss\n", r.delayMs, r.jitterMs, r.lossPct);
+        Conditions r{ get("TTT2_NET_DELAY", 2000), get("TTT2_NET_JITTER", 2000), get("TTT2_NET_LOSS", 100), get("TTT2_NET_RATE", 1000000) };
+        if (r.delayMs || r.jitterMs || r.lossPct || r.rateKB)
+            std::fprintf(stderr, "[net] test conditions: %d ms one way + 0..%d ms jitter, %d%% unreliable loss, %d KB a second (0: any)\n", r.delayMs, r.jitterMs, r.lossPct, r.rateKB);
         return r;
     }();
     return c;
@@ -259,7 +260,21 @@ bool SendDelayed(const sockaddr_in& to, bool reliable, std::vector<uint8_t> byte
     const Conditions& c = Cond();
     std::lock_guard l(g_delayMutex);
     if (!reliable && c.lossPct && int(NextRandom() % 100) < c.lossPct) return true;   // lost on the way
-    auto due = std::chrono::steady_clock::now() + std::chrono::milliseconds(c.delayMs + (c.jitterMs ? int(NextRandom() % uint32_t(c.jitterMs + 1)) : 0));
+    auto leaves = std::chrono::steady_clock::now();
+    if (c.rateKB)
+    {
+        static std::chrono::steady_clock::time_point lineFree{};
+        static uint64_t full = 0;
+        if (lineFree < leaves) lineFree = leaves;
+        if (std::chrono::duration<double>(lineFree - leaves).count() * c.rateKB > 512)
+        {
+            if (++full % 100 == 1) std::fprintf(stderr, "[net] test conditions: the line's buffer is full (%llu packets dropped)\n", (unsigned long long)full);
+            return false;
+        }
+        lineFree += std::chrono::microseconds(int64_t(bytes.size() + 60) * 1000000 / (int64_t(c.rateKB) * 1024));
+        leaves = lineFree;
+    }
+    auto due = leaves + std::chrono::milliseconds(c.delayMs + (c.jitterMs ? int(NextRandom() % uint32_t(c.jitterMs + 1)) : 0));
     if (reliable)
     {
         if (due < g_lastReliableDue) due = g_lastReliableDue;
@@ -502,7 +517,7 @@ bool Send(uint64_t peer, Channel channel, const void* data, size_t size)
     packet[0] = uint8_t(channel);
     if (size) std::memcpy(packet.data() + 1, data, size);
     const Conditions& c = Cond();
-    if (c.delayMs || c.jitterMs || c.lossPct) return SendDelayed(to, channel == Channel::Reliable, packet);
+    if (c.delayMs || c.jitterMs || c.lossPct || c.rateKB) return SendDelayed(to, channel == Channel::Reliable, packet);
     return sendto(g_socket, reinterpret_cast<const char*>(packet.data()), int(packet.size()), 0,
                   reinterpret_cast<sockaddr*>(&to), sizeof(to)) == int(packet.size());
 }

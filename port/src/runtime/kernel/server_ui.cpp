@@ -978,6 +978,7 @@ void FriendInvite()
     g_friendList = t;
     std::thread([t] {
         std::vector<steamnet::FriendInfo> friends = steamnet::Friends(4000);
+        std::erase_if(friends, [](const steamnet::FriendInfo& f) { return f.offline; });
         for (int i = 0; i < testFriends && friends.size() < 200; ++i)
             friends.push_back({ uint64_t(i + 1), "Test Friend " + std::to_string(i + 1), i < 2 });
         std::lock_guard l(t->m);

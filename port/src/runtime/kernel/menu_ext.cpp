@@ -16,6 +16,7 @@
 // port/tools/menu_proto.py from C:/ttt2/port/menu_override/<fnv1a>.bin instead of editing.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "coop_play.h"
 #include "online_2v2.h"
 #include "kernel_shared.h"
 #include "guest_heap.h"
@@ -2210,6 +2211,7 @@ void UiFrame(PPCContext& ctx, uint8_t* base)
     lounge::Frame(ctx, base);
     rank_sync::Frame(ctx, base);
     online2v2::Frame(ctx, base);
+    coop::Frame(ctx, base);
     unlock_all::Frame(ctx, base);
     static uint32_t tick = 0;
     if (++tick % 30) return;
@@ -2275,7 +2277,7 @@ bool SysUiOwnsInput()
 bool SysUiKeyCaptureActive() { return keyui::g_capture.load() || sysui::g_voiceCapture.load(); }
 uint16_t SysUiGameButtonMask() { return keyui::g_gameMask.load() & server_ui::GameButtonMask() & ranked::GameButtonMask() &
                                      classic_offline::GameButtonMask() & lounge::GameButtonMask() & rank_sync::GameButtonMask() &
-                                     unlock_all::GameButtonMask(); }
+                                     unlock_all::GameButtonMask() & coop::GameButtonMask(); }
 void SysUiOnKey(int vk)
 {
     if (sysui::g_voiceCapture.load()) { sysui::g_voiceKey = vk; return; }

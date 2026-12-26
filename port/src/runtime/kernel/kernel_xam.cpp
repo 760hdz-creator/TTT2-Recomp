@@ -1,6 +1,7 @@
 // Xam user/profile, XConfig, XMsg, and misc system imports. These return real
 // "retail US console, user 0 signed in locally" data (values modeled on UnleashedRecomp)
 // so engine init that branches on region/language/profile gets sane values, not stub zeros.
+#include "coop_play.h"
 #include "kernel_shared.h"
 #include "kernel_trace.h"
 #include "guest_heap.h"
@@ -1211,12 +1212,21 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
         if (stick1 & 15) { physicalX = pushed.Gamepad.sThumbLX; physicalY = pushed.Gamepad.sThumbLY; }
         if (stick1 & 240) { physicalRX = pushed.Gamepad.sThumbRX; physicalRY = pushed.Gamepad.sThumbRY; }
     }
+    if (coop::Playing()) { physicalButtons = 0; physicalX = physicalY = physicalRX = physicalRY = physicalLeft = physicalRight = 0; }
     g_physicalButtons.store(physicalButtons);
     g_physicalRightStick.store(uint32_t(uint16_t(int16_t(physicalRX))) | uint32_t(uint16_t(int16_t(physicalRY))) << 16);
     g_physicalAnalog.store(uint64_t(uint16_t(int16_t(physicalX))) | uint64_t(uint16_t(int16_t(physicalY))) << 16 |
                            uint64_t(uint8_t(physicalLeft)) << 32 | uint64_t(uint8_t(physicalRight)) << 40);
 
+    // A friend plays along (coop_play.h): controller 2 is theirs, a second one here moves on to the next place.
+    coop::Pad friendPad;
+    const bool friendLeft = coop::HostPlaysBoth(), friendOn = coop::HostPad(friendPad) || friendLeft;
+    XboxPadData hostPad{};
+    if (friendOn)
+        for (int& user : polling.guestOf)
+            if (user == 1) user = -1;
     auto claimed = [&](int user) {
+        if (friendOn && user == 1) return true;
         for (DWORD j = 0; j < kHostPads; ++j)
             if (polling.guestOf[j] == user) return true;
         return false;
@@ -1248,6 +1258,7 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
         if (script && (script->extraPlayers >> u & 1) && playerNButtons[u]) used |= 1u << u;
     // An online 2v2 host's guest is there from the moment the team is (no press needed: the room counts this machine's
     // players when it is entered).
+    if (friendOn) used |= 2u;
     if (online2v2::CurrentRole() != online2v2::Role::None && online2v2::Teammate()) used |= 2u;   // and a partner's: its PAIR select
     for (DWORD i = 0; i < kHostPads; ++i)   // SDL pads and the keyboard sign in guests too
         if (polling.guestOf[i] > 0) used |= 1u << polling.guestOf[i];
@@ -1309,6 +1320,14 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
             caps.Gamepad.bLeftTrigger = caps.Gamepad.bRightTrigger = 255;
             connected = true;
         }
+        if (user == 1 && friendOn)
+        {
+            state = {};
+            state.Gamepad = { friendPad.buttons, friendPad.leftTrigger, friendPad.rightTrigger, friendPad.lx, friendPad.ly, friendPad.rx, friendPad.ry };
+            if (friendLeft) state.Gamepad = hostPad;              // START too: only the fighter who is in can pause
+            caps = SdlPadCaps();
+            connected = true;
+        }
         if (user >= 2 && script && (script->extraPlayers >> user & 1))
         {
             state.Gamepad.wButtons |= playerNButtons[user];
@@ -1356,6 +1375,11 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
                 const XboxPadData& g = state.Gamepad;           // an online 2v2 partner's controller goes to its host
                 online2v2::PartnerPadPolled(online2v2::PadData{ g.wButtons, g.bLeftTrigger, g.bRightTrigger, g.sThumbLX, g.sThumbLY, g.sThumbRX,
                                                                 g.sThumbRY });
+            }
+            {
+                const XboxPadData& g = state.Gamepad;           // playing along on a friend's game: nothing for this one
+                if (coop::GuestPad({ g.wButtons, g.bLeftTrigger, g.bRightTrigger, g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY }))
+                    state.Gamepad = XboxPadData{};
             }
             // The online PAIR PLAY screen: this PC's controller goes to the room host (before the port's own presses join
             // it: the host's played back presses must not count again). Always seen, so a button already down when the
@@ -1441,6 +1465,8 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
                 connected = true;
             }
         }
+        if (user && coop::Playing()) state.Gamepad = {};
+        if (user == 0) hostPad = state.Gamepad;
         PublishPad(user, connected, physical, state, caps);
     }
 }

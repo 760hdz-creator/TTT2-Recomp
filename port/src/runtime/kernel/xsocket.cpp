@@ -13,6 +13,7 @@
 // TTT2_NET_TRACE=1 logs every socket call and packet.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "coop_play.h"
 #include "kernel_shared.h"
 #include "kernel_trace.h"
 #include "net_transport.h"
@@ -305,6 +306,7 @@ void Receive(uint64_t from, net::Channel, const uint8_t* data, size_t size)
     }
     if (h.op == Op::Team2v2)
     {
+        if (coop::Receive(from, payload, payloadSize)) return;
         online2v2::Receive(from, payload, payloadSize);
         return;
     }
