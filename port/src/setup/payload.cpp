@@ -26,6 +26,7 @@ const Item kItems[] = {
 #if TTT2_PAYLOAD_DISCORD
     { IDR_DISCORD,         L"discord_partner_sdk.dll" },   // Discord Join (Discord Social SDK Terms)
 #endif
+    { IDR_LAUNCHER,        L"TTT2 Launcher.exe" },   // starts the game, Wii U costumes (src/launcher)
     { IDR_README,          L"README.txt" },
 };
 

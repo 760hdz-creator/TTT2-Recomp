@@ -58,6 +58,8 @@ static const wchar_t kFolderName[]   = L"Tekken Tag Tournament 2";
 static const wchar_t kRegKey[]       = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TTT2Recomp";
 static const wchar_t kShortcut[]     = L"Tekken Tag Tournament 2.lnk";
 static const wchar_t kUninstallExe[] = L"uninstall.exe";
+static const wchar_t kLauncherExe[]  = L"TTT2 Launcher.exe";
+static const wchar_t kLauncherLink[] = L"TTT2 Launcher.lnk";
 static const wchar_t kUserDataDir[]  = L"TTT2Recomp";      // under %LOCALAPPDATA%
 static const wchar_t kImageName[]    = L"game\\tekken.img";
 
@@ -191,6 +193,12 @@ static bool MakeShortcut(const std::wstring& lnkPath, const std::wstring& target
     }
     link->Release();
     return ok;
+}
+
+// The Start menu's folder that holds (or gets) the game's shortcut.
+static std::wstring StartMenu() {
+    const std::wstring s = KnownDir(FOLDERID_CommonPrograms);
+    return s.empty() ? KnownDir(FOLDERID_Programs) : s;
 }
 
 static bool WriteBytes(const std::wstring& path, const void* data, size_t size) {
@@ -376,6 +384,11 @@ static bool RunUpdate(InstallJob* job) {
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     CopyFileW(self, (job->dest + L"\\" + kUninstallExe).c_str(), FALSE);
     Register(job->dest);
+    // The launcher came after 0.2.26: a player who has the game in the Start menu gets it there too.
+    if (const std::wstring s = StartMenu(); !s.empty() && GetFileAttributesW((s + L"\\" + kShortcut).c_str()) != INVALID_FILE_ATTRIBUTES) {
+        const std::wstring launcher = job->dest + L"\\" + kLauncherExe;
+        MakeShortcut(s + L"\\" + kLauncherLink, launcher, job->dest, launcher);
+    }
 
     job->ok = true;
     job->Set(100, L"Done.");
@@ -642,6 +655,9 @@ static bool RunInstall(InstallJob* job) {
     job->Set(80, L"Installing Title Update 3 data\x2026");
     for (const wchar_t* f : { L"\\update\\data100.bin", L"\\update\\data100.ofs" }) job->written.push_back(gameDir + f);
     job->written.push_back(job->dest + L"\\" + kImageName);
+    // The update files are written new: what the launcher kept of the old ones (Wii U costumes) no longer belongs to them.
+    for (const wchar_t* f : { L"\\wiiu-costumes.txt", L"\\update\\data100.bin.before-wiiu", L"\\update\\data100.ofs.before-wiiu" })
+        DeleteFileW((gameDir + f).c_str());
     if (!ExpandContainer([&](uint64_t off, void* b, uint32_t n) {
                              if (off + n > tuArchive.size()) return false;
                              memcpy(b, tuArchive.data() + off, n);
@@ -666,9 +682,9 @@ static bool RunInstall(InstallJob* job) {
         if (!d.empty()) MakeShortcut(d + L"\\" + kShortcut, game, job->dest, game);
     }
     if (job->scStartMenu) {
-        std::wstring s = KnownDir(FOLDERID_CommonPrograms);
-        if (s.empty()) s = KnownDir(FOLDERID_Programs);
+        const std::wstring s = StartMenu(), launcher = job->dest + L"\\" + kLauncherExe;
         if (!s.empty()) MakeShortcut(s + L"\\" + kShortcut, game, job->dest, game);
+        if (!s.empty()) MakeShortcut(s + L"\\" + kLauncherLink, launcher, job->dest, launcher);
     }
 
     job->Set(99, L"Registering with Add or remove programs\x2026");
@@ -1210,6 +1226,7 @@ static void DoUninstall(HWND dlg) {
     for (REFKNOWNFOLDERID id : { FOLDERID_Desktop, FOLDERID_CommonPrograms, FOLDERID_Programs }) {
         std::wstring d = KnownDir(id);
         if (!d.empty()) DeleteFileW((d + L"\\" + kShortcut).c_str());
+        if (!d.empty()) DeleteFileW((d + L"\\" + kLauncherLink).c_str());
     }
     if (dlg) SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETPOS, 40, 0);
     RegDeleteKeyW(HKEY_LOCAL_MACHINE, kRegKey);

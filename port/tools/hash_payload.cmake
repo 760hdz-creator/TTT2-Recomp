@@ -1,4 +1,4 @@
-# cmake -DOUT=<file> -DF101=<path> ... -DF107=<path> [-DF109=<path>] [-DF110=<path>] -P hash_payload.cmake
+# cmake -DOUT=<file> -DF101=<path> ... -DF107=<path> -DF112=<path> [-DF109=<path>] [-DF110=<path>] -P hash_payload.cmake
 # The installer's checksum list (payload_ids.h IDR_PAYLOAD_SHA256): one "<resource id> <sha256>" line per embedded file,
 # so the installer can tell a damaged download (or a file damaged on its way to the disk) from a good one.
 # 109 (SDL3.dll) and 110 (discord_partner_sdk.dll) are in the installer only in some builds: hashed when given.
@@ -8,7 +8,7 @@ set(extra "")
 if(DEFINED EXTRA AND NOT "${EXTRA}" STREQUAL "")
     string(REPLACE "," ";" extra "${EXTRA}")
 endif()
-foreach(id 101 102 103 104 105 106 107 109 110 ${extra})
+foreach(id 101 102 103 104 105 106 107 109 110 112 ${extra})
     if((id EQUAL 109 OR id EQUAL 110) AND (NOT DEFINED F${id} OR "${F${id}}" STREQUAL ""))
         continue()
     endif()

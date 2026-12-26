@@ -15,6 +15,8 @@
 #define IDR_DISCORD            110
 #define IDR_PAYLOAD_SHA256     111   // "<id> <sha256>" per line for every file installed (tools/hash_payload.cmake)
 
+#define IDR_LAUNCHER           112
+
 #define IDD_MAIN               200
 #define IDC_ISO_PATH           201
 #define IDC_ISO_BROWSE         202

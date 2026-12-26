@@ -218,6 +218,23 @@ set_source_files_properties("${CMAKE_BINARY_DIR}/game.rc" PROPERTIES OBJECT_DEPE
     "${TTT2_SETUP_ICON};${TTT2_SMAA_DIR}/SMAA.hlsl;${TTT2_FSR1_DIR}/ffx_a.h;${TTT2_FSR1_DIR}/ffx_fsr1.h")
 target_sources(tekken_recomp PRIVATE "${CMAKE_BINARY_DIR}/game.rc")
 
+# --- Launcher (ttt2_launcher) ------------------------------------------------------------------
+# A small window beside the game: starts it, and brings the Wii U version's costumes over from the player's own .wua
+# (src/launcher). /MT: it needs no VC++ redist. Build: tools\build_launcher.cmd.
+set(TTT2_LAUNCHER_MANIFEST "${CMAKE_SOURCE_DIR}/src/launcher/launcher.manifest")
+configure_file(src/launcher/launcher.rc.in "${CMAKE_BINARY_DIR}/launcher.rc" @ONLY)
+set_source_files_properties("${CMAKE_BINARY_DIR}/launcher.rc" PROPERTIES OBJECT_DEPENDS "${TTT2_SETUP_ICON};${TTT2_LAUNCHER_MANIFEST}")
+add_executable(ttt2_launcher WIN32 EXCLUDE_FROM_ALL src/launcher/launcher_main.cpp src/launcher/wiiu_import.cpp
+    third_party/miniz/miniz.c third_party/zstd/zstddeclib.c "${CMAKE_BINARY_DIR}/launcher.rc")
+target_compile_definitions(ttt2_launcher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+                           TTT2_VERSION_STR="${TTT2_VERSION}")
+target_compile_options(ttt2_launcher PRIVATE -O2 $<$<COMPILE_LANGUAGE:C>:-Wno-everything>)
+target_link_libraries(ttt2_launcher PRIVATE user32 gdi32 shell32 ole32 uuid advapi32)
+target_link_options(ttt2_launcher PRIVATE /MANIFEST:NO)       # the manifest is in the .rc
+set_property(TARGET ttt2_launcher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+set_target_properties(ttt2_launcher PROPERTIES OUTPUT_NAME "TTT2 Launcher")
+set(TTT2_LAUNCHER_EXE "${CMAKE_BINARY_DIR}/TTT2 Launcher.exe")
+
 # --- Installer (ttt2_setup) ------------------------------------------------------------------
 # Modeled on the Tom & Jerry port's tj_setup. It ships NO game data: the player supplies their
 # own disc image + Title Update 3 and the installer builds game\ from them (src/setup/*). /MT so
@@ -313,11 +330,11 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
     add_custom_command(OUTPUT "${TTT2_PAYLOAD_HASHES}"
         COMMAND ${CMAKE_COMMAND} "-DOUT=${TTT2_PAYLOAD_HASHES}" "-DF101=${TTT2_GAME_EXE}" "-DF102=${TTT2_STEAM_DLL}"
                 "-DF103=${CRT_MSVCP140}" "-DF104=${CRT_MSVCP140_ATOMIC}" "-DF105=${CRT_VCRUNTIME140}"
-                "-DF106=${CRT_VCRUNTIME140_1}" "-DF107=${TTT2_README_TXT}" "-DF109=${TTT2_HASH_SDL3}"
+                "-DF106=${CRT_VCRUNTIME140_1}" "-DF107=${TTT2_README_TXT}" "-DF112=${TTT2_LAUNCHER_EXE}" "-DF109=${TTT2_HASH_SDL3}"
                 "-DF110=${TTT2_HASH_DISCORD}" ${TTT2_LOUNGE_HASH_ARGS} "-DEXTRA=${TTT2_LOUNGE_ID_LIST}"
                 -P "${CMAKE_SOURCE_DIR}/tools/hash_payload.cmake"
         DEPENDS "${TTT2_GAME_EXE}" "${TTT2_STEAM_DLL}" "${CRT_MSVCP140}" "${CRT_MSVCP140_ATOMIC}" "${CRT_VCRUNTIME140}"
-                "${CRT_VCRUNTIME140_1}" "${TTT2_README_TXT}" ${TTT2_OPTIONAL_PAYLOAD_FILES}
+                "${CRT_VCRUNTIME140_1}" "${TTT2_README_TXT}" ttt2_launcher "${TTT2_LAUNCHER_EXE}" ${TTT2_OPTIONAL_PAYLOAD_FILES}
                 "${CMAKE_SOURCE_DIR}/tools/hash_payload.cmake"
         COMMENT "Installer payload checksums"
         VERBATIM)
@@ -356,7 +373,7 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
         # The .rc pulls these in by PATH: without OBJECT_DEPENDS a rebuilt game exe would not
         # relink the installer, which would silently ship the previous build (T&J lesson).
         set_source_files_properties("${CMAKE_BINARY_DIR}/${variant}.rc" PROPERTIES OBJECT_DEPENDS
-            "${TTT2_GAME_EXE};${TTT2_PAYLOAD_HASHES};${TTT2_SETUP_ICON};${TTT2_SETUP_BG};${TTT2_README_TXT};${TTT2_STEAM_DLL};${TTT2_SETUP_MANIFEST};${TTT2_OPTIONAL_PAYLOAD_FILES}")
+            "${TTT2_GAME_EXE};${TTT2_LAUNCHER_EXE};${TTT2_PAYLOAD_HASHES};${TTT2_SETUP_ICON};${TTT2_SETUP_BG};${TTT2_README_TXT};${TTT2_STEAM_DLL};${TTT2_SETUP_MANIFEST};${TTT2_OPTIONAL_PAYLOAD_FILES}")
         add_executable(${variant} WIN32
             src/setup/setup_main.cpp
             src/setup/payload.cpp
