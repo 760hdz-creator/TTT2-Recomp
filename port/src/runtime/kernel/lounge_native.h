@@ -12,4 +12,9 @@ bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTarget
 // Any thread: the device is gone or the backend failed. GPU objects are dropped on the next Draw.
 void DeviceLost();
 } // namespace lounge_native
+#else
+namespace lounge_native {                                 // Linux: the lounge is its menu list
+template <class... A> bool Draw(A&&...) { return false; }
+inline void DeviceLost() {}
+} // namespace lounge_native
 #endif

@@ -1347,7 +1347,7 @@ void AddLoungeRow(Doc& d)
         items[at] = std::move(row);
     }
     const struct { const char* name; const char* text; } statics[] = {
-        { "StaticOnlineMode003", "BETA 0.0.1: cabinets, queues and chat." },
+        { "StaticOnlineMode003", "Version 1.0: cabinets, queues and chat." },
         { "StaticOnlineModeValue003", " " },
     };
     for (const auto& s : statics)

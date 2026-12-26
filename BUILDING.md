@@ -76,6 +76,8 @@ build is not affected by any of it. On Linux:
 - **Window, input, sound**: SDL3. The Win32 calls the runtime makes (threads, locks, files, INI
   files, virtual memory with write watch, vectored exception handlers) are provided by
   `port/src/runtime/linux/` (`win32_compat.h`); XAudio2 and XInput are small shims on SDL3.
+- **Match video** (the lounge's screen, PAIR PLAY with a friend): H.264 through openh264 2.6.0 (BSD-2, linked in;
+  `lounge_video_linux.cpp`) where Windows uses Media Foundation; each shows the other's video.
 - **Online**: the same code as on Windows (Steam lobbies, the Fighting Lounge, rollback, community
   servers) with the same protocol (`ttt2-fork-12-rollback`), meant to let Linux and Windows players
   meet; Linux-to-Windows play has not been tested yet. Steam runs in the game process (no helper
@@ -102,8 +104,8 @@ build is not affected by any of it. On Linux:
    (`libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev
    libwayland-dev wayland-protocols libdecor-0-dev libpulse-dev libpipewire-0.3-dev libasound2-dev
    libudev-dev libdbus-1-dev libdrm-dev libgbm-dev libegl-dev`).
-3. `tools/build_linux.sh [build folder]` builds SDL3 (when the system has none), vkd3d-shader 1.17 and
-   DXVK Native into `~/.cache/ttt2-linux`, configures FFmpeg, then the game:
+3. `tools/build_linux.sh [build folder]` builds SDL3 (when the system has none), vkd3d-shader 1.17, openh264
+   (faster with `nasm` installed) and DXVK Native into `~/.cache/ttt2-linux`, configures FFmpeg, then the game:
    `port/build-linux/tekken_recomp`. The inputs can live elsewhere: `TTT2_PPC_DIR`, `TTT2_XENON_DIR`,
    `TTT2_FFMPEG_SRC`, `TTT2_STEAMWORKS`. Clang is required (the generated code uses Clang builtins);
    the recompiled code is built like the Windows release (`-O1 -march=x86-64-v2 -ffp-contract=off`,

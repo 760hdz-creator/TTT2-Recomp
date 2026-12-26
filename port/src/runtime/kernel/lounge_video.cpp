@@ -22,8 +22,8 @@
 namespace lounge_video {
 namespace {
 using Microsoft::WRL::ComPtr;
-constexpr int W = lounge_spectate::Width, H = lounge_spectate::Height, Fps = lounge_spectate::FramesPerSecond;
-constexpr size_t Nv12Bytes = size_t(W) * H * 3 / 2;
+static_assert(Format{}.width == lounge_spectate::Width && Format{}.height == lounge_spectate::Height && Format{}.fps == lounge_spectate::FramesPerSecond);
+size_t Nv12Bytes(const Format& f) { return size_t(f.width) * f.height * 3 / 2; }
 
 // mfplat.dll is loaded by hand: the game must start on a Windows without it.
 struct Platform {
@@ -52,13 +52,13 @@ bool Why(std::string& error, const char* what, HRESULT hr)
     error = text;
     return false;
 }
-HRESULT VideoType(ComPtr<IMFMediaType>& type, const GUID& subtype)
+HRESULT VideoType(ComPtr<IMFMediaType>& type, const GUID& subtype, const Format& f)
 {
     HRESULT hr = Mf().mediaType(&type);
     if (SUCCEEDED(hr)) hr = type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
     if (SUCCEEDED(hr)) hr = type->SetGUID(MF_MT_SUBTYPE, subtype);
-    if (SUCCEEDED(hr)) hr = type->SetUINT64(MF_MT_FRAME_SIZE, uint64_t(W) << 32 | uint64_t(H));
-    if (SUCCEEDED(hr)) hr = type->SetUINT64(MF_MT_FRAME_RATE, uint64_t(Fps) << 32 | 1);
+    if (SUCCEEDED(hr)) hr = type->SetUINT64(MF_MT_FRAME_SIZE, uint64_t(f.width) << 32 | uint64_t(f.height));
+    if (SUCCEEDED(hr)) hr = type->SetUINT64(MF_MT_FRAME_RATE, uint64_t(f.fps) << 32 | 1);
     if (SUCCEEDED(hr)) hr = type->SetUINT64(MF_MT_PIXEL_ASPECT_RATIO, uint64_t(1) << 32 | 1);
     if (SUCCEEDED(hr)) hr = type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
     return hr;
@@ -80,7 +80,7 @@ void SetCodec(IMFTransform* mft, const GUID& what, uint32_t value, bool boolean 
     api->SetValue(&what, &v);                             // one a Windows version does not know is left as it is
 }
 // One output of the transform into `bytes`. S_OK, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE or an error.
-HRESULT Pull(IMFTransform* mft, std::vector<uint8_t>& bytes, bool& key)
+HRESULT Pull(IMFTransform* mft, std::vector<uint8_t>& bytes, bool& key, const Format& f)
 {
     MFT_OUTPUT_STREAM_INFO info{};
     HRESULT hr = mft->GetOutputStreamInfo(0, &info);
@@ -88,7 +88,7 @@ HRESULT Pull(IMFTransform* mft, std::vector<uint8_t>& bytes, bool& key)
     ComPtr<IMFSample> sample;
     ComPtr<IMFMediaBuffer> buffer;
     const bool own = !(info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES));
-    if (own && FAILED(hr = MakeSample((std::max)(info.cbSize, DWORD(Nv12Bytes)), sample, buffer))) return hr;
+    if (own && FAILED(hr = MakeSample((std::max)(info.cbSize, DWORD(Nv12Bytes(f))), sample, buffer))) return hr;
     MFT_OUTPUT_DATA_BUFFER out{};
     out.pSample = sample.Get();
     DWORD status = 0;
@@ -110,8 +110,9 @@ HRESULT Pull(IMFTransform* mft, std::vector<uint8_t>& bytes, bool& key)
 }
 uint8_t Byte(int v) { return uint8_t(v < 0 ? 0 : v > 255 ? 255 : v); }
 // BT.601, studio range, both ways.
-void ToNv12(const uint32_t* s, uint8_t* d)
+void ToNv12(const uint32_t* s, uint8_t* d, const Format& f)
 {
+    const int W = f.width, H = f.height;
     uint8_t* uv = d + size_t(W) * H;
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x)
@@ -130,8 +131,9 @@ void ToNv12(const uint32_t* s, uint8_t* d)
             o[1] = Byte(((112 * r - 94 * g - 18 * b + 512) >> 10) + 128);
         }
 }
-void FromNv12(const uint8_t* s, int stride, int rows, std::vector<uint32_t>& out)
+void FromNv12(const uint8_t* s, int stride, int rows, std::vector<uint32_t>& out, const Format& f)
 {
+    const int W = f.width, H = f.height;
     out.resize(size_t(W) * H);
     const uint8_t* uv = s + size_t(stride) * rows;
     for (int y = 0; y < H; ++y)
@@ -148,7 +150,7 @@ void FromNv12(const uint8_t* s, int stride, int rows, std::vector<uint32_t>& out
 
 // ---- encoder
 struct Encoder::Impl { ComPtr<IMFTransform> mft; };
-Encoder::Encoder() = default;
+Encoder::Encoder(Format format) : format_(format) {}
 Encoder::~Encoder() = default;
 bool Encoder::Open(std::string& error)
 {
@@ -159,21 +161,26 @@ bool Encoder::Open(std::string& error)
     if (FAILED(hr)) return Why(error, "no H.264 encoder", hr);
     SetCodec(i->mft.Get(), CODECAPI_AVLowLatencyMode, 1, true);
     SetCodec(i->mft.Get(), CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
-    SetCodec(i->mft.Get(), CODECAPI_AVEncCommonMeanBitRate, Bitrate);
-    SetCodec(i->mft.Get(), CODECAPI_AVEncMPVGOPSize, Fps * 4);
+    SetCodec(i->mft.Get(), CODECAPI_AVEncCommonMeanBitRate, format_.bitrate);
+    SetCodec(i->mft.Get(), CODECAPI_AVEncMPVGOPSize, format_.keyEvery);
     ComPtr<IMFMediaType> out, in;
-    hr = VideoType(out, MFVideoFormat_H264);
-    if (SUCCEEDED(hr)) hr = out->SetUINT32(MF_MT_AVG_BITRATE, Bitrate);
+    hr = VideoType(out, MFVideoFormat_H264, format_);
+    if (SUCCEEDED(hr)) hr = out->SetUINT32(MF_MT_AVG_BITRATE, format_.bitrate);
     if (SUCCEEDED(hr)) hr = out->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Base);
     if (SUCCEEDED(hr)) hr = i->mft->SetOutputType(0, out.Get(), 0);
     if (FAILED(hr)) return Why(error, "the H.264 encoder's output", hr);
-    hr = VideoType(in, MFVideoFormat_NV12);
+    hr = VideoType(in, MFVideoFormat_NV12, format_);
     if (SUCCEEDED(hr)) hr = i->mft->SetInputType(0, in.Get(), 0);
     if (FAILED(hr)) return Why(error, "the H.264 encoder's input", hr);
     i->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
     i->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
     impl_ = std::move(i);
     return true;
+}
+void Encoder::SetBitrate(int bitrate)
+{
+    format_.bitrate = bitrate;
+    if (impl_) SetCodec(impl_->mft.Get(), CODECAPI_AVEncCommonMeanBitRate, uint32_t(bitrate));
 }
 bool Encoder::Encode(const uint32_t* bgra, int64_t timeMs, bool key, std::vector<uint8_t>& out, bool& isKey)
 {
@@ -183,20 +190,20 @@ bool Encoder::Encode(const uint32_t* bgra, int64_t timeMs, bool key, std::vector
     if (key) SetCodec(impl_->mft.Get(), CODECAPI_AVEncVideoForceKeyFrame, 1);
     ComPtr<IMFSample> sample;                             // a new one each frame: the encoder may keep the last
     ComPtr<IMFMediaBuffer> buffer;
-    if (FAILED(MakeSample(Nv12Bytes, sample, buffer))) return false;
+    if (FAILED(MakeSample(Nv12Bytes(format_), sample, buffer))) return false;
     BYTE* p = nullptr;
     if (FAILED(buffer->Lock(&p, nullptr, nullptr))) return false;
-    ToNv12(bgra, p);
+    ToNv12(bgra, p, format_);
     buffer->Unlock();
-    buffer->SetCurrentLength(DWORD(Nv12Bytes));
+    buffer->SetCurrentLength(DWORD(Nv12Bytes(format_)));
     sample->SetSampleTime(timeMs * 10000);
-    sample->SetSampleDuration(10000000 / Fps);
+    sample->SetSampleDuration(10000000 / format_.fps);
     if (FAILED(impl_->mft->ProcessInput(0, sample.Get(), 0))) return false;
     std::vector<uint8_t> part;
     for (;;)
     {
         bool clean = false;
-        const HRESULT hr = Pull(impl_->mft.Get(), part, clean);
+        const HRESULT hr = Pull(impl_->mft.Get(), part, clean, format_);
         if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return true;
         if (FAILED(hr)) return false;
         isKey |= clean;
@@ -207,7 +214,8 @@ bool Encoder::Encode(const uint32_t* bgra, int64_t timeMs, bool key, std::vector
 // ---- decoder
 struct Decoder::Impl {
     ComPtr<IMFTransform> mft;
-    int stride = W, rows = H;
+    Format format;
+    int stride = 0, rows = 0;
     int64_t time = 0;
     HRESULT ChooseOutput()
     {
@@ -225,24 +233,25 @@ struct Decoder::Impl {
             UINT32 given = 0;
             if (SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE, &given)) && int(given) >= stride) stride = int(given);
             // only this video's own size: anything else did not come from Encoder
-            if (stride < W || rows < H || stride > 4096 || rows > 4096) return E_INVALIDARG;
+            if (stride < format.width || rows < format.height || stride > 4096 || rows > 4096) return E_INVALIDARG;
             return mft->SetOutputType(0, type.Get(), 0);
         }
     }
 };
-Decoder::Decoder() = default;
+Decoder::Decoder(Format format) : format_(format) {}
 Decoder::~Decoder() = default;
 bool Decoder::Open(std::string& error)
 {
     impl_.reset();
     if (!Mf().ok) { error = "Media Foundation is not on this Windows"; return false; }
     auto i = std::make_unique<Impl>();
+    i->format = format_;
     HRESULT hr = CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&i->mft));
     if (FAILED(hr)) return Why(error, "no H.264 decoder", hr);
     ComPtr<IMFAttributes> attributes;
     if (SUCCEEDED(i->mft->GetAttributes(&attributes))) attributes->SetUINT32(CODECAPI_AVLowLatencyMode, 1);
     ComPtr<IMFMediaType> in;
-    hr = VideoType(in, MFVideoFormat_H264);
+    hr = VideoType(in, MFVideoFormat_H264, format_);
     if (SUCCEEDED(hr)) hr = i->mft->SetInputType(0, in.Get(), 0);
     if (FAILED(hr)) return Why(error, "the H.264 decoder's input", hr);
     if (FAILED(hr = i->ChooseOutput())) return Why(error, "the H.264 decoder's output", hr);
@@ -262,20 +271,20 @@ bool Decoder::Decode(const uint8_t* data, size_t size, std::vector<uint32_t>& bg
     std::memcpy(p, data, size);
     buffer->Unlock();
     buffer->SetCurrentLength(DWORD(size));
-    impl_->time += 10000000 / Fps;
+    impl_->time += 10000000 / format_.fps;
     sample->SetSampleTime(impl_->time);
-    sample->SetSampleDuration(10000000 / Fps);
+    sample->SetSampleDuration(10000000 / format_.fps);
     if (FAILED(impl_->mft->ProcessInput(0, sample.Get(), 0))) return false;
     bool got = false;
     std::vector<uint8_t> raw;
     for (int rounds = 0; rounds < 16; ++rounds)
     {
         bool key = false;
-        const HRESULT hr = Pull(impl_->mft.Get(), raw, key);
+        const HRESULT hr = Pull(impl_->mft.Get(), raw, key, format_);
         if (hr == MF_E_TRANSFORM_STREAM_CHANGE) { if (FAILED(impl_->ChooseOutput())) return false; continue; }
         if (FAILED(hr)) break;                            // more input wanted, or a broken frame
         if (raw.size() < size_t(impl_->stride) * impl_->rows * 3 / 2) continue;
-        FromNv12(raw.data(), impl_->stride, impl_->rows, bgra);
+        FromNv12(raw.data(), impl_->stride, impl_->rows, bgra, format_);
         got = true;
     }
     return got;

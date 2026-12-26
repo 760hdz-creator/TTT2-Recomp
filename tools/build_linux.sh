@@ -62,6 +62,13 @@ if [[ ! -f $dxvk/install/lib/x86_64-linux-gnu/libdxvk_d3d11.so && ! -f $dxvk/ins
     meson install -C "$dxvk/build"
 fi
 
+# openh264 (BSD-2): the match video of the lounge's screen and of PAIR PLAY with a friend. Its assembler parts need nasm.
+h264=$deps/openh264
+if [[ ! -f $h264/libopenh264.a ]]; then
+    [[ -d $h264 ]] || git clone --depth 1 --branch v2.6.0 https://github.com/cisco/openh264.git "$h264"
+    make -C "$h264" -j "$jobs" OS=linux ARCH=x86_64 USE_ASM="$(command -v nasm >/dev/null && echo Yes || echo No)" BUILDTYPE=Release libopenh264.a
+fi
+
 # FFmpeg (XMA decoder only)
 ffbuild=$deps/ffmpeg-build
 [[ -f $ffbuild/config.h ]] || bash "$root/tools/configure_ffmpeg_linux.sh" "$ffsrc" "$ffbuild"
@@ -72,6 +79,6 @@ cmake -S "$root/port" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DPPC_DIR="$ppc" -DXENON_UTILS="$xenon/XenonUtils" -DSIMDE_DIR="$xenon/thirdparty/simde" \
     -DFFMPEG_SRC="$ffsrc" -DFFMPEG_BUILD="$ffbuild" \
     -DTTT2_DXVK_NATIVE_ROOT="$dxvk/install" -DTTT2_DXVK_NATIVE_INCLUDE="$dxvk_src/include/native" \
-    -DTTT2_VKD3D_ROOT="$vkd3d/install" -DTTT2_STEAMWORKS="$steam"
+    -DTTT2_OPENH264="$h264" -DTTT2_VKD3D_ROOT="$vkd3d/install" -DTTT2_STEAMWORKS="$steam"
 cmake --build "$build" --target tekken_recomp -j "$jobs"
 echo "Built $build/tekken_recomp"

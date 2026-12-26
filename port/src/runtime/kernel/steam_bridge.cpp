@@ -25,6 +25,7 @@
 //                   VOICE_PCM u64 peer, u32 rate, i16 samples | VOICE_TALK u8 on | VOICE_NAME u64 peer, chars
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
 #include <io.h>
 #include "steam_net.h"
 #include <algorithm>
@@ -47,7 +48,7 @@ namespace steamnet {
 namespace {
 
 enum : uint8_t { kSend = 1, kPublish = 2, kRemove = 3, kList = 4, kTicket = 5, kCancelTicket = 6, kFriends = 7, kInvite = 8,
-                 kVoiceRecord = 9, kVoicePeers = 10, kAvatar = 11,
+                 kVoiceRecord = 9, kVoicePeers = 10, kAvatar = 11, kFastSend = 12,
                  kReady = 101, kRecv = 102, kListResult = 103, kJoin = 104, kTicketResult = 105, kFriendsResult = 106,
                  kInviteResult = 107, kVoicePcm = 108, kVoiceTalk = 109, kVoiceName = 110, kAvatarResult = 111 };
 constexpr uint32_t kMaxFrame = 16u << 20;
@@ -257,11 +258,12 @@ void Reader(HANDLE in, uint32_t generation)
             std::vector<FriendInfo> list;
             const uint32_t n = Get32(p.data() + 4);
             size_t at = 8;
-            for (uint32_t i = 0; i < n && i < 200 && at + 11 <= p.size(); ++i)
+            for (uint32_t i = 0; i < n && i < 2000 && at + 11 <= p.size(); ++i)
             {
                 FriendInfo f;
                 f.id = Get64(p.data() + at);
-                f.inGame = p[at + 8] != 0;
+                f.inGame = p[at + 8] & 1;
+                f.offline = p[at + 8] & 2;
                 const size_t len = size_t(p[at + 9]) | size_t(p[at + 10]) << 8;
                 at += 11;
                 if (len > 128 || at + len > p.size()) break;
@@ -508,6 +510,14 @@ void VoiceSetHandlers(const VoiceHandlers& handlers)
 {
     g_voice = handlers;
     direct::VoiceSetHandlers(handlers);                   // TTT2_STEAM_INPROC=1
+}
+
+void FastSend(bool on)
+{
+    if (g_inproc) return direct::FastSend(on);
+    if (!g_running) return;
+    const uint8_t b = on ? 1 : 0;
+    g_out.Frame(kFastSend, &b, 1);
 }
 
 void VoiceRecord(bool on)
@@ -819,6 +829,17 @@ int RunBridge(int argc, char** argv)
 {
     std::setvbuf(stderr, nullptr, _IONBF, 0);
     InstallCrashReports();
+#ifdef _WIN32
+    // Every packet waits for this process's Sleep(1): without this it lasts up to 15 ms (main.cpp asks for the game only).
+    const MMRESULT period = timeBeginPeriod(1);
+    LARGE_INTEGER t0, t1, hz;
+    QueryPerformanceFrequency(&hz);
+    QueryPerformanceCounter(&t0);
+    for (int i = 0; i < 20; ++i) Sleep(1);
+    QueryPerformanceCounter(&t1);
+    std::fprintf(stderr, "[steam-helper] timer resolution %s: Sleep(1) lasts %.1f ms\n", period == TIMERR_NOERROR ? "1 ms" : "FAILED",
+                 double(t1.QuadPart - t0.QuadPart) * 1000 / double(hz.QuadPart) / 20);
+#endif
     // TTT2_STEAM_HELPER_CRASHTEST=1 (diagnostics): the helper crashes before Steam starts - the crash report
     // and the game's exit-code line can be checked without Steam.
     if (const char* e = std::getenv("TTT2_STEAM_HELPER_CRASHTEST"); e && *e == '1')
@@ -920,6 +941,8 @@ int RunBridge(int argc, char** argv)
         }
         else if (type == kRemove && p.size() >= 8)
             direct::RemoveLobby(Get64(p.data()));
+        else if (type == kFastSend && p.size() >= 1)
+            direct::FastSend(p[0] != 0);
         else if (type == kVoiceRecord && p.size() >= 1)
             direct::VoiceRecord(p[0] != 0);
         else if (type == kVoicePeers)
@@ -957,7 +980,7 @@ int RunBridge(int argc, char** argv)
                 const size_t len = (std::min)(f.name.size(), size_t(128)), at = body.size();
                 body.resize(at + 11 + len);
                 Put64(body.data() + at, f.id);
-                body[at + 8] = f.inGame ? 1 : 0;
+                body[at + 8] = uint8_t((f.inGame ? 1 : 0) | (f.offline ? 2 : 0));
                 body[at + 9] = uint8_t(len);
                 body[at + 10] = uint8_t(len >> 8);
                 if (len) std::memcpy(body.data() + at + 11, f.name.data(), len);

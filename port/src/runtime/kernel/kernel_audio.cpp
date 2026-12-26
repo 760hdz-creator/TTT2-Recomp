@@ -4,6 +4,7 @@
 // PCM samples go to a bounded Windows XAudio2 output queue. Each callback receives
 // r3 = its own stable guest
 // cell holding the registration context, as in Xenia's AudioSystem::RegisterClient.
+#include "coop_play.h"
 #include "kernel_shared.h"
 #include "kernel_trace.h"
 #include "guest_heap.h"
@@ -530,7 +531,9 @@ PPC_FUNC(__imp__XAudioSubmitRenderDriverFrame)
     const uint32_t samples = ctx.r4.u32;
     if (!samples || uint64_t(samples) + AUDIO_PCM_BYTES > 0x100000000ull)
     { ctx.r3.u32 = AUDIO_INVALID_PARAMETER; return; }
-    client->output->Submit(base + samples);
+    static const uint8_t silence[AUDIO_PCM_BYTES] = {};
+    static const bool mute = std::getenv("TTT2_COOP_SOUND") != nullptr;      // tests: the device's clock without a sound
+    client->output->Submit(coop::GameSound(ctx.r3.u32 & 0xFFFF, base + samples) && !mute ? base + samples : silence);
     ++client->submitted;
     ++g_xaSubmitted;
     ctx.r3.u32 = STATUS_SUCCESS;

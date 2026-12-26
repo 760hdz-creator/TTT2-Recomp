@@ -47,6 +47,7 @@ lic SDL3.txt "${TTT2_SDL3_SRC:-$HOME/ttt2-deps/sdl3/src}/LICENSE.txt"
 lic DXVK.txt "$(python3 "$root/tools/prepare_dxvk_native.py" 2>/dev/null)/LICENSE" \
     $(ls -d "$cache"/ttt2-platform/shared-dxvk/source-*/LICENSE 2>/dev/null | head -1)
 lic vkd3d.txt $(ls "$HOME"/ttt2-deps/vkd3d/vkd3d-*/COPYING 2>/dev/null | head -1)
+lic openh264.txt "$HOME/ttt2-deps/openh264/LICENSE" "$cache/ttt2-linux/openh264/LICENSE"
 lic FFmpeg.txt "${TTT2_FFMPEG_SRC:-$root/tools/ffmpeg_dl/FFmpeg-n7.1}/COPYING.LGPLv2.1" \
     $(ls "$HOME"/ttt2-inputs/tools/ffmpeg_dl/FFmpeg-n7.1/COPYING.LGPLv2.1 2>/dev/null | head -1)
 

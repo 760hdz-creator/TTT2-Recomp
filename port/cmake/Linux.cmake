@@ -26,6 +26,7 @@ set(FFMPEG_BUILD "${CMAKE_SOURCE_DIR}/../tools/ffmpeg_dl/build-linux"        CAC
 set(TTT2_DXVK_NATIVE_ROOT "" CACHE PATH "DXVK Native install prefix (lib/libdxvk_d3d11.so)")
 set(TTT2_DXVK_NATIVE_INCLUDE "" CACHE PATH "DXVK Native source include/native (directx/, windows/)")
 set(TTT2_VKD3D_ROOT "" CACHE PATH "vkd3d install prefix (include/vkd3d, lib/libvkd3d-shader.so)")
+set(TTT2_OPENH264 "" CACHE PATH "openh264 source tree with libopenh264.a built (H.264 for the lounge screen and PAIR PLAY)")
 set(TTT2_STEAMWORKS "${CMAKE_SOURCE_DIR}/../tools/steamworks_sdk_165/sdk" CACHE PATH "Steamworks SDK (sdk folder)")
 set(TTT2_PPC_OPT_LEVEL "1" CACHE STRING "Optimization level for recompiled PPC code (0, 1, or 2)")
 set(TTT2_PPC_MARCH "x86-64-v2" CACHE STRING "-march for recompiled PPC code")
@@ -114,7 +115,7 @@ target_include_directories(tekken_recomp PRIVATE
     "${RT}" "${RT}/kernel" "${RT}/linux"
     "${CMAKE_SOURCE_DIR}/third_party/dr_libs"
     "${CMAKE_SOURCE_DIR}/third_party/smaa" "${CMAKE_BINARY_DIR}/generated")
-set(TTT2_VERSION "0.2.17.1")     # keep in step with TTT2_VERSION in port/CMakeLists.txt
+set(TTT2_VERSION "0.2.26")     # keep in step with TTT2_VERSION in port/CMakeLists.txt
 target_compile_definitions(tekken_recomp PRIVATE
     TTT2_LOCAL_SAVES=1 TTT2_DRAW_CAPTURE_DIAGNOSTICS=1 TTT2_D3D11_MOVIE_BACKEND=1 TTT2_GPU_HW_BACKEND=1
     TTT2_HAVE_DISCORD=0 TTT2_HAVE_SDL=1
@@ -129,7 +130,8 @@ set_source_files_properties("${TTT2_KERNEL_STUBS}" PROPERTIES GENERATED TRUE)
 find_library(TTT2_DXVK_D3D11 dxvk_d3d11 HINTS "${TTT2_DXVK_NATIVE_ROOT}/lib" "${TTT2_DXVK_NATIVE_ROOT}/lib/x86_64-linux-gnu" REQUIRED)
 find_library(TTT2_DXVK_DXGI  dxvk_dxgi  HINTS "${TTT2_DXVK_NATIVE_ROOT}/lib" "${TTT2_DXVK_NATIVE_ROOT}/lib/x86_64-linux-gnu" REQUIRED)
 find_library(TTT2_VKD3D_SHADER vkd3d-shader HINTS "${TTT2_VKD3D_ROOT}/lib" REQUIRED)
-target_link_libraries(tekken_recomp PRIVATE tekken_ppc ttt2_ffmpeg SDL3::SDL3 OpenSSL::SSL OpenSSL::Crypto
+target_include_directories(tekken_recomp PRIVATE "${TTT2_OPENH264}/codec/api")
+target_link_libraries(tekken_recomp PRIVATE tekken_ppc ttt2_ffmpeg "${TTT2_OPENH264}/libopenh264.a" SDL3::SDL3 OpenSSL::SSL OpenSSL::Crypto
     Threads::Threads dl "${TTT2_DXVK_D3D11}" "${TTT2_DXVK_DXGI}" "${TTT2_VKD3D_SHADER}")
 
 # Steam (lobbies, relay transport): libsteam_api.so from the Steamworks SDK, loaded at run time.

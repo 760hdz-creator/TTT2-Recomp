@@ -157,6 +157,7 @@ const char* StateName(int s)
     default: return "?";
     }
 }
+std::atomic<bool> g_fastSend{ false };                    // FastSend: the link is logged as in a match
 void ReportPeers()
 {
     std::lock_guard l(g_peerMutex);
@@ -169,7 +170,7 @@ void ReportPeers()
         SteamNetConnectionRealTimeStatus_t status = {};
         const int state = int(SteamNetworkingMessages()->GetSessionConnectionInfo(id, &info, &status));
         const bool changed = state != last.state || info.m_nFlags != last.flags || info.m_idPOPRelay != last.relay;
-        const bool inMatch = ::RollbackSessionOn();
+        const bool inMatch = ::RollbackSessionOn() || g_fastSend;
         const bool periodic = state == k_ESteamNetworkingConnectionState_Connected &&
                               now - last.logged > std::chrono::seconds(inMatch ? 5 : 30);
         if (!changed && !periodic) continue;
@@ -601,6 +602,13 @@ bool TakeJoinRequest(std::vector<uint8_t>& record)
 }
 
 void VoiceSetHandlers(const VoiceHandlers& handlers) { std::lock_guard l(g_voiceMutex); g_voice = handlers; }
+void FastSend(bool on)
+{
+    if (!g_running) return;
+    g_fastSend = on;
+    for (const auto rate : { k_ESteamNetworkingConfig_SendRateMin, k_ESteamNetworkingConfig_SendRateMax })
+        SteamNetworkingUtils()->SetGlobalConfigValueInt32(rate, on ? 1280 * 1024 : 256 * 1024);
+}
 void VoiceRecord(bool on) { std::lock_guard l(g_voiceMutex); g_voiceRecord = on; }
 void VoicePeers(const std::vector<uint64_t>& peers) { std::lock_guard l(g_voiceMutex); g_voicePeers = peers; }
 bool WebApiTicket(const std::string& identity, std::string& hex, uint32_t& handle, int timeoutMs)
@@ -639,11 +647,11 @@ std::vector<FriendInfo> Friends()
     std::lock_guard l(g_mutex);
     const AppId_t app = SteamUtils()->GetAppID();
     const int n = SteamFriends()->GetFriendCount(k_EFriendFlagImmediate);
-    for (int i = 0; i < n && out.size() < 200; ++i)
+    for (int i = 0; i < n && out.size() < 2000; ++i)
     {
         const CSteamID id = SteamFriends()->GetFriendByIndex(i, k_EFriendFlagImmediate);
-        if (SteamFriends()->GetFriendPersonaState(id) == k_EPersonaStateOffline) continue;
         FriendInfo f;
+        f.offline = SteamFriends()->GetFriendPersonaState(id) == k_EPersonaStateOffline;
         f.id = id.ConvertToUint64();
         const char* name = SteamFriends()->GetFriendPersonaName(id);
         f.name = name ? name : "";
@@ -653,6 +661,7 @@ std::vector<FriendInfo> Friends()
     }
     auto lower = [](std::string s) { for (char& c : s) c = char(std::tolower(uint8_t(c))); return s; };
     std::stable_sort(out.begin(), out.end(), [&](const FriendInfo& a, const FriendInfo& b) {
+        if (a.offline != b.offline) return b.offline;
         return a.inGame != b.inGame ? a.inGame : lower(a.name) < lower(b.name);
     });
     return out;
@@ -718,6 +727,7 @@ std::vector<std::vector<uint8_t>> ListLobbies(int, int, bool) { return {}; }
 bool TakeJoinRequest(std::vector<uint8_t>&) { return false; }
 void VoiceSetHandlers(const VoiceHandlers&) {}
 void VoiceRecord(bool) {}
+void FastSend(bool) {}
 void VoicePeers(const std::vector<uint64_t>&) {}
 bool WebApiTicket(const std::string&, std::string&, uint32_t&, int) { return false; }
 void CancelTicket(uint32_t) {}

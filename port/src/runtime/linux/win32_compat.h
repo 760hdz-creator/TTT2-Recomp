@@ -1018,6 +1018,26 @@ BOOL EnumDisplaySettingsW(const wchar_t* device, DWORD mode, DEVMODEW* out);
 inline HWND GetWindow(HWND, UINT) { return nullptr; }
 inline LONG GetWindowLongA(HWND, int) { return 0; }
 inline LONG GetWindowLongW(HWND, int) { return 0; }
+inline BOOL SetProcessDPIAware() { return TRUE; }
+inline UINT MapVirtualKeyW(UINT, UINT) { return 0; }
+// The US layout's letters, digits and space (the lounge's chat line).
+inline int ToUnicode(UINT vk, UINT, const BYTE* state, wchar_t* text, int size, UINT)
+{
+    const bool up = (state[0x10] & 0x80) != 0 || ((state[0x14] & 1) && vk >= 'A' && vk <= 'Z');
+    if (size < 1) return 0;
+    if (vk >= 'A' && vk <= 'Z') { text[0] = wchar_t(up ? vk : vk + 32); return 1; }
+    if ((vk >= '0' && vk <= '9' && !up) || vk == ' ') { text[0] = wchar_t(vk); return 1; }
+    return 0;
+}
+inline int GetClassNameA(HWND, char* name, int size) { if (size > 0) name[0] = 0; return 0; }
+inline int GetWindowTextA(HWND, char* text, int size) { if (size > 0) text[0] = 0; return 0; }
+// MCI plays the lounge's own music file on Windows; here its calls fail and the game's music stays.
+typedef DWORD MCIERROR;
+inline MCIERROR mciSendStringW(const wchar_t*, wchar_t*, UINT, HWND) { return 1; }
+inline BOOL mciGetErrorStringW(MCIERROR, wchar_t* text, UINT size) { if (size > 0) wcsncpy(text, L"not on Linux", size - 1), text[size - 1] = 0; return TRUE; }
+#ifndef MAPVK_VK_TO_VSC
+#define MAPVK_VK_TO_VSC 0
+#endif
 inline int GetClassNameW(HWND, wchar_t* name, int size) { if (size > 0) name[0] = 0; return 0; }
 inline int GetWindowTextW(HWND, wchar_t* text, int size) { if (size > 0) text[0] = 0; return 0; }
 inline HRESULT DwmGetWindowAttribute(HWND, DWORD, void*, DWORD) { return E_FAIL; }
