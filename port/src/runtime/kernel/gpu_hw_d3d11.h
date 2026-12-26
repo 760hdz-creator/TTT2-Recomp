@@ -65,6 +65,7 @@ namespace hitch { uint32_t GuestEntryOfThread(DWORD tid); }   // diag_hooks.cpp:
 void DiagThreadsReport(double tscPerMs, uint64_t presents, double frameMs);   // kernel_thread.cpp (DIAGNOSTIC BUILD, p72)
 void DiagThreadsReportAsync(double tscPerMs, uint64_t presents, double frameMs);   // diag16: on its own thread
 void GpuNoteMemory(int kind, uint32_t addr, uint32_t bytes);   // kernel_video.cpp (TTT2_RB_GPUMEM diagnostics)
+#include "mushroom.h"
 bool PoisonOn();                                                                              // TEST ONLY (p_diag35)
 void PoisonScan(const char* kind, uint32_t addr, uint32_t bytes, uint64_t a, uint64_t b);     // kernel_memory.cpp
 bool DirtyMeasureOn();                          // rollback_probe.cpp: the write-watch bits are its
@@ -889,6 +890,21 @@ public:
     // ----------------------------------------------------------------- GPU vertex stage
     struct VsEntry { ComPtr<ID3D11VertexShader> vs; VsTranslation t; bool failed = false; };
 
+    static constexpr uint32_t kSceneColor = 0x530, kSceneDepth = 0x260;     // the fight's scene, 1280x720
+    bool mushroomDue_ = false;
+    float mushroomView_[16] = {};
+    bool mushroomFarFirst_ = false;
+    void DrawMushroom()
+    {
+        mushroomDue_ = false;
+        ColorSurface& color = Color(kSceneColor);
+        DepthSurface& depth = Depth(kSceneDepth);
+        if (!color.rtv || !depth.dsv || color.extW != depth.extW || color.extH != depth.extH || color.scale != depth.scale) return;
+        const D3D11_VIEWPORT vp{ 0, 0, 1280 * color.scale, 720 * color.scale, 0, 1 };
+        mushroom::Draw(device_.Get(), context_.Get(), color.rtv.Get(), depth.dsv.Get(), vp, mushroomView_, mushroomFarFirst_);
+        pipe_.valid = false;
+    }
+
     // The translated vertex shader for this microcode, or null when it cannot run on the GPU
     // (the caller keeps the CPU vertex stage for it).
     VsEntry* VertexShader(const std::vector<uint32_t>& code)
@@ -1422,6 +1438,15 @@ public:
                            uint32_t textureSlots, ColorSurface& color, const DrawState& st,
                            UINT indexCount, UINT firstIndex, INT baseVertex, float reachX, float reachY)
     {
+        // The mushroom (mushroom.h): a draw into the fight's scene brings the frame's own view matrix.
+        if (mushroom::On() && st.colorBase == kSceneColor && st.depthBase == kSceneDepth && st.zEnable && st.writeMask && !mushroomDue_)
+            if ((mushroomDue_ = mushroom::Match(regs + 0x4000, mushroomView_)))
+            {
+                // Depth the way this draw has it: the viewport's scale and offset, near or far first.
+                const float scale = AsFloat(regs[0x2113]), offset = AsFloat(regs[0x2114]);
+                for (int i = 0; i < 4; ++i) mushroomView_[i * 4 + 2] = mushroomView_[i * 4 + 2] * scale + mushroomView_[i * 4 + 3] * offset;
+                mushroomFarFirst_ = scale < 0;                      // turned round: nearer is greater
+            }
         // ---- constants and per-draw shader state
         DiagScope dPc(diagTicks_[DpConstants]);
         cbPsSlots_ = textureSlots;                          // p105
@@ -1671,6 +1696,9 @@ public:
     void Resolve(uint32_t colorBase, uint32_t dest, uint32_t pitch, uint32_t height, bool hasLatch, uint32_t latch,
                  bool swapRB, uint32_t srcSelect, uint32_t depthBase, bool depthFloat, uint32_t destFormat = 6)
     {
+        // The scene is drawn and its colour goes to the post effects: the mushroom belongs in it. (Its depth is copied
+        // before the colour pass, which would paint over it.)
+        if (mushroomDue_ && srcSelect != 4 && colorBase == kSceneColor) DrawMushroom();
         Initialize();
         DiagScope dRs(diagTicks_[DpResolve]);
         DiagStamp('R', dest, (pitch << 16) | height, colorBase, srcSelect);
@@ -3432,34 +3460,6 @@ private:
         }
         watchMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();   // told with the next one
     }
-    double watchMs_ = 0;
-    std::chrono::steady_clock::time_point watchAt_{};
-    void PresentScaled(ID3D11Texture2D* source, ID3D11Texture2D* back, bool swap)
-    {
-        pipe_.valid = false;     // the passes below set the pipeline themselves: the next draw sets all of it again (ApplyPipe)
-        if (!presentVs_)
-        {
-            auto vs = Compile("struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };"
-                              " O main(uint id : SV_VertexID) { O o; float2 t = float2((id << 1) & 2, id & 2);"
-                              " o.p = float4(t * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = t; return o; }",
-                              "vs_5_0", "ttt2 present vs");
-            Check(device_->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &presentVs_), "CreatePresentVs");
-            D3D11_SAMPLER_DESC sd{};
-            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-            sd.MaxLOD = D3D11_FLOAT32_MAX;
-            Check(device_->CreateSamplerState(&sd, &presentSampler_), "CreatePresentSampler");
-            D3D11_BUFFER_DESC b{};
-            b.ByteWidth = sizeof(PostCB); b.Usage = D3D11_USAGE_DYNAMIC; b.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-            b.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            Check(device_->CreateBuffer(&b, nullptr, &postCb_), "CreatePostCb");
-            MakePostShaders();
-        }
-        const int variant = (swap ? 1 : 0) | (gammaApplied_ ? 2 : 0);
-        ComPtr<ID3D11PixelShader>& ps = presentPs_[variant];
-        if (!ps)
-        {
-            std::string src = "float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {\n"
     // PAIR PLAY with a friend (coop_play.h). The host's picture, at 1280x720 and every frame, drawn into textures shared
     // with a second device: its thread (coop_capture.cpp) waits for the GPU and reads them, so a picture leaves as soon
     // as it is done and nothing here waits (read back here it left at the next present, 15 ms later).
@@ -3598,6 +3598,34 @@ private:
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         PostPass(toastPs_.Get(), friendSrv_.Get(), rtv, vp, cb);
     }
+    double watchMs_ = 0;
+    std::chrono::steady_clock::time_point watchAt_{};
+    void PresentScaled(ID3D11Texture2D* source, ID3D11Texture2D* back, bool swap)
+    {
+        pipe_.valid = false;     // the passes below set the pipeline themselves: the next draw sets all of it again (ApplyPipe)
+        if (!presentVs_)
+        {
+            auto vs = Compile("struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };"
+                              " O main(uint id : SV_VertexID) { O o; float2 t = float2((id << 1) & 2, id & 2);"
+                              " o.p = float4(t * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = t; return o; }",
+                              "vs_5_0", "ttt2 present vs");
+            Check(device_->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &presentVs_), "CreatePresentVs");
+            D3D11_SAMPLER_DESC sd{};
+            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+            sd.MaxLOD = D3D11_FLOAT32_MAX;
+            Check(device_->CreateSamplerState(&sd, &presentSampler_), "CreatePresentSampler");
+            D3D11_BUFFER_DESC b{};
+            b.ByteWidth = sizeof(PostCB); b.Usage = D3D11_USAGE_DYNAMIC; b.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            b.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            Check(device_->CreateBuffer(&b, nullptr, &postCb_), "CreatePostCb");
+            MakePostShaders();
+        }
+        const int variant = (swap ? 1 : 0) | (gammaApplied_ ? 2 : 0);
+        ComPtr<ID3D11PixelShader>& ps = presentPs_[variant];
+        if (!ps)
+        {
+            std::string src = "float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {\n"
                               "  float4 c = src.SampleLevel(smp, uv, 0)";
             src += (variant & 1) ? ".bgra;\n" : ";\n";
             if (variant & 2)
@@ -3704,6 +3732,7 @@ private:
                 PostPass(downsamplePs_.Get(), cur->srv.Get(), rtv, vp, cb);
         }
         CaptureForViewers(ps.Get(), srv.Get(), sd.Width, sd.Height, cb);
+        CaptureForFriend(ps.Get(), srv.Get(), sd.Width, sd.Height, cb);
         if (gfx_.fpsCounter)
         {
             const float cell = std::max(2.0f, std::floor(vh / 200.0f));
@@ -3711,6 +3740,7 @@ private:
             PostPass(fpsPs_.Get(), nullptr, rtv, D3D11_VIEWPORT{ vp.TopLeftX + cell * 2, vp.TopLeftY + cell * 2, cell * 13, cell * 7, 0, 1 }, cb);
         }
         DrawLounge(rtv, vp, cb);
+        DrawFriendsGame(rtv, vp, cb);
         DrawToast(rtv, vp, cb);
         const uint32_t voice = (voice_chat::LocalTalking() ? 1u : 0u) | (voice_chat::RemoteTalking() ? 2u : 0u);
         if (voice)
@@ -3732,7 +3762,6 @@ private:
 
     // Pass-through vertex shaders by interpolator count: the CPU already produced clip-space
     // vertices; the pixel shader always receives 16 interpolators (the unsent ones are zero,
-        CaptureForFriend(ps.Get(), srv.Get(), sd.Width, sd.Height, cb);
     // exactly what the interpreter sees for interpolators a vertex shader never exported).
     struct PassthroughVs { ComPtr<ID3D11VertexShader> vs; ComPtr<ID3D11InputLayout> layout; };
     std::array<PassthroughVs, 17> passthrough_;
@@ -3740,7 +3769,6 @@ private:
     {
         PassthroughVs& p = passthrough_[n];
         if (p.vs) return p;
-        DrawFriendsGame(rtv, vp, cb);
         std::string src = "struct V { float4 p : POSITION;";
         if (n) src += " float4 a[" + std::to_string(n) + "] : TEXCOORD0;";
         src += " };\nstruct O { float4 p : SV_Position; float4 a[16] : TEXCOORD0; };\n"

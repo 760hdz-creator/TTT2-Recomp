@@ -29,6 +29,7 @@ extern "C" PPC_FUNC(__imp__sub_82542338);
 extern "C" PPC_FUNC(__imp__sub_82545EE0);
 
 bool XSessionAnyActive();               // xsession.cpp
+void MushroomCamera(uint8_t* base, uint32_t camera);                         // mushroom.cpp: its matrices are made
 uint16_t HostPhysicalControllerButtons();                                    // kernel_xam.cpp: no keyboard
 void HostControllerAnalog(float& stickX, float& stickY, float& leftTrigger, float& rightTrigger);
 void HostControllerRightStick(float& x, float& y);
@@ -146,8 +147,14 @@ bool PhotoHidesHud() { return !g_hud && Active(); }                       // the
 PPC_FUNC(sub_82542338)
 {
     if (g_camera) { std::memcpy(base + g_camera + kShot, g_saved, kShotBytes); g_camera = 0; }
-    if (!Active()) { if (g_on) Leave(); __imp__sub_82542338(ctx, base); return; }   // off, or the fight is over
     const uint32_t set = PPC_LOAD_U32(ctx.r3.u32 + 436), move = ctx.r4.u32;
+    if (!Active())                      // off, or the fight is over
+    {
+        if (g_on) Leave();
+        __imp__sub_82542338(ctx, base);
+        MushroomCamera(base, PPC_LOAD_U32(set + 340 + PPC_LOAD_U32(set + 316) * 4));
+        return;
+    }
     g_onScreen = set;
     __imp__sub_82542338(ctx, base);
     if (!move && !g_camera)             // held: the update leaves the matrices as they are
@@ -159,6 +166,7 @@ PPC_FUNC(sub_82542338)
         sub_82295608(ctx, base);
     }
     g_onScreen = 0;
+    MushroomCamera(base, PPC_LOAD_U32(set + 340 + PPC_LOAD_U32(set + 316) * 4));
 }
 
 PPC_FUNC(sub_82545EE0)
