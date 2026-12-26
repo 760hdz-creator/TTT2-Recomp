@@ -1,4 +1,4 @@
-// ONLINE MODE -> FIGHTING LOUNGE (TTT2 Fighting Lounge beta 0.0.1, a work in progress toward a 3D lounge - see
+// ONLINE MODE -> FIGHTING LOUNGE (TTT2 Fighting Lounge 1.0, a work in progress toward a 3D lounge - see
 // FIGHTING_LOUNGE.md): a room the players of the network share, with
 // 20 cabinets (01..20) and a text chat for everyone in it. A cabinet seats two players and keeps a queue; when both
 // seated players are ready, their games play an unranked PLAYER MATCH against each other (ranked::PlanLoungeMatch: the next
