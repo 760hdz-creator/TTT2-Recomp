@@ -24,6 +24,7 @@
 #include "button_prompts.h"
 #include "voice_chat.h"
 #include "toast.h"
+#include "practice_training.h"
 #include "lounge_view.h"
 #include "lounge_native.h"
 #include "coop_play.h"
@@ -3307,6 +3308,51 @@ private:
         PostPass(toastPs_.Get(), toastSrv_.Get(), rtv, box, cb);
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     }
+    // ---- Practice's frame data panels (practice_training.h): one texture a side, made again when their content changes.
+    ComPtr<ID3D11ShaderResourceView> practiceSrv_[2];
+    UINT practiceW_ = 0, practiceH_ = 0, practiceFor_ = 0;
+    uint32_t practiceGeneration_ = ~0u;
+    void DrawPracticePanels(ID3D11RenderTargetView* rtv, const D3D11_VIEWPORT& vp, PostCB cb)
+    {
+        uint32_t generation = 0;
+        if (!practice_training::Shown(generation)) return;
+        if (generation != practiceGeneration_ || UINT(vp.Height) != practiceFor_)
+        {
+            practiceGeneration_ = generation;
+            practiceFor_ = UINT(vp.Height);
+            for (int side = 0; side < 2; ++side)
+            {
+                std::vector<uint32_t> pixels;
+                int w = 0, h = 0;
+                practiceSrv_[side].Reset();
+                if (!practice_training::Paint(side, int(vp.Height), pixels, w, h)) continue;
+                const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_B8G8R8A8_UNORM, UINT(w), UINT(h), 1, 1, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
+                const D3D11_SUBRESOURCE_DATA init{ pixels.data(), UINT(w) * 4, 0 };
+                ComPtr<ID3D11Texture2D> tex;
+                if (SUCCEEDED(device_->CreateTexture2D(&d, &init, &tex))) device_->CreateShaderResourceView(tex.Get(), nullptr, &practiceSrv_[side]);
+                practiceW_ = UINT(w); practiceH_ = UINT(h);
+            }
+        }
+        if (!practiceBlend_)
+        {
+            CD3D11_BLEND_DESC bd{ CD3D11_DEFAULT() };
+            auto& t = bd.RenderTarget[0];
+            t.BlendEnable = TRUE;
+            t.SrcBlend = D3D11_BLEND_ONE; t.DestBlend = D3D11_BLEND_INV_SRC_ALPHA; t.BlendOp = D3D11_BLEND_OP_ADD;
+            t.SrcBlendAlpha = D3D11_BLEND_ONE; t.DestBlendAlpha = D3D11_BLEND_ZERO; t.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+            Check(device_->CreateBlendState(&bd, &practiceBlend_), "CreatePracticeBlend");
+        }
+        cb.params[0] = 1; cb.params[1] = 0;
+        context_->OMSetBlendState(practiceBlend_.Get(), nullptr, 0xFFFFFFFF);
+        const float side = std::floor(vp.Width * 40 / 1280), y = std::floor(vp.TopLeftY + vp.Height * 588 / 720);
+        for (int i = 0; i < 2; ++i)
+            if (practiceSrv_[i])
+                PostPass(toastPs_.Get(), practiceSrv_[i].Get(), rtv,
+                         D3D11_VIEWPORT{ i ? vp.TopLeftX + vp.Width - side - float(practiceW_) : vp.TopLeftX + side, y, float(practiceW_), float(practiceH_), 0, 1 }, cb);
+        context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+        lounge_native::ShotOf(device_.Get(), context_.Get(), rtv, vp);
+    }
+    ComPtr<ID3D11BlendState> practiceBlend_;
     ComPtr<ID3D11Texture2D> loungeTex_;
     ComPtr<ID3D11ShaderResourceView> loungeSrv_;
     std::vector<uint32_t> loungePixels_;
@@ -3740,6 +3786,7 @@ private:
             cb.params[2] = float(std::min(fpsShown_, 999u));
             PostPass(fpsPs_.Get(), nullptr, rtv, D3D11_VIEWPORT{ vp.TopLeftX + cell * 2, vp.TopLeftY + cell * 2, cell * 13, cell * 7, 0, 1 }, cb);
         }
+        DrawPracticePanels(rtv, vp, cb);
         DrawLounge(rtv, vp, cb);
         DrawFriendsGame(rtv, vp, cb);
         DrawToast(rtv, vp, cb);

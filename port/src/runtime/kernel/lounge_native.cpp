@@ -186,6 +186,7 @@ void DropGpu()
 
 void DeviceLost() { g_deviceLost = true; }
 
+void ShotOf(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTargetView* target, const D3D11_VIEWPORT& vp) { Shot(device, context, target, vp); }
 bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTargetView* target, const D3D11_VIEWPORT& vp)
 {
     if (g_deviceLost.exchange(false)) DropGpu();

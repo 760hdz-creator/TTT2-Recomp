@@ -23,6 +23,9 @@ void MovieVisible(PPCContext& ctx, uint8_t* base, const std::string& movie, bool
 int Cursor(PPCContext& ctx, uint8_t* base, const std::string& menu);
 // lib::MenuContainerSetCursor(index, menu)
 void SetCursor(PPCContext& ctx, uint8_t* base, const std::string& menu, int index);
+// A value list's chosen entry (its widget's +368, as lib::MenuSelectValueSetCursor sets it); -1 / false: no such list
+int ValueCursor(PPCContext& ctx, uint8_t* base, const std::string& list);
+bool SetValueCursor(PPCContext& ctx, uint8_t* base, const std::string& list, int index);
 // lib::MenuSoundKeyOn with the menus' cursor / decide / cancel sounds
 enum Sound : uint32_t { SoundCursor = 8426, SoundCancel = 8427, SoundDecide = 8428 };
 void PlaySound(PPCContext& ctx, uint8_t* base, Sound sound);

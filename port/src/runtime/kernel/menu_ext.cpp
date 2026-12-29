@@ -31,6 +31,7 @@
 #include "lounge.h"
 #include "gin_service.h"
 #include "unlock_all.h"
+#include "practice_training.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -2134,6 +2135,19 @@ std::atomic<uint32_t> g_frameCount{ 0 };
 // ---- menu_host.h: the calls the port's other screens (server_ui.cpp) make
 namespace menu_host {
 std::string CurrentFrame(PPCContext& ctx, uint8_t* base) { return keyui::CurrentFrame(ctx, base); }
+int ValueCursor(PPCContext& ctx, uint8_t* base, const std::string& list)
+{
+    GuestFrame frame(ctx, base, 0x100);
+    const uint32_t w = FindWidget(ctx, base, GuestStr(base, list));
+    return w ? int(GRead32(base, w + 368)) : -1;
+}
+bool SetValueCursor(PPCContext& ctx, uint8_t* base, const std::string& list, int index)
+{
+    GuestFrame frame(ctx, base, 0x100);
+    const uint32_t w = FindWidget(ctx, base, GuestStr(base, list));
+    if (w) GWrite32(base, w + 368, uint32_t(index));
+    return w != 0;
+}
 void SetText(PPCContext& ctx, uint8_t* base, const std::string& widget, const std::string& text) { MenuSetText(ctx, base, widget, text); }
 void TextHide(PPCContext& ctx, uint8_t* base, const std::string& widget, bool hide) { MenuTextHide(ctx, base, widget, hide); }
 void SetVisible(PPCContext& ctx, uint8_t* base, const std::string& widget, bool visible)
@@ -2213,6 +2227,7 @@ void UiFrame(PPCContext& ctx, uint8_t* base)
     online2v2::Frame(ctx, base);
     coop::Frame(ctx, base);
     unlock_all::Frame(ctx, base);
+    practice_training::MenuFrame(ctx, base);
     static uint32_t tick = 0;
     if (++tick % 30) return;
     FILE* f = std::fopen("C:/ttt2/port/ui.trigger", "rb");
@@ -3104,8 +3119,9 @@ PPC_FUNC(sub_82346060)
             ctx.r4.u64 = GuestCopy(base, edited.data(), edited.size());
             ctx.r5.u64 = edited.size();
             const bool online = std::string(reinterpret_cast<const char*>(doc), size).find("MenuItemOnline07-leaderboard") != std::string::npos;
+            const bool practice = std::string(reinterpret_cast<const char*>(doc), size).find("FramePracticeMenu01-09-04") != std::string::npos;
             std::fprintf(stderr, "[menu] %s (%u -> %zu bytes)\n",
-                         online ? "ONLINE MODE menu: SERVER row added" : "Options / main menu: PC rows and EXIT added", size, edited.size());
+                         online ? "ONLINE MODE menu: SERVER row added" : practice ? "Practice's pause menu: FRAME DATA row added" : "Options / main menu: PC rows and EXIT added", size, edited.size());
         }
         else if (!why.empty())
             std::fprintf(stderr, "[menu] menu document left unchanged: %s\n", why.c_str());

@@ -13,6 +13,7 @@
 //  only while there is no LowLatencyMode; a save removes the key.)
 //   [Game]
 //   InputDelay=0|1        (the game's 2-frame offline input delay: removed / original)
+//   FrameData=1|0         (Practice's frame data panels: shown / not)
 //   QuickStart=0|1        (the logos and the intro movie: shown / skipped)
 //   KeyboardPlayer=0|1    (the keyboard: part of player 1's controller / a player of its own)
 //   Vibration=1|0         (the game's rumble sent to the host pads / never)
@@ -49,6 +50,7 @@ bool g_loaded = false;
 int g_mode = Windowed;
 int g_resolution = 0;
 bool g_inputDelay = false;
+std::atomic<bool> g_frameData{ true };
 Graphics g_graphics;
 Voice g_voice;
 std::vector<uint64_t> g_muted;
@@ -162,6 +164,7 @@ void LoadLocked()
             if (list[i].width == w && list[i].height == h) g_resolution = int(i);
     }
     g_inputDelay = GetPrivateProfileIntA("Game", "InputDelay", 0, ini.c_str()) != 0;
+    g_frameData = GetPrivateProfileIntA("Game", "FrameData", 1, ini.c_str()) != 0;
     g_keyboardPlayer = GetPrivateProfileIntA("Game", "KeyboardPlayer", 0, ini.c_str()) != 0 ? 1 : 0;
     g_vibration = GetPrivateProfileIntA("Game", "Vibration", 1, ini.c_str()) != 0 ? 1 : 0;
     {
@@ -256,6 +259,7 @@ void SaveLocked()
     WritePrivateProfileStringA("Display", "Shadows", g_shadows.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "QuickStart", g_quickStart.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "InputDelay", g_inputDelay ? "1" : "0", ini.c_str());
+    WritePrivateProfileStringA("Game", "FrameData", g_frameData.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "KeyboardPlayer", g_keyboardPlayer.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "Vibration", g_vibration.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "Language", std::to_string(g_language.load()).c_str(), ini.c_str());
@@ -441,6 +445,22 @@ void SetInputDelayOn(bool on)
     g_inputDelay = on;
     SaveLocked();
     std::fprintf(stderr, "[display] input delay -> %s\n", on ? "on (the original 2 frames offline)" : "off");
+}
+
+bool GetFrameData()
+{
+    if (!g_loadedFlag.load(std::memory_order_acquire)) { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); }
+    return g_frameData.load();
+}
+
+void SetFrameData(bool on)
+{
+    std::lock_guard<std::mutex> l(g_mutex);
+    LoadLocked();
+    if (on == g_frameData.load()) return;
+    g_frameData = on;
+    SaveLocked();
+    std::fprintf(stderr, "[display] practice frame data -> %s\n", on ? "on" : "off");
 }
 
 Graphics GetGraphics() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); return g_graphics; }

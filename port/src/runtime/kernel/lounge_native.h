@@ -9,6 +9,8 @@ namespace lounge_native {
 // Draws the lounge into target's viewport. False: not wanted, not loaded yet, not visible or failed; the caller
 // then runs the legacy presentation.
 bool Draw(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTargetView* target, const D3D11_VIEWPORT& viewport);
+// TTT2_LOUNGE_SHOT for a picture without the lounge (Practice's panels, gpu_hw_d3d11.h).
+void ShotOf(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11RenderTargetView* target, const D3D11_VIEWPORT& vp);
 // Any thread: the device is gone or the backend failed. GPU objects are dropped on the next Draw.
 void DeviceLost();
 } // namespace lounge_native

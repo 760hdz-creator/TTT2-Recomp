@@ -1775,6 +1775,7 @@ extern "C" PPC_FUNC(__imp__sub_822D36C8);
 bool PhotoHoldsFight(bool gamePaused);                 // photo_camera.cpp
 void PhotoTickDone(uint8_t* base);
 void MushroomTick(uint8_t* base, bool paused);          // mushroom.cpp
+void PracticeTrainingTick(uint8_t* base, bool paused);  // practice_training.cpp
 PPC_FUNC(sub_822D36C8)
 {
     if (PhotoHoldsFight(ctx.r3.u32 != 0)) ctx.r3.u64 = 1;   // the free camera: paused, as under the pause menu
@@ -1783,6 +1784,7 @@ PPC_FUNC(sub_822D36C8)
     TimeCall("sub_822D36C8", ctx, base, __imp__sub_822D36C8);
     PhotoTickDone(base);
     MushroomTick(base, paused);
+    PracticeTrainingTick(base, paused);
     RollbackBattleTick(false);
 }
 

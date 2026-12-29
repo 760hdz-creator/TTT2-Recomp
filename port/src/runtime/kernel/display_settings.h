@@ -106,6 +106,11 @@ void SetQuickStart(bool on);
 bool GetInputDelayOn();
 void SetInputDelayOn(bool on);
 
+// Practice's pause menu -> ADVANCED SETTINGS -> HUD Information -> FRAME DATA: the frame data panels in offline Practice
+// (practice_training.cpp). [Game] FrameData=1|0, default 1.
+bool GetFrameData();
+void SetFrameData(bool on);
+
 // Options -> Game Options -> KEYBOARD PLAYER: PLAYER 1 (default) - the keyboard's keys join player 1's
 // controller; SEPARATE - the keyboard is a controller of its own, a player once a key is pressed (VS BATTLE
 // with a keyboard and one pad; kernel_xam.cpp). [Game] KeyboardPlayer=0|1.

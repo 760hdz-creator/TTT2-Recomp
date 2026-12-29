@@ -1500,6 +1500,36 @@ const char* RematchHelp(int choice, bool host)
     return choice >= 0 && choice < 6 ? kRematchRows[choice].help : "";
 }
 
+namespace
+{
+// ---- Practice's pause menu, ADVANCED SETTINGS -> HUD Information: FRAME DATA after its eight ON / OFF rows
+// (practice_training.cpp). Everything on this page goes by the row's number, taken from the focused row's name.
+void AddFrameDataRow(Doc& d)
+{
+    const std::string page = "PracticeMenu01-09-04-0", desc = "StaticPracticeDesc01-09-04-0";
+    const auto after = [&](const std::string& last, Node copy) {
+        size_t at = 0;
+        std::vector<Node>& list = d.ListOf(last.c_str(), at);
+        list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(copy));
+    };
+    Node row = d.Find(("MenuItem" + page + "8").c_str());
+    d.Set(row, "name", ("MenuItem" + page + "9").c_str());
+    d.Set(row, "text", "FRAME DATA");
+    d.Set(row, "textid", nullptr);
+    d.Set(row, "value", ("SelectValue" + page + "9").c_str());
+    after("MenuItem" + page + "8", std::move(row));
+    Node value = d.Find(("SelectValue" + page + "2").c_str());          // ON is its default
+    d.Set(value, "name", ("SelectValue" + page + "9").c_str());
+    after("SelectValue" + page + "8", std::move(value));
+    Node help = d.Find((desc + "8").c_str());
+    d.Set(help, "name", (desc + "9").c_str());
+    d.Set(help, "text", "Show startup, active frames, damage and frame advantage.");
+    d.Set(help, "textid", nullptr);
+    after(desc + "8", std::move(help));
+    XtalExtendArrays(d.Event(d.Find("MenuPracticeMenu01-09-04"), "OnLoad").text, { 1 }, 9);
+}
+}
+
 std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, std::string* why, std::string* note)
 {
     try
@@ -1508,7 +1538,8 @@ std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, st
         const std::string text(reinterpret_cast<const char*>(b), size);
         const bool online = lists.serverRow && text.find("FrameOnlineMenu") != std::string::npos &&
                             text.find("MenuItemOnline07-leaderboard") != std::string::npos;
-        if (!online && (text.find("FrameMode007-04-01") == std::string::npos || text.find("FrameMainMenu") == std::string::npos))
+        const bool practice = !online && text.find("MenuPracticeMenu01-09-04") != std::string::npos;
+        if (!online && !practice && (text.find("FrameMode007-04-01") == std::string::npos || text.find("FrameMainMenu") == std::string::npos))
             return {};
         const uint32_t elemOff = Be32(b, size, 8), attrOff = Be32(b, size, 12);
         if (elemOff > size || attrOff > size || attrOff < elemOff) throw Fail("bad table offsets");
@@ -1540,6 +1571,7 @@ std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, st
             if (attempt("PAIR PLAY names", [](Doc& c) { AddPairNames(c); })) g_pairNamesFrame = true;
             if (attempt("PAIR PLAY row", [](Doc& c) { AddPairPlayRow(c); })) g_pairPlayRow = true;
         }
+        else if (practice) AddFrameDataRow(d);
         else Edit(d, lists, note);
         std::string body;
         WriteList(d.roots, body);
