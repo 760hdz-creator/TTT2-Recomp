@@ -26,7 +26,7 @@ struct MenuRow
     int (*get)();
     void (*set)(int);
 };
-extern const MenuRow kMenuRows[3];
+extern const MenuRow kMenuRows[4];
 // Their settings: once a frame, on the game's main thread.
 void MenuFrame(PPCContext& ctx, uint8_t* base);
 }

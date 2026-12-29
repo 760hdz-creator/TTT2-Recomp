@@ -8,8 +8,8 @@
 // - A fighter takes it with one of 14 body spheres (+0x880, 24 bytes each: x y z radius radius^2 radius).
 // - It stands on the fight's floor, whose height is at fighter +0x48 (a stage's is not always 0).
 // - Not here: the other kinds, walking, being kicked away, damage by size, the mode itself.
-// The picture: our own model (no game data), drawn into the scene with the scene's depth, before the post effects. The
-// view matrix is the one in the draws' own vertex constants (c0-c3), so it is of the same frame as the picture.
+// The picture: our own model (no game data), drawn into the scene with the scene's depth, before the post effects
+// (scene_view.h).
 // Never while an online session exists.
 //   TTT2_MUSHROOM=scale:X   keeps player 1 at scale X instead (tests)
 #include "kernel_shared.h"
@@ -17,6 +17,7 @@
 #include "mushroom.h"
 #include <d3dcompiler.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -43,9 +44,7 @@ float g_scale[2] = { 1, 1 };
 ULONGLONG g_lastTick = 0;
 
 std::mutex g_lock;                      // what the renderer reads
-struct View { float view[16], proj[16]; } g_views[8];
-unsigned g_viewAt = 0;
-bool g_shown = false;
+std::atomic<bool> g_shown{ false };
 float g_x = 0, g_y = 0, g_z = 0, g_age = 0;
 
 float GetF(uint8_t* base, uint32_t a) { const uint32_t v = PPC_LOAD_U32(a); float f; std::memcpy(&f, &v, 4); return f; }
@@ -116,42 +115,9 @@ void MushroomTick(uint8_t* base, bool paused)
     }
 }
 
-// The frame's camera has its matrices (photo_camera.cpp): +160 the projection, +224 the view.
-void MushroomCamera(uint8_t* base, uint32_t camera)
-{
-    if (!g_env) return;
-    std::lock_guard l(g_lock);
-    View& v = g_views[g_viewAt++ % 8];
-    for (uint32_t i = 0; i < 16; ++i) { v.proj[i] = GetF(base, camera + 160 + i * 4); v.view[i] = GetF(base, camera + 224 + i * 4); }
-}
-
 namespace mushroom
 {
-bool On() { return g_env != nullptr; }
-
-// c0-c3 of a draw into the scene: the view of a camera we know? Then `out` is view * projection.
-bool Match(const uint32_t* constants, float out[16])
-{
-    std::lock_guard l(g_lock);
-    if (!g_shown) return false;
-    float seen[16];
-    std::memcpy(seen, constants, sizeof(seen));
-    for (unsigned k = 1; k <= 8; ++k)
-    {
-        const View& v = g_views[(g_viewAt - k) % 8];
-        bool same = true;               // the game makes its own copy of the matrix: equal but for rounding
-        for (int i = 0; i < 16 && same; ++i) same = std::fabs(v.view[i] - seen[i]) <= (i < 12 ? 1e-3f : 5.f);
-        if (!same) continue;
-        for (int r = 0; r < 4; ++r)
-            for (int c = 0; c < 4; ++c)
-            {
-                out[r * 4 + c] = 0;
-                for (int i = 0; i < 4; ++i) out[r * 4 + c] += seen[r * 4 + i] * v.proj[i * 4 + c];
-            }
-        return true;
-    }
-    return false;
-}
+bool On() { return g_env && g_shown; }
 
 namespace
 {

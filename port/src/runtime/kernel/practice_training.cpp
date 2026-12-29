@@ -2,7 +2,8 @@
 // written to the fighters. Each has a row in the pause menu's ADVANCED SETTINGS or its HUD Information (kMenuRows).
 //   FRAME DATA     startup, active frames, hit level, damage, frame advantage, counter hits, punishes, distance (frame_data.h)
 //   INPUT HISTORY  each side's inputs with the frames they were held (input_history.h)
-//   SLOW MOTION    the fight at 1/2 or 1/4 of its speed (PracticeSlowHolds); not kept
+//   Slow Motion    the fight at 1/2 or 1/4 of its speed (PracticeSlowHolds); not kept
+//   Hitboxes       the attack's lines and the bodies' spheres in the scene (hitboxes.h); not kept
 //
 // MEASURED 2026-12-29 on the 360 game (recordings below). A fighter: +0 / +8 position x, z; +152 the opponent in play; +212
 // the move's frame; +280 its record; +444 / +448 the attack's damage and hit level; +440 the hits of the combo it is in, 0 after it;
@@ -22,6 +23,7 @@
 #include "coop_play.h"
 #include "display_settings.h"
 #include "frame_data.h"
+#include "hitboxes.h"
 #include "input_history.h"
 #include "keyboard_keys.h"
 #include "menu_host.h"
@@ -142,6 +144,7 @@ void PracticeTrainingBefore(const PPCContext& ctx, uint8_t* base, bool paused)
 // runs only, with every button pressed since the last one, so no press is lost. True: hold this tick.
 namespace
 {
+bool g_hitboxes = false;                // the game's main thread
 std::atomic<int> g_slow{ 1 };           // every how many ticks the fight moves on
 std::atomic<int> g_slowTick{ 0 };       // ticks since it did
 std::atomic<uint32_t> g_slowRuns{ 0 };  // the ticks that ran
@@ -160,6 +163,10 @@ bool PracticeSlowHolds(uint8_t* base, bool paused)
     g_slowTick = 0;
     ++g_slowRuns;
     return false;
+}
+void PracticeHitboxes(uint8_t* base)
+{
+    HitboxTick(base, g_hitboxes && PPC_LOAD_U32(kBattleState) == kPractice && !XSessionAnyActive() && coop::Current() != coop::State::Host);
 }
 void PracticeSlowTickDone(uint8_t* base)
 {
@@ -433,13 +440,15 @@ bool Paint(int piece, int outH, std::vector<uint32_t>& pixels, int& width, int& 
     return true;
 }
 
-const MenuRow kMenuRows[3] = {
+const MenuRow kMenuRows[4] = {
     { "01-09-04", "09", "FRAME DATA", "Show startup, active frames, damage and frame advantage.", {}, 0,
       [] { return display_settings::GetFrameData() ? 0 : 1; }, [](int v) { display_settings::SetFrameData(v == 0); } },
     { "01-09-04", "10", "INPUT HISTORY", "Show the inputs and how many frames each was held.", {}, 1,
       [] { return display_settings::GetInputHistory() ? 0 : 1; }, [](int v) { display_settings::SetInputHistory(v == 0); } },
     { "01-09", "06", "Slow Motion", "Left / right: the fight at half or a quarter of its speed.", { "<  OFF  >", "<  1/2  >", "<  1/4  >" }, 0,
       [] { return g_slow.load() / 2; }, [](int v) { g_slow = v == 2 ? 4 : v + 1; } },
+    { "01-09", "07", "Hitboxes", "Left / right: show what a move hits with (red) and where a body can be hit (blue).", { "<  OFF  >", "<  ON  >" }, 0,
+      [] { return g_hitboxes ? 1 : 0; }, [](int v) { g_hitboxes = v != 0; } },
 };
 
 // The rows' value lists (LEFT / RIGHT; A goes back, as on the game's own HUD Information rows) take the settings as their page opens and give them back while it is up.

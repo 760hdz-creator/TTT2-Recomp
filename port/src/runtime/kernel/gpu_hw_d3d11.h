@@ -68,6 +68,8 @@ void DiagThreadsReport(double tscPerMs, uint64_t presents, double frameMs);   //
 void DiagThreadsReportAsync(double tscPerMs, uint64_t presents, double frameMs);   // diag16: on its own thread
 void GpuNoteMemory(int kind, uint32_t addr, uint32_t bytes);   // kernel_video.cpp (TTT2_RB_GPUMEM diagnostics)
 #include "mushroom.h"
+#include "hitboxes.h"
+#include "scene_view.h"
 bool PoisonOn();                                                                              // TEST ONLY (p_diag35)
 void PoisonScan(const char* kind, uint32_t addr, uint32_t bytes, uint64_t a, uint64_t b);     // kernel_memory.cpp
 bool DirtyMeasureOn();                          // rollback_probe.cpp: the write-watch bits are its
@@ -893,17 +895,18 @@ public:
     struct VsEntry { ComPtr<ID3D11VertexShader> vs; VsTranslation t; bool failed = false; };
 
     static constexpr uint32_t kSceneColor = 0x530, kSceneDepth = 0x260;     // the fight's scene, 1280x720
-    bool mushroomDue_ = false;
-    float mushroomView_[16] = {};
-    bool mushroomFarFirst_ = false;
-    void DrawMushroom()
+    bool sceneDue_ = false;                                                 // things of our own belong in it (scene_view.h)
+    float sceneView_[16] = {};
+    bool sceneFarFirst_ = false;
+    void DrawInScene()
     {
-        mushroomDue_ = false;
+        sceneDue_ = false;
         ColorSurface& color = Color(kSceneColor);
         DepthSurface& depth = Depth(kSceneDepth);
         if (!color.rtv || !depth.dsv || color.extW != depth.extW || color.extH != depth.extH || color.scale != depth.scale) return;
         const D3D11_VIEWPORT vp{ 0, 0, 1280 * color.scale, 720 * color.scale, 0, 1 };
-        mushroom::Draw(device_.Get(), context_.Get(), color.rtv.Get(), depth.dsv.Get(), vp, mushroomView_, mushroomFarFirst_);
+        if (mushroom::On()) mushroom::Draw(device_.Get(), context_.Get(), color.rtv.Get(), depth.dsv.Get(), vp, sceneView_, sceneFarFirst_);
+        if (hitboxes::On()) hitboxes::Draw(device_.Get(), context_.Get(), color.rtv.Get(), vp, sceneView_, scene_view::DrawnFrame());
         pipe_.valid = false;
     }
 
@@ -1440,14 +1443,14 @@ public:
                            uint32_t textureSlots, ColorSurface& color, const DrawState& st,
                            UINT indexCount, UINT firstIndex, INT baseVertex, float reachX, float reachY)
     {
-        // The mushroom (mushroom.h): a draw into the fight's scene brings the frame's own view matrix.
-        if (mushroom::On() && st.colorBase == kSceneColor && st.depthBase == kSceneDepth && st.zEnable && st.writeMask && !mushroomDue_)
-            if ((mushroomDue_ = mushroom::Match(regs + 0x4000, mushroomView_)))
+        // The mushroom and the hitboxes: a draw into the fight's scene brings the frame's own view matrix.
+        if ((mushroom::On() || hitboxes::On()) && st.colorBase == kSceneColor && st.depthBase == kSceneDepth && st.zEnable && st.writeMask && !sceneDue_)
+            if ((sceneDue_ = scene_view::Match(regs + 0x4000, sceneView_)))
             {
                 // Depth the way this draw has it: the viewport's scale and offset, near or far first.
                 const float scale = AsFloat(regs[0x2113]), offset = AsFloat(regs[0x2114]);
-                for (int i = 0; i < 4; ++i) mushroomView_[i * 4 + 2] = mushroomView_[i * 4 + 2] * scale + mushroomView_[i * 4 + 3] * offset;
-                mushroomFarFirst_ = scale < 0;                      // turned round: nearer is greater
+                for (int i = 0; i < 4; ++i) sceneView_[i * 4 + 2] = sceneView_[i * 4 + 2] * scale + sceneView_[i * 4 + 3] * offset;
+                sceneFarFirst_ = scale < 0;                      // turned round: nearer is greater
             }
         // ---- constants and per-draw shader state
         DiagScope dPc(diagTicks_[DpConstants]);
@@ -1698,9 +1701,9 @@ public:
     void Resolve(uint32_t colorBase, uint32_t dest, uint32_t pitch, uint32_t height, bool hasLatch, uint32_t latch,
                  bool swapRB, uint32_t srcSelect, uint32_t depthBase, bool depthFloat, uint32_t destFormat = 6)
     {
-        // The scene is drawn and its colour goes to the post effects: the mushroom belongs in it. (Its depth is copied
+        // The scene is drawn and its colour goes to the post effects: ours belongs in it. (Its depth is copied
         // before the colour pass, which would paint over it.)
-        if (mushroomDue_ && srcSelect != 4 && colorBase == kSceneColor) DrawMushroom();
+        if (sceneDue_ && srcSelect != 4 && colorBase == kSceneColor) DrawInScene();
         Initialize();
         DiagScope dRs(diagTicks_[DpResolve]);
         DiagStamp('R', dest, (pitch << 16) | height, colorBase, srcSelect);

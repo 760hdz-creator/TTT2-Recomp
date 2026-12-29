@@ -15,6 +15,7 @@
 //   those draws are left out (gpu_render.cpp, PhotoHidesHud).
 // While an online session exists none of this happens.
 #include "kernel_shared.h"
+#include "scene_view.h"
 #include "toast.h"
 #include <windows.h>
 #include <algorithm>
@@ -29,7 +30,6 @@ extern "C" PPC_FUNC(__imp__sub_82542338);
 extern "C" PPC_FUNC(__imp__sub_82545EE0);
 
 bool XSessionAnyActive();               // xsession.cpp
-void MushroomCamera(uint8_t* base, uint32_t camera);                         // mushroom.cpp: its matrices are made
 uint16_t HostPhysicalControllerButtons();                                    // kernel_xam.cpp: no keyboard
 void HostControllerAnalog(float& stickX, float& stickY, float& leftTrigger, float& rightTrigger);
 void HostControllerRightStick(float& x, float& y);
@@ -152,7 +152,7 @@ PPC_FUNC(sub_82542338)
     {
         if (g_on) Leave();
         __imp__sub_82542338(ctx, base);
-        MushroomCamera(base, PPC_LOAD_U32(set + 340 + PPC_LOAD_U32(set + 316) * 4));
+        scene_view::Note(base, PPC_LOAD_U32(set + 340 + PPC_LOAD_U32(set + 316) * 4));
         return;
     }
     g_onScreen = set;
@@ -166,7 +166,7 @@ PPC_FUNC(sub_82542338)
         sub_82295608(ctx, base);
     }
     g_onScreen = 0;
-    MushroomCamera(base, PPC_LOAD_U32(set + 340 + PPC_LOAD_U32(set + 316) * 4));
+    scene_view::Note(base, PPC_LOAD_U32(set + 340 + PPC_LOAD_U32(set + 316) * 4));
 }
 
 PPC_FUNC(sub_82545EE0)
