@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace ttt2::setup;
@@ -190,6 +191,26 @@ static bool MakeShortcut(const std::wstring& lnkPath, const std::wstring& target
     return ok;
 }
 
+// Up to 0.2.27 the desktop's icon opened the game itself. An update from there points it at the launcher, when it is
+// still as the installer made it: a player who has changed it, or changes it back later, keeps theirs.
+static void DesktopIconToLauncher(const std::wstring& dir, const std::wstring& game, const std::wstring& launcher) {
+    for (REFKNOWNFOLDERID id : { FOLDERID_Desktop, FOLDERID_PublicDesktop }) {
+        const std::wstring d = KnownDir(id), path = d + L"\\" + kShortcut;
+        if (d.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        IShellLinkW* link = nullptr;
+        IPersistFile* pf = nullptr;
+        wchar_t target[MAX_PATH] = {}, args[8] = {};
+        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&link)) &&
+            SUCCEEDED(link->QueryInterface(IID_IPersistFile, (void**)&pf)) && SUCCEEDED(pf->Load(path.c_str(), STGM_READ))) {
+            link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH);
+            link->GetArguments(args, 8);
+        }
+        if (pf) pf->Release();
+        if (link) link->Release();
+        if (!_wcsicmp(target, game.c_str()) && !args[0]) MakeShortcut(path, launcher, dir, game);
+    }
+}
+
 // The Start menu's folder that holds (or gets) the game's shortcut.
 static std::wstring StartMenu() {
     const std::wstring s = KnownDir(FOLDERID_CommonPrograms);
@@ -328,13 +349,14 @@ static bool ReadWhole(const std::wstring& path, std::vector<uint8_t>& out) {
 }
 
 static void MakeShortcuts(const InstallJob* job) {
-    const std::wstring game = job->dest + L"\\" + kGameExeName;
+    // The desktop's icon opens the launcher (its PLAY starts the game); the Start menu has both.
+    const std::wstring game = job->dest + L"\\" + kGameExeName, launcher = job->dest + L"\\" + kLauncherExe;
     if (job->scDesktop) {
         std::wstring d = KnownDir(FOLDERID_Desktop);
-        if (!d.empty()) MakeShortcut(d + L"\\" + kShortcut, game, job->dest, game);
+        if (!d.empty()) MakeShortcut(d + L"\\" + kShortcut, launcher, job->dest, game);
     }
     if (job->scStartMenu) {
-        const std::wstring s = StartMenu(), launcher = job->dest + L"\\" + kLauncherExe;
+        const std::wstring s = StartMenu();
         if (!s.empty()) MakeShortcut(s + L"\\" + kShortcut, game, job->dest, game);
         if (!s.empty()) MakeShortcut(s + L"\\" + kLauncherLink, launcher, job->dest, launcher);
     }
@@ -508,7 +530,11 @@ static bool RunUpdate(InstallJob* job) {
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     CopyFileW(self, (job->dest + L"\\" + kUninstallExe).c_str(), FALSE);
+    int was[3] = {};
+    swscanf_s(RegString(L"DisplayVersion").c_str(), L"%d.%d.%d", &was[0], &was[1], &was[2]);
     Register(job->dest);
+    if (std::tie(was[0], was[1], was[2]) < std::make_tuple(0, 2, 28))
+        DesktopIconToLauncher(job->dest, game, job->dest + L"\\" + kLauncherExe);
     // The launcher came after 0.2.26: a player who has the game in the Start menu gets it there too.
     if (const std::wstring s = StartMenu(); !s.empty() && GetFileAttributesW((s + L"\\" + kShortcut).c_str()) != INVALID_FILE_ATTRIBUTES) {
         const std::wstring launcher = job->dest + L"\\" + kLauncherExe;

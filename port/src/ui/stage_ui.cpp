@@ -77,14 +77,19 @@ bool App::Setup() {
     if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &d2d_)) ||
         FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&write_))) ||
         FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic_)))) return false;
+    // Bahnschrift: Windows 10 1709 and later. Wine and Proton have none of these: Proton answers for Segoe UI with Times
+    // New Roman, so there the names are not asked for. They do have an Arial and a Lucida Console.
+    const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
     IDWriteFontCollection* fonts = nullptr;
-    UINT32 at = 0;
-    BOOL has = FALSE;
-    if (SUCCEEDED(write_->GetSystemFontCollection(&fonts))) { fonts->FindFamilyName(L"Bahnschrift", &at, &has); fonts->Release(); }
-    const wchar_t* const show = has ? L"Bahnschrift" : L"Segoe UI";     // Windows 10 1709 and later have it
+    if (FAILED(write_->GetSystemFontCollection(&fonts))) return false;
+    const auto has = [&](const wchar_t* name) { UINT32 at = 0; BOOL is = FALSE; return !wine && SUCCEEDED(fonts->FindFamilyName(name, &at, &is)) && is; };
+    const wchar_t* const text = has(L"Segoe UI") ? L"Segoe UI" : L"Arial";
+    const wchar_t* const show = has(L"Bahnschrift") ? L"Bahnschrift" : text;
+    const wchar_t* const code = has(L"Consolas") ? L"Consolas" : L"Lucida Console";
+    fonts->Release();
     struct { const wchar_t* name; int weight; float size; } f[int(Face::Count)] = {
         { show, 700, 128 }, { show, 700, 40 }, { show, 600, 30 }, { show, 600, 23 }, { show, 700, 54 },
-        { L"Segoe UI", 600, 20 }, { L"Segoe UI", 600, 17 }, { L"Segoe UI", 400, 17 }, { L"Segoe UI", 400, 15 }, { L"Consolas", 400, 13 } };
+        { text, 600, 20 }, { text, 600, 17 }, { text, 400, 17 }, { text, 400, 15 }, { code, 400, 13 } };
     for (int i = 0; i < int(Face::Count); ++i)
         if (FAILED(write_->CreateTextFormat(f[i].name, nullptr, DWRITE_FONT_WEIGHT(f[i].weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                             f[i].size, L"en-us", &faces_[i]))) return false;
@@ -93,6 +98,8 @@ bool App::Setup() {
 
 void App::DropTarget() {
     for (auto& [id, p] : pics_) Drop(p.bmp);
+    for (auto& [key, bmp] : washes_) Drop(bmp);
+    washes_.clear();
     Drop(brush_);
     if (screen_) { Drop(screen_); rt_ = nullptr; }
     Drop(rt_);
@@ -134,28 +141,44 @@ void App::Base() { Matrix(D2D1::Matrix3x2F::Identity()); }
 void App::Shift(float x, float y, float alpha) { sx_ = x; sy_ = y; alpha_ = alpha; Base(); }
 ID2D1SolidColorBrush* App::Ink(Color c) { c.a *= alpha_; brush_->SetColor(c); return brush_; }
 void App::Fill(Box b, Color c) { rt_->FillRectangle(b.R(), Ink(c)); }
+// Gradients are pictures made here, not Direct2D's own: Wine and Proton draw those without their transparency. The
+// colours are premultiplied, as the target wants them. An ellipse's picture is square, a ramp's is one row or
+// one column (not one turned: Wine gets a turned brush wrong).
+ID2D1BitmapBrush* App::Paint(Color from, Color to, Wash kind, float alpha, const D2D1_MATRIX_3X2_F& m) {
+    const auto byte = [](float v) { return uint64_t(std::clamp(v, 0.f, 1.f) * 255 + .5f); };
+    const auto pack = [&](Color c) { return byte(c.r) << 24 | byte(c.g) << 16 | byte(c.b) << 8 | byte(c.a); };
+    const std::pair key{ pack(from) << 32 | pack(to), kind };
+    ID2D1Bitmap*& bmp = washes_[key];
+    const bool round = kind == Wash::Round;
+    const int w = round ? 128 : kind == Wash::Down ? 1 : 256, h = round ? 128 : kind == Wash::Down ? 256 : 1;
+    if (!bmp) {
+        std::vector<uint32_t> px(size_t(w) * h);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                Color c = from;
+                if (round) {                                      // full in the middle, .32 at .45 of the way, nothing at the edge
+                    const float r = std::hypot((x + .5f) / w * 2 - 1, (y + .5f) / h * 2 - 1);
+                    c.a *= r < .45f ? 1 - .68f * r / .45f : std::max(0.f, .32f * (1 - (r - .45f) / .55f));
+                } else {
+                    const float t = kind == Wash::Down ? (y + .5f) / h : (x + .5f) / w;
+                    c = { from.r + (to.r - from.r) * t, from.g + (to.g - from.g) * t, from.b + (to.b - from.b) * t, from.a + (to.a - from.a) * t };
+                }
+                px[size_t(y) * w + x] = uint32_t(byte(c.a) << 24 | byte(c.r * c.a) << 16 | byte(c.g * c.a) << 8 | byte(c.b * c.a));
+            }
+        if (FAILED(rt_->CreateBitmap(D2D1::SizeU(UINT32(w), UINT32(h)), px.data(), UINT32(w) * 4,
+                                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &bmp))) bmp = nullptr;
+    }
+    ID2D1BitmapBrush* b = nullptr;
+    if (bmp) rt_->CreateBitmapBrush(bmp, D2D1::BitmapBrushProperties(), D2D1::BrushProperties(alpha, D2D1::Matrix3x2F::Scale(1.f / w, 1.f / h) * *D2D1::Matrix3x2F::ReinterpretBaseType(&m)), &b);
+    return b;
+}
 void App::Shade(Box b, Color from, Color to, bool down) {
-    from.a *= alpha_; to.a *= alpha_;
-    const D2D1_GRADIENT_STOP s[2] = { { 0, from }, { 1, to } };
-    ID2D1GradientStopCollection* c = nullptr;
-    ID2D1LinearGradientBrush* g = nullptr;
-    if (SUCCEEDED(rt_->CreateGradientStopCollection(s, 2, &c)) &&
-        SUCCEEDED(rt_->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({ b.x, b.y }, down ? D2D1::Point2F(b.x, b.y + b.h) : D2D1::Point2F(b.x + b.w, b.y)), c, &g)))
-        rt_->FillRectangle(b.R(), g);
-    Drop(g); Drop(c);
+    if (ID2D1BitmapBrush* g = Paint(from, to, down ? Wash::Down : Wash::Right, alpha_, D2D1::Matrix3x2F(b.w, 0, 0, b.h, b.x, b.y))) { rt_->FillRectangle(b.R(), g); g->Release(); }
 }
 void App::Glow(float x, float y, float rx, float ry, Color c) {
-    c.a *= alpha_;
-    Color mid = c, none = c;
-    mid.a *= .32f;
-    none.a = 0;
-    const D2D1_GRADIENT_STOP s[3] = { { 0, c }, { .45f, mid }, { 1, none } };
-    ID2D1GradientStopCollection* g = nullptr;
-    ID2D1RadialGradientBrush* b = nullptr;
-    if (SUCCEEDED(rt_->CreateGradientStopCollection(s, 3, &g)) &&
-        SUCCEEDED(rt_->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({ x, y }, { 0, 0 }, rx, ry), g, &b)))
-        rt_->FillEllipse({ { x, y }, rx, ry }, b);
-    Drop(b); Drop(g);
+    const float a = c.a * alpha_;
+    c.a = 1;
+    if (ID2D1BitmapBrush* g = Paint(c, c, Wash::Round, a, D2D1::Matrix3x2F(2 * rx, 0, 0, 2 * ry, x - rx, y - ry))) { rt_->FillEllipse({ { x, y }, rx, ry }, g); g->Release(); }
 }
 void App::Poly(const std::vector<D2D1_POINT_2F>& p, const Color* fill, const Color* line, float width) {
     ID2D1PathGeometry* g = nullptr;
@@ -252,14 +275,7 @@ void App::Meter(Box b, float value, uint32_t a, uint32_t z) {
         s->AddLines(p, 3);
         s->EndFigure(D2D1_FIGURE_END_CLOSED);
         s->Close();
-        Color from = Rgb(a), to = Rgb(z);
-        from.a = to.a = alpha_;
-        const D2D1_GRADIENT_STOP st[2] = { { 0, from }, { 1, to } };
-        ID2D1GradientStopCollection* c = nullptr;
-        ID2D1LinearGradientBrush* br = nullptr;
-        if (SUCCEEDED(rt_->CreateGradientStopCollection(st, 2, &c)) &&
-            SUCCEEDED(rt_->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({ b.x, b.y }, { b.x + b.w, b.y }), c, &br))) rt_->FillGeometry(g, br);
-        Drop(br); Drop(c);
+        if (ID2D1BitmapBrush* br = Paint(Rgb(a), Rgb(z), Wash::Right, alpha_, D2D1::Matrix3x2F(b.w, 0, 0, b.h, b.x, b.y))) { rt_->FillGeometry(g, br); br->Release(); }
         Glow(x1, b.My(), b.h * 1.6f, b.h * 1.3f, Rgb(z, .5f));
         Line(x1 + lean, b.y, x1, b.y + b.h, Rgb(0xFFFFFF, .95f), 3);
     }

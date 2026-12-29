@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 #include "ui/other_pads.h"
 
@@ -147,6 +148,8 @@ private:
     void Draw();
     void Loop();
     void DropTarget();
+    enum class Wash { Right, Down, Round };
+    ID2D1BitmapBrush* Paint(Color from, Color to, Wash kind, float alpha, const D2D1_MATRIX_3X2_F& m);
     void ReadPad();
     int Script();
     void Step(int dx, int dy);
@@ -168,6 +171,7 @@ private:
     ID2D1SolidColorBrush* brush_ = nullptr;
     IDWriteTextFormat* faces_[int(Face::Count)] = {};
     std::map<int, Pic> pics_;
+    std::map<std::pair<uint64_t, Wash>, ID2D1Bitmap*> washes_;         // gradient pictures by their colours
     std::map<int, float> ease_;
     std::vector<Item> items_, last_;
     std::vector<Spark> sparks_;
