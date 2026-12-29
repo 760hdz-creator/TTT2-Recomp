@@ -21,7 +21,8 @@ struct Fighter                                  // one side's fighter in play, a
     uint32_t id = 0, move = 0, events = 0;      // id: another one after a tag; move: its move record; events: this tick's
     int frame = 0, last = 0;                    // the move's frame (from 1), the last one before the fighter can act
     int damage = 0, level = 0;                  // the attack in play (0 damage: none)
-    int combo = 0;                              // the damage of the combo this fighter is in
+    int hurt = 0;                               // the last hit's damage as dealt to this fighter (one hit, not the combo)
+    int hits = 0;                               // the combo this fighter is in: its hits before this tick, 0 none
     int activeFirst = 0, activeLast = 0, posture = 0;
     float x = 0, z = 0;                         // millimetres
 };
@@ -31,7 +32,7 @@ struct Panel
     int startup = 0, activeEnd = 0;             // the last attack's (0: none yet)
     Level level = Level::None;
     Contact contact = Contact::None;            // how the last attack met the other fighter
-    int hitDamage = 0, comboDamage = 0;
+    int hitDamage = 0, comboDamage = 0, hits = 0;       // the last hit, the combo and its hits
     int advantage = 0;
     bool hasAdvantage = false, knockdown = false, punish = false;
     float metres = 0;                           // between the fighters, to 0.1
@@ -75,10 +76,8 @@ private:
         const Fighter &ownBefore = before_[side], &otherBefore = before_[1 - side];
         if (own.damage && (own.move != ownBefore.move || own.frame < ownBefore.frame || !ownBefore.damage))   // a new attack
         {
-            const int combo = other.combo ? p.comboDamage : 0;
             p = Panel();
             p.startup = own.activeFirst; p.activeEnd = own.activeLast; p.level = LevelOf(own.level);
-            p.comboDamage = combo;
         }
         // The reaction's first tick: its length is known now.
         if (reacting_[side])
@@ -90,7 +89,7 @@ private:
                 p.hasAdvantage = true;
             }
         }
-        if (p.hasAdvantage && p.contact != Contact::Block && other.combo && OffFeet(other.posture)) p.knockdown = true;
+        if (p.hasAdvantage && p.contact != Contact::Block && other.hits && OffFeet(other.posture)) p.knockdown = true;
 
         const bool block = other.events & kBlock, hit = !block && (other.events & kHit);
         if (!hit && !block) return;
@@ -99,9 +98,10 @@ private:
         p.punish = false;
         if (hit)
         {
-            const int had = otherBefore.combo < other.combo ? otherBefore.combo : 0;
-            p.hitDamage = other.combo - had;
-            p.comboDamage = other.combo;
+            comboTotal_[side] = (other.hits ? comboTotal_[side] : 0) + other.hurt;
+            p.hits = other.hits + 1;
+            p.hitDamage = other.hurt;
+            p.comboDamage = comboTotal_[side];
             // The other fighter was in its own attack, past its active frames.
             p.punish = p.contact == Contact::Hit && otherBefore.damage && otherBefore.activeLast &&
                        otherBefore.frame > otherBefore.activeLast && otherBefore.frame <= otherBefore.last;
@@ -112,7 +112,7 @@ private:
 
     Panel panel_[2];
     Fighter before_[2];
-    int ownLeft_[2] = {};
+    int ownLeft_[2] = {}, comboTotal_[2] = {};
     uint32_t ticks_ = 0;
     float metres_ = 0;
     bool reacting_[2] = {}, seen_ = false;

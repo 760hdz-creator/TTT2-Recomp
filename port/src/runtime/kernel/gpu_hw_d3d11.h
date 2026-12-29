@@ -3344,7 +3344,7 @@ private:
         }
         cb.params[0] = 1; cb.params[1] = 0;
         context_->OMSetBlendState(practiceBlend_.Get(), nullptr, 0xFFFFFFFF);
-        const float side = std::floor(vp.Width * 40 / 1280), y = std::floor(vp.TopLeftY + vp.Height * 588 / 720);
+        const float side = std::floor(vp.Width * 40 / 1280), y = std::floor(vp.TopLeftY + vp.Height * 639 / 720);
         for (int i = 0; i < 2; ++i)
             if (practiceSrv_[i])
                 PostPass(toastPs_.Get(), practiceSrv_[i].Get(), rtv,

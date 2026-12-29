@@ -3,7 +3,8 @@
 // game. On / off: the pause menu's ADVANCED SETTINGS -> HUD Information -> FRAME DATA, [Game] FrameData in settings.ini.
 //
 // MEASURED 2026-12-29 on the 360 game (recordings below). A fighter: +0 / +8 position x, z; +152 the opponent in play; +212
-// the move's frame; +280 its record; +444 / +448 the attack's damage and hit level; +488 the combo's damage; +522 (16 bits)
+// the move's frame; +280 its record; +444 / +448 the attack's damage and hit level; +440 the hits of the combo it is in, 0 after it;
+// +488 the last hit's damage as dealt (one hit); +522 (16 bits)
 // the last frame before it can act; +872 posture; +1148 the tick's events (0x400000 hit, 0x10000000 blocked, 0x40000 a counter
 // hit); +10568, on a side's first fighter, the side's fighter in play (changes in the middle of a tag). A move record: +0x64
 // and +0x68 its first and last active frame. Battle state 21 is Practice, 22 the command list's demo.
@@ -66,7 +67,7 @@ frame_data::Fighter Read(uint8_t* base, uint32_t a)
     frame_data::Fighter f;
     f.id = a; f.move = PPC_LOAD_U32(a + kMoveRecord); f.events = PPC_LOAD_U32(a + 1148);
     f.frame = int(PPC_LOAD_U32(a + 212)); f.last = int16_t(PPC_LOAD_U16(a + 522));
-    f.damage = int(PPC_LOAD_U32(a + 444)); f.level = int(PPC_LOAD_U32(a + 448)); f.combo = int(PPC_LOAD_U32(a + 488));
+    f.damage = int(PPC_LOAD_U32(a + 444)); f.level = int(PPC_LOAD_U32(a + 448)); f.hurt = int(PPC_LOAD_U32(a + 488)); f.hits = int(PPC_LOAD_U32(a + 440));
     f.posture = int(PPC_LOAD_U32(a + 872)); f.x = f32(a); f.z = f32(a + 8);
     if (GuestData(f.move)) { f.activeFirst = int(PPC_LOAD_U32(f.move + 0x64)); f.activeLast = int(PPC_LOAD_U32(f.move + 0x68)); }
     return f;
@@ -201,13 +202,13 @@ bool Paint(int side, int outH, std::vector<uint32_t>& pixels, int& width, int& h
     frame_data::Panel p;
     { std::lock_guard l(g_lock); p = g_panels[side]; }
     const auto u = [&](float v) { return int(v * outH / 720.f + .5f); };
-    width = u(330); height = u(104);
+    width = u(480); height = u(74);          // below the game's own COMMAND HISTORY and TOTAL DAMAGE bars
     Canvas c(width, height);
     if (!c.Ok()) return false;
     constexpr uint32_t kLabel = 0x9FB4C8, kValue = 0xFFFFFF, kAhead = 0x52E07A, kBehind = 0xFF5A52, kGold = 0xFFC83C;
     const uint32_t accent = side ? 0x3C8CFF : 0xFF4646;                 // the sides' own colours in this game's HUD
     c.Box(0, 0, width, height, 0x070B14, .80f);
-    c.Box(0, 0, width, u(20), accent, .30f);
+    c.Box(0, 0, width, u(19), accent, .30f);
     c.Box(side ? width - u(4) : 0, 0, side ? width : u(4), height, accent, 1);
     using frame_data::Contact;
     using frame_data::Level;
@@ -218,29 +219,28 @@ bool Paint(int side, int outH, std::vector<uint32_t>& pixels, int& width, int& h
     const auto badge = [&](const char* text, uint32_t rgb) { right -= c.Text(right, u(2), u(12), true, rgb, text, 2) + u(12); };
     if (p.contact == Contact::Counter) badge("COUNTER HIT", kGold);
     if (p.punish) badge("PUNISH", kGold);
-    if (p.contact == Contact::Hit && !p.punish) badge("HIT", kValue);
+    if (p.hits > 1) badge((std::to_string(p.hits) + " HITS").c_str(), kValue);
+    else if (p.contact == Contact::Hit && !p.punish) badge("HIT", kValue);
     if (p.contact == Contact::Block) badge("BLOCKED", kLabel);
 
-    const auto cell = [&](int col, int row, const char* label, const std::string& value) {
-        const int x = u(12.f + col * 104), y = u(25.f + row * 38);
-        c.Text(x, y, u(10), false, kLabel, label);
-        c.Text(x, y + u(11), u(17), true, kValue, value);
+    const auto cell = [&](float at, const char* label, const std::string& value) {
+        c.Text(u(at), u(26), u(10), false, kLabel, label);
+        c.Text(u(at), u(39), u(18), true, kValue, value);
     };
-    static const char* const kLevels[] = { "-", "HIGH", "MID", "LOW", "SPECIAL LOW", "OTHER" };
+    static const char* const kLevels[] = { "-", "HIGH", "MID", "LOW", "S.LOW", "OTHER" };
     const bool any = p.startup > 0;
-    cell(0, 0, "STARTUP", any ? "i" + std::to_string(p.startup) : "-");
-    cell(1, 0, "ACTIVE", !any ? "-" : p.activeEnd > p.startup ? std::to_string(p.startup) + "-" + std::to_string(p.activeEnd) : std::to_string(p.startup));
-    cell(0, 1, "DAMAGE", p.hitDamage ? std::to_string(p.hitDamage) + (p.comboDamage > p.hitDamage ? " / " + std::to_string(p.comboDamage) : "") : "-");
+    cell(12, "STARTUP", any ? "i" + std::to_string(p.startup) : "-");
+    cell(80, "ACTIVE", !any ? "-" : p.activeEnd > p.startup ? std::to_string(p.startup) + "-" + std::to_string(p.activeEnd) : std::to_string(p.startup));
+    cell(152, "LEVEL", kLevels[int(p.level)]);
+    cell(224, "DAMAGE", p.hitDamage ? std::to_string(p.hitDamage) + (p.hits > 1 ? " / " + std::to_string(p.comboDamage) : "") : "-");
     char metres[16];
     std::snprintf(metres, sizeof(metres), "%.1f m", p.metres);
-    cell(1, 1, "DISTANCE", metres);
+    cell(314, "DISTANCE", metres);
 
-    // the advantage, large, with the hit level over it
-    const int mid = u(272);
-    c.Text(mid, u(25), u(11), true, kLabel, kLevels[int(p.level)], 1);
+    const int mid = u(424);
     const uint32_t rgb = !p.hasAdvantage || !p.advantage ? kValue : p.advantage > 0 ? kAhead : kBehind;
-    c.Text(mid, u(36), u(34), true, rgb, !p.hasAdvantage ? "-" : (p.advantage > 0 ? "+" : "") + std::to_string(p.advantage), 1);
-    c.Text(mid, u(80), u(11), true, p.knockdown ? kGold : kLabel, p.knockdown ? "KNOCKDOWN" : "ADVANTAGE", 1);
+    c.Text(mid, u(17), u(34), true, rgb, !p.hasAdvantage ? "-" : (p.advantage > 0 ? "+" : "") + std::to_string(p.advantage), 1);
+    c.Text(mid, u(57), u(11), true, p.knockdown ? kGold : kLabel, p.knockdown ? "KNOCKDOWN" : "ADVANTAGE", 1);
     pixels = std::move(c.Pixels());
     return true;
 }

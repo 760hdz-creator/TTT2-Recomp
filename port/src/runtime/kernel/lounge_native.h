@@ -17,6 +17,7 @@ void DeviceLost();
 #else
 namespace lounge_native {                                 // Linux: the lounge is its menu list
 template <class... A> bool Draw(A&&...) { return false; }
+template <class... A> void ShotOf(A&&...) {}
 inline void DeviceLost() {}
 } // namespace lounge_native
 #endif
