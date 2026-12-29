@@ -467,6 +467,25 @@ PPC_FUNC(sub_824F5458)
     __imp__sub_824F5458(ctx, base);
     RollbackNotePoolThreadExit(job);
 }
+// The start of the wait for a pool job (state +144: 2 handed over): it spins while the handshake word (*[job+128]) is 1, and
+// sub_824F58B8 then waits by entering the job's lock (+24). The thread takes the work (word 2) a few instructions before it
+// enters that lock and says so (word 3). MEASURED 2026-12-29 (an online fight froze at a K.O.): the thread was held up in
+// between, so the main thread got through the lock first, took the job for done and handed over the next one while holding
+// the physics world's lock, which the thread needed for the job it had not begun: both waited for good. So the thread has to
+// have the lock (word 3), or be done (4), before the wait goes on.
+extern "C" PPC_FUNC(__imp__sub_824F5798);
+PPC_FUNC(sub_824F5798)
+{
+    const uint32_t job = ctx.r3.u32, state = GRead32(base, job + 144);
+    __imp__sub_824F5798(ctx, base);
+    if (!state) return;
+    const uint32_t word = GRead32(base, job + 128);
+    const volatile uint32_t& handshake = *reinterpret_cast<const volatile uint32_t*>(base + word);
+    for (uint32_t i = 0; handshake == __builtin_bswap32(2); ++i)
+        if (i < 64) YieldProcessor();
+        else std::this_thread::yield();
+}
+
 extern "C" PPC_FUNC(__imp__sub_824F58B8);
 PPC_FUNC(sub_824F58B8)
 {
