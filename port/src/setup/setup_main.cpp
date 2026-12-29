@@ -30,6 +30,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 #include <objbase.h>
 #include <uxtheme.h>
 #include <wincodec.h>
@@ -68,6 +69,8 @@ static const wchar_t kImageName[]    = L"game\\tekken.img";
 struct InstallJob {
     HWND         dlg = nullptr;
     std::wstring iso, tu, dest, dlc;            // dlc: optional (a folder or one package)
+    bool         askToClose = false;            // an update may ask to close a copy of the game that still runs
+    bool         closeGame = false;             // or close it without asking (/update <folder> /close)
     bool         dlcOnly = false;               // no disc image and title update: add the DLC to an install
     bool         scDesktop = true, scStartMenu = true;
     int          dlcInstalled = 0;
@@ -332,6 +335,118 @@ static bool ReadWhole(const std::wstring& path, std::vector<uint8_t>& out) {
     return ok;
 }
 
+static void MakeShortcuts(const InstallJob* job) {
+    const std::wstring game = job->dest + L"\\" + kGameExeName;
+    if (job->scDesktop) {
+        std::wstring d = KnownDir(FOLDERID_Desktop);
+        if (!d.empty()) MakeShortcut(d + L"\\" + kShortcut, game, job->dest, game);
+    }
+    if (job->scStartMenu) {
+        const std::wstring s = StartMenu(), launcher = job->dest + L"\\" + kLauncherExe;
+        if (!s.empty()) MakeShortcut(s + L"\\" + kShortcut, game, job->dest, game);
+        if (!s.empty()) MakeShortcut(s + L"\\" + kLauncherLink, launcher, job->dest, launcher);
+    }
+}
+
+// ---------------------------------------------------------------- an install the player points at
+
+static bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// The folder to update for the one the player chose: the install folder, the game folder inside it, or the folder
+// the install folder is in. Empty, with `why`, when it cannot be used. A game folder without the port's own files is
+// enough (the update writes those), but then it must be alone in its folder: that folder becomes the install, and
+// the uninstaller deletes an install whole.
+static std::wstring InstallFromChosen(std::wstring dir, std::wstring& why) {
+    while (dir.size() > 3 && dir.back() == L'\\') dir.pop_back();
+    if (!Exists(dir + L"\\" + kImageName)) {
+        if (Exists(dir + L"\\tekken.img")) dir.resize(dir.find_last_of(L'\\'));
+        else if (Exists(dir + L"\\" + kFolderName + L"\\" + kImageName)) dir += std::wstring(L"\\") + kFolderName;
+        else {
+            why = L"No installed game files were found in:\n" + dir + L"\n\nChoose the folder the game was installed in. It holds "
+                  L"a folder named \"game\" with tekken.img and the data files in it. Files copied straight from a disc are "
+                  L"not enough.";
+            return {};
+        }
+    }
+    const std::wstring game = dir + L"\\game";
+    int archives = 0;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((game + L"\\data???.bin").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do { if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) ++archives; } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (archives < 42 || !Exists(game + L"\\nrfo.bin") || !Exists(game + L"\\update\\data100.bin") ||
+        !Exists(game + L"\\update\\data100.ofs")) {
+        why = L"Some game files are missing in:\n" + game + L"\n\nFound " + std::to_wstring(archives) + L" of 42 data files. "
+              L"A full install with the disc image and title update is needed.";
+        return {};
+    }
+    if (LooksLikeInstall(dir)) return dir;
+    bool alone = dir.size() > 3;                          // never a drive's root
+    h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (wcscmp(fd.cFileName, L".") && wcscmp(fd.cFileName, L"..") && _wcsicmp(fd.cFileName, L"game")) alone = false;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (alone) return dir;
+    why = L"The game files are complete, but there are other files next to the \"game\" folder in:\n" + dir +
+          L"\n\nMake a new empty folder, move the \"game\" folder into it, then choose the new folder.";
+    return {};
+}
+
+// ---------------------------------------------------------------- a copy of the game that still runs
+
+static bool FileId(const wchar_t* path, BY_HANDLE_FILE_INFORMATION& info) {
+    HANDLE h = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    const bool ok = GetFileInformationByHandle(h, &info);
+    CloseHandle(h);
+    return ok;
+}
+
+// The processes started from this very file. The game's Steam helper is one too: before 0.2.20 it could stay behind
+// after the game closed, with no window, and keep the file in use.
+static std::vector<HANDLE> ProcessesOf(const std::wstring& exe, DWORD access) {
+    std::vector<HANDLE> out;
+    BY_HANDLE_FILE_INFORMATION want = {}, is = {};
+    if (!FileId(exe.c_str(), want)) return out;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return out;
+    PROCESSENTRY32W e = { sizeof e };
+    for (BOOL more = Process32FirstW(snap, &e); more; more = Process32NextW(snap, &e)) {
+        if (_wcsicmp(e.szExeFile, kGameExeName)) continue;
+        HANDLE p = OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
+        if (!p) continue;
+        wchar_t path[1024]; DWORD n = 1024;
+        if (QueryFullProcessImageNameW(p, 0, path, &n) && FileId(path, is) && is.dwVolumeSerialNumber == want.dwVolumeSerialNumber &&
+            is.nFileIndexHigh == want.nFileIndexHigh && is.nFileIndexLow == want.nFileIndexLow) out.push_back(p);
+        else CloseHandle(p);
+    }
+    CloseHandle(snap);
+    return out;
+}
+
+static void CloseRunningGame(const std::wstring& exe) {
+    for (HANDLE p : ProcessesOf(exe, PROCESS_TERMINATE | SYNCHRONIZE)) {
+        if (TerminateProcess(p, 0)) WaitForSingleObject(p, 5000);
+        CloseHandle(p);
+    }
+}
+
+// 0, or why this file cannot be replaced now. A read-only file (a copied or restored folder) is made writable.
+static DWORD CannotReplace(const std::wstring& path) {
+    const DWORD attr = GetFileAttributesW(path.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES) return 0;
+    if (attr & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(path.c_str(), attr & ~FILE_ATTRIBUTE_READONLY);
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return GetLastError();
+    CloseHandle(h);
+    return 0;
+}
+
 // ---------------------------------------------------------------- the update worker
 //
 // An update replaces only the files this installer carries (the port's exe and DLLs, the readme)
@@ -342,18 +457,37 @@ static bool ReadWhole(const std::wstring& path, std::vector<uint8_t>& out) {
 static bool RunUpdate(InstallJob* job) {
     std::string err;
     job->Set(5, L"Checking the installed game\x2026");
-    if (!LooksLikeInstall(job->dest))
-        return Fail(job, L"No installed copy of the game was found in that folder.");
+    std::wstring why;
+    const std::wstring dest = InstallFromChosen(job->dest, why);
+    if (dest.empty()) return Fail(job, why);
+    job->dest = dest;
     std::vector<uint8_t> image;
     if (!ReadWhole(job->dest + L"\\" + kImageName, image) || Sha1Hex(image.data(), image.size()) != kImageSha1)
         return Fail(job, L"The installed game files do not match this version. Run a full install instead.");
 
-    // A running game holds its exe: nothing can be replaced until it is closed.
+    // A running game holds its exe: nothing can be replaced until it is closed. Other things can hold it too.
     const std::wstring game = job->dest + L"\\" + kGameExeName;
-    HANDLE h = CreateFileW(game.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_NOT_FOUND)
-        return Fail(job, L"The game is running. Close it, then update again.");
-    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    DWORD held = CannotReplace(game);
+    if (held) {
+        const std::vector<HANDLE> running = ProcessesOf(game, 0);
+        for (HANDLE p : running) CloseHandle(p);
+        if (!running.empty()) {
+            if (!job->closeGame && !(job->askToClose &&
+                MessageBoxW(job->dlg, L"The game is still running, maybe in the background with no window.\n\nClose it now and "
+                            L"continue? A match or a save in progress is lost.", kAppName, MB_YESNO | MB_ICONWARNING) == IDYES))
+                return Fail(job, L"The game is running. Close it, then update again. If you see no window, end \"" +
+                                 std::wstring(kGameExeName) + L"\" in Task Manager.");
+            CloseRunningGame(game);
+        }
+        // an antivirus looking at the file, or a process on its way out, lets go within seconds
+        for (int i = 0; i < 20 && (held = CannotReplace(game)) != 0; ++i) Sleep(250);
+        if (held)
+            return Fail(job, L"Windows did not let the installer replace this file (error " + std::to_wstring(held) + L"):\n" + game +
+                             (held == ERROR_ACCESS_DENIED
+                                  ? L"\n\nAn antivirus or Windows' \"Controlled folder access\" may be blocking it, or your account may "
+                                    L"not write to this folder."
+                                  : L"\n\nAnother program is using it. Restart the PC, then update again before starting the game."));
+    }
 
     job->Set(20, L"Writing the new version\x2026");
     const std::wstring staging = job->dest + L"\\update.tmp";
@@ -371,6 +505,7 @@ static bool RunUpdate(InstallJob* job) {
         // a file in a folder of its own (the Fighting Lounge's level, lounge\environments\...): new with this version
         if (const size_t slash = to.find_last_of(L'\\'); slash != std::wstring::npos && slash > job->dest.size())
             MakeDirs(to.substr(0, slash));
+        CannotReplace(to);                                // makes a read-only one writable
         if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             DeleteTree(staging);
             return Fail(job, L"Could not replace " + to.substr(job->dest.size() + 1) +
@@ -676,16 +811,7 @@ static bool RunInstall(InstallJob* job) {
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     const std::wstring uninst = job->dest + L"\\" + kUninstallExe;
     CopyFileW(self, uninst.c_str(), FALSE);
-    const std::wstring game = job->dest + L"\\" + kGameExeName;
-    if (job->scDesktop) {
-        std::wstring d = KnownDir(FOLDERID_Desktop);
-        if (!d.empty()) MakeShortcut(d + L"\\" + kShortcut, game, job->dest, game);
-    }
-    if (job->scStartMenu) {
-        const std::wstring s = StartMenu(), launcher = job->dest + L"\\" + kLauncherExe;
-        if (!s.empty()) MakeShortcut(s + L"\\" + kShortcut, game, job->dest, game);
-        if (!s.empty()) MakeShortcut(s + L"\\" + kLauncherLink, launcher, job->dest, launcher);
-    }
+    MakeShortcuts(job);
 
     job->Set(99, L"Registering with Add or remove programs\x2026");
     Register(job->dest);
@@ -1453,7 +1579,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
         CoUninitialize();
         return ok ? 0 : 1;
     }
-    // /update [install folder]: update an existing install with no UI (the folder Add or remove
+    // /update [install folder] [/close]: update an existing install with no UI (the folder Add or remove
     // programs names when none is given), logging next to the exe like /silent.
     if (!amUninstaller && HasArg(cmdline, L"/update")) {
         int argc = 0;
@@ -1461,11 +1587,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
         std::wstring dest;
         for (int i = 1; i < argc; ++i)
             if (_wcsicmp(argv[i], L"/update") == 0) {
-                if (i + 1 < argc) dest = argv[i + 1];
+                if (i + 1 < argc && argv[i + 1][0] != L'/') dest = argv[i + 1];
                 break;
             }
         if (argv) LocalFree(argv);
         if (dest.empty()) dest = ExistingInstall();
+        g_job.closeGame = HasArg(cmdline, L"/close");
         InitializeCriticalSection(&g_job.lock);
         g_job.dlg = nullptr;
         g_job.dest = dest;
@@ -1508,38 +1635,73 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
         if (HasArg(cmdline, L"/quiet")) { DoUninstall(nullptr); rc = 0; }
         else rc = DialogBoxParamW(inst, MAKEINTRESOURCEW(IDD_UNINSTALL), nullptr, UninstallProc, 0) == 1 ? 0 : 1;
     } else {
-        // Already installed: offer to update just the port's files (no disc or title update needed).
-        const std::wstring existing = ExistingInstall();
-        int choice = IDNO;
-        if (!existing.empty()) {
-            const std::wstring have = RegString(L"DisplayVersion");
-            const std::wstring ask = std::wstring(kAppName) + L" " + (have.empty() ? L"" : have + L" ") +
-                L"is installed in:\n" + existing + L"\n\nUpdate it to version " TTT2_VERSION_W L"? Only the port's own "
-                L"files are replaced, so your disc image and title update are not needed, and saved games, "
-                L"profiles and settings are kept.\n\nYes: update\nNo: full reinstall (disc image and title update "
-                L"needed)\nCancel: quit";
-            choice = MessageBoxW(nullptr, ask.c_str(), kAppName, MB_YESNOCANCEL | MB_ICONQUESTION);
-        }
-        if (choice == IDCANCEL) {
-            rc = 0;
-        } else if (choice == IDYES) {
-            InitializeCriticalSection(&g_job.lock);
+        // Already installed, where the registry says or where the player says: offer to update just the port's files
+        // (no disc or title update needed).
+        InitializeCriticalSection(&g_job.lock);
+        for (bool again = true; again;) {
+            again = false;
+            const std::wstring existing = ExistingInstall();
+            enum { Update = 100, Choose, Full };
+            int choice = 0;
+            {
+                const std::wstring have = RegString(L"DisplayVersion");
+                const std::wstring text = existing.empty() ? std::wstring(L"No installed copy was found on this PC.")
+                    : (have.empty() ? std::wstring(L"The game") : L"Version " + have) + L" is installed in:\n" + existing;
+                const std::wstring update = L"Update to version " TTT2_VERSION_W L"\nNo disc image needed. Saved games, profiles and "
+                                            L"settings are kept.";
+                const std::wstring full = std::wstring(existing.empty() ? L"Install the game" : L"Full reinstall") +
+                                          L"\nNeeds your disc image and Title Update 3.";
+                std::vector<TASKDIALOG_BUTTON> buttons;
+                if (!existing.empty()) buttons.push_back({ Update, update.c_str() });
+                else buttons.push_back({ Full, full.c_str() });
+                buttons.push_back({ Choose, existing.empty()
+                    ? L"I already have the installed game files\nChoose their folder. No disc image needed."
+                    : L"Update a copy in another folder\nChoose the folder with your installed game files. No disc image needed." });
+                if (!existing.empty()) buttons.push_back({ Full, full.c_str() });
+                TASKDIALOGCONFIG c = { sizeof c };
+                c.hInstance = inst;
+                c.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+                c.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+                c.pszWindowTitle = kAppName;
+                c.pszMainInstruction = L"What do you want to do?";
+                c.pszContent = text.c_str();
+                c.cButtons = (UINT)buttons.size();
+                c.pButtons = buttons.data();
+                c.nDefaultButton = buttons.front().nButtonID;
+                if (FAILED(TaskDialogIndirect(&c, &choice, nullptr, nullptr))) choice = existing.empty() ? Full : Update;
+            }
+            if (choice == Full) {
+                DeleteCriticalSection(&g_job.lock);       // the install window makes its own
+                rc = (int)DialogBoxParamW(inst, MAKEINTRESOURCEW(IDD_MAIN), nullptr, MainProc, 0);
+                break;
+            }
+            if (choice != Update && choice != Choose) break;
+            std::wstring dest = existing;
+            if (choice == Choose) {
+                dest = PickFolder(nullptr, L"Choose the folder with your installed game files");
+                if (dest.empty()) { again = true; continue; }
+            }
             g_job.dlg = nullptr;
-            g_job.dest = existing;
+            g_job.dest = dest;
+            g_job.error.clear();
+            g_job.askToClose = true;
             HCURSOR old = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
             const bool ok = RunUpdate(&g_job);
             SetCursor(old);
             if (ok) {
+                dest = g_job.dest;
+                // registered at a new place: the shortcuts go there too
+                if (_wcsicmp(dest.c_str(), existing.c_str()) && !_wcsicmp(RegString(L"InstallLocation").c_str(), dest.c_str()))
+                    MakeShortcuts(&g_job);
                 const std::wstring msg = std::wstring(kAppName) + L" is updated to version " TTT2_VERSION_W L".\n\nPlay now?";
                 if (MessageBoxW(nullptr, msg.c_str(), kAppName, MB_YESNO | MB_ICONINFORMATION) == IDYES)
-                    ShellExecuteW(nullptr, L"open", (existing + L"\\" + kGameExeName).c_str(), nullptr, existing.c_str(), SW_SHOWNORMAL);
+                    ShellExecuteW(nullptr, L"open", (dest + L"\\" + kGameExeName).c_str(), nullptr, dest.c_str(), SW_SHOWNORMAL);
                 rc = 1;
             } else {
                 MessageBoxW(nullptr, g_job.error.c_str(), kAppName, MB_ICONERROR);
                 rc = 0;
+                again = true;
             }
-        } else {
-            rc = (int)DialogBoxParamW(inst, MAKEINTRESOURCEW(IDD_MAIN), nullptr, MainProc, 0);
         }
     }
     CoUninitialize();

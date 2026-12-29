@@ -96,3 +96,10 @@ holds the dev saves and test save roots.
   info" -> "Run anyway").
 - Not done: a real UAC/GUI install into Program Files (registry entry, shortcuts) - the probe
   cannot write HKLM; the user's own run of ttt2_setup.exe covers it.
+
+## Updating a copy in another folder
+
+The start dialog also takes a folder the player chooses (`InstallFromChosen`): the install folder, its `game` folder, or the folder around it.
+A complete `game` folder is enough, but only when it is alone in its folder, because the uninstaller deletes an install whole.
+A copy of the game that still runs from that folder is named as such and closed if the player agrees (`/update <folder> /close` does not ask).
+A read-only file is made writable, and any other reason a file cannot be replaced is shown with its Windows error number.
