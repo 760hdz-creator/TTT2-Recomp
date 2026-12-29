@@ -41,6 +41,7 @@ constexpr uint32_t kContextGameType = 0x800A;                  // X_CONTEXT_GAME
 // GAME_TYPE 1 for Player Match.
 inline bool IsPlayerMatchHost(const mm::SessionRecord& r)
 {
+    if (r.ultimate) return false;                 // ULTIMATE ONLINE: a friend's game may not have the fighters, or not know the mode
     if (!(r.flags & kFlagHost) || (r.flags & kFlagArbitration) || !(r.maxPublic + r.maxPrivate)) return false;
     for (const mm::Context& c : r.contexts)
         if (c.id == kContextGameType && c.value == 0) return false;

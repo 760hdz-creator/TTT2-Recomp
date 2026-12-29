@@ -13,6 +13,7 @@
 // players - its own and the opponent's - before XSessionEnd.
 // The views, their columns and how each column keeps its value are the game's own Xbox LIVE configuration
 // (server/internal/stats/views.go, generated from it).
+#include "ultimate_online.h"
 #include "live_stats.h"
 #include "community_net.h"
 #include "kernel_shared.h"
@@ -330,6 +331,12 @@ void Write(uint8_t* base, uint32_t buffer, uint32_t length, uint64_t sessionId)
         }
         text += "}";
         out.push_back(std::move(w));
+    }
+    if (ultimate::Mode() || ultimate::Room())
+    {
+        // A server's records are the game's own roster's
+        std::fprintf(stderr, "[stats] XSessionWriteStats: an ULTIMATE ONLINE match, kept off the server\n");
+        return 0;
     }
     const std::shared_ptr<community::Client> server = StatsServer();
     const std::string saved = server ? std::string() : server_list::Current();

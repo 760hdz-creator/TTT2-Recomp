@@ -27,7 +27,7 @@ bool Send(uint64_t peer, bool reliable, const void* data, size_t size);
 // searchers of the same port protocol version.
 void PublishLobby(uint64_t sessionId, const std::vector<uint8_t>& record);
 void RemoveLobby(uint64_t sessionId);
-std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs);
+std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs, uint32_t ultimate = 0);   // ultimate: ULTIMATE ONLINE's of this fingerprint
 // A friend's "Join Game" (GameLobbyJoinRequested_t): the lobby's record, once.
 bool TakeJoinRequest(std::vector<uint8_t>& record);
 // The room's Friend Invite: the player's online friends (those in this game first, then by name; at most 200), and an
@@ -75,7 +75,7 @@ uint64_t LocalId();
 bool Send(uint64_t peer, bool reliable, const void* data, size_t size);
 void PublishLobby(uint64_t sessionId, const std::vector<uint8_t>& record);
 void RemoveLobby(uint64_t sessionId);
-std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs, bool pair);   // pair: PAIR PLAY's lobbies only
+std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs, bool pair, uint32_t ultimate);   // pair: PAIR PLAY's lobbies only
 bool TakeJoinRequest(std::vector<uint8_t>& record);
 void VoiceSetHandlers(const VoiceHandlers& handlers);
 void FastSend(bool on);

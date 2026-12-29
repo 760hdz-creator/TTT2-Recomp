@@ -22,6 +22,7 @@
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
+#include "ultimate_online.h"
 #include <cstring>
 #include <algorithm>
 #include <map>
@@ -117,6 +118,7 @@ void Publish(const Session& s)
         r.netcode = mm::kNetcodeKnown | uint32_t(display_settings::GetNetcode()) | uint32_t(display_settings::GetCustomDelay()) << 8 |
                     uint32_t(display_settings::GetCustomRollback()) << 16;
     if (online2v2::PairMode()) r.netcode |= mm::kPairRoom;
+    if (ultimate::Mode()) r.ultimate = ultimate::Fingerprint();
     mm::Publish(r);
 }
 
@@ -341,13 +343,14 @@ uint32_t Search(uint8_t* base, uint32_t b)
     uint64_t onlyHost = plan.kind == ranked::SearchPlan::Join ? plan.peer : 0;
     auto list = [&] {
         found.clear();
-        for (mm::SessionRecord& r : mm::List(64, filters, true))
+        for (mm::SessionRecord& r : mm::List(64, filters, true, ultimate::Mode() ? ultimate::Fingerprint() : 0))
         {
             if (found.size() >= numResults) break;
             if (r.maxPublic <= r.filledPublic || ranked::ReservedForOther(r) || lounge::IsLoungeRecord(r) ||
                 (onlyHost && r.hostPeer != onlyHost))
                 continue;
             if (((r.netcode & mm::kPairRoom) != 0) != online2v2::PairMode()) continue;   // PAIR PLAY's and Player Match's apart
+            if (r.ultimate != (ultimate::Mode() ? ultimate::Fingerprint() : 0)) continue;                // and ULTIMATE ONLINE's
             bool match = true;
             for (const auto& [id, value] : wanted)
                 for (const mm::Context& c : r.contexts)
@@ -426,6 +429,7 @@ uint32_t SearchById(uint8_t* base, uint32_t b)
         Log("searchbyid_miss", "XSessionSearchByID(%016llX) -> not found", (unsigned long long)id);
         return X_ONLINE_E_SESSION_NOT_FOUND;
     }
+    if (!ultimate::CanJoin(r.ultimate)) return X_ONLINE_E_SESSION_NOT_FOUND;
     Log("searchbyid", "XSessionSearchByID(%016llX) -> found", (unsigned long long)id);
     return WriteResults(base, { r }, results, size);
 }
@@ -592,6 +596,19 @@ uint32_t XSessionHostNetcode()
     }
     mm::SessionRecord r;
     return joined && mm::Find(joined, r) ? r.netcode : 0;
+}
+
+// The added fighters of the room this PC joined (ultimate_online.h), 0 for an ordinary one.
+uint32_t XSessionHostUltimate()
+{
+    uint64_t joined = 0;
+    {
+        std::lock_guard l(g_mutex);
+        for (const auto& [handle, s] : g_sessions)
+            if (s.created && s.state != State::Deleted && !(s.flags & kHost) && s.id) joined = s.id;
+    }
+    mm::SessionRecord r;
+    return joined && mm::Find(joined, r) ? r.ultimate : 0;
 }
 
 // The hosted sessions' records published again (ranked_match.cpp: a rematch room's reservation ran out).

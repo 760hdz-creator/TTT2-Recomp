@@ -581,10 +581,10 @@ void RemoveLobby(uint64_t sessionId)
 // The search the game makes: PAIR PLAY's lobbies when its PAIR PLAY pages are open (online_2v2_pair.cpp) - the helper
 // is told with the request's top bit of `max`.
 constexpr uint32_t kListPair = 0x80000000u;
-std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs)
+std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs, uint32_t ultimate)
 {
     const bool pair = online2v2::PairMode();
-    if (g_inproc) return direct::ListLobbies(max, timeoutMs, pair);
+    if (g_inproc) return direct::ListLobbies(max, timeoutMs, pair, ultimate);
     std::vector<std::vector<uint8_t>> out;
     if (!g_running) { static std::atomic<int> logged{ 0 }; NoteStopped("a lobby search", logged); return out; }
     uint32_t request;
@@ -592,11 +592,12 @@ std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs)
         std::lock_guard l(g_mutex);
         request = g_nextRequest++;
     }
-    uint8_t body[12];
+    uint8_t body[16];
     Put32(body, request);
+    Put32(body + 12, ultimate);
     Put32(body + 4, uint32_t(max) | (pair ? kListPair : 0u));
     Put32(body + 8, uint32_t(timeoutMs));
-    if (!g_out.Frame(kList, body, 12)) return out;
+    if (!g_out.Frame(kList, body, 16)) return out;
     std::unique_lock l(g_mutex);
     g_cv.wait_for(l, std::chrono::milliseconds(timeoutMs + 3000), [&] { return g_lists.count(request) || !g_running; });
     const auto it = g_lists.find(request);
@@ -993,14 +994,15 @@ int RunBridge(int argc, char** argv)
             body[4] = direct::InviteToSession(Get64(p.data() + 4), Get64(p.data() + 12)) ? 1 : 0;
             g_out.Frame(kInviteResult, body, 5);
         }
-        else if (type == kList && p.size() >= 12)
+        else if (type == kList && p.size() >= 16)
         {
             const uint32_t request = Get32(p.data());
             const uint32_t maxWord = Get32(p.data() + 4);
             const int max = int(maxWord & ~kListPair), timeoutMs = int(Get32(p.data() + 8));
             const bool pair = (maxWord & kListPair) != 0;
-            std::thread([request, max, timeoutMs, pair] {
-                const auto records = direct::ListLobbies(max, timeoutMs, pair);
+            const uint32_t ultimate = Get32(p.data() + 12);
+            std::thread([request, max, timeoutMs, pair, ultimate] {
+                const auto records = direct::ListLobbies(max, timeoutMs, pair, ultimate);
                 std::vector<uint8_t> body(8);
                 Put32(body.data(), request);
                 Put32(body.data() + 4, uint32_t(records.size()));

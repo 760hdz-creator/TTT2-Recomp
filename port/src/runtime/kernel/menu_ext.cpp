@@ -16,6 +16,7 @@
 // port/tools/menu_proto.py from C:/ttt2/port/menu_override/<fnv1a>.bin instead of editing.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "ultimate_online.h"
 #include "coop_play.h"
 #include "online_2v2.h"
 #include "kernel_shared.h"
@@ -2932,6 +2933,14 @@ PPC_FUNC(sub_8237F5D0)
         return;
     }
     if (const std::string t = online2v2::PairPagesText(id); !t.empty())
+    {
+        static uint32_t buffers[2];
+        uint32_t& buffer = buffers[id == 0xB1 ? 0 : 1];
+        sysui::WriteTableText(base, buffer, 200, t);
+        ctx.r3.u64 = buffer;
+        return;
+    }
+    if (const std::string t = ultimate::PagesText(id); !t.empty())
     {
         static uint32_t buffers[2];
         uint32_t& buffer = buffers[id == 0xB1 ? 0 : 1];

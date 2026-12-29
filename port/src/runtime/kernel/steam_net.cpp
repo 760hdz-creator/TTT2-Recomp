@@ -57,10 +57,33 @@ bool PairRecord(const std::vector<uint8_t>& rec)
     const uint32_t netcode = uint32_t(rec[at]) | uint32_t(rec[at + 1]) << 8 | uint32_t(rec[at + 2]) << 16 | uint32_t(rec[at + 3]) << 24;
     return (netcode & kPairRoomBit) != 0;
 }
-const char* Protocol(bool pair) { return pair ? PairProtocol().c_str() : net::GameProtocol(); }
+// ULTIMATE ONLINE's (ultimate_online.h): "-ultimate1-" and the fingerprint of the added fighters - 0 for any other record.
+uint32_t UltimateRecord(const std::vector<uint8_t>& rec)
+{
+    auto word = [&](size_t at) { return uint32_t(rec[at]) | uint32_t(rec[at + 1]) << 8 | uint32_t(rec[at + 2]) << 16 | uint32_t(rec[at + 3]) << 24; };
+    constexpr size_t kContexts = 4 + 3 * 8 + 5 * 4 + 0x3C;       // matchmaking.cpp Serialize: the count, then (id, value)
+    if (rec.size() < kContexts + 4) return 0;
+    const uint32_t n = word(kContexts);
+    for (uint32_t i = 0; i < n && kContexts + 12 + size_t(i) * 8 <= rec.size(); ++i)
+        if (word(kContexts + 4 + i * 8) == 0x8054u) return word(kContexts + 8 + i * 8);      // mm::kUltimateContext
+    return 0;
+}
+const std::string& UltimateProtocol()
+{
+    static const std::string name = std::string(net::GameProtocol()) + "-ultimate1-";
+    return name;
+}
+std::string Protocol(bool pair, uint32_t ultimate)
+{
+    if (!ultimate) return pair ? PairProtocol() : net::GameProtocol();
+    char text[16];
+    std::snprintf(text, sizeof(text), "%08X", ultimate);
+    return UltimateProtocol() + text;
+}
 bool OurProtocol(const char* proto)
 {
-    return proto && (std::strcmp(proto, net::GameProtocol()) == 0 || PairProtocol() == proto);
+    return proto && (std::strcmp(proto, net::GameProtocol()) == 0 || PairProtocol() == proto ||
+                     UltimateProtocol().compare(0, std::string::npos, proto, (std::min)(std::strlen(proto), UltimateProtocol().size())) == 0);
 }
 constexpr int kChannel = 0;
 constexpr int kVoiceChannel = 1;                          // compressed voice, apart from the game's packets
@@ -211,7 +234,7 @@ void ReportPeers()
 void WriteLobbyData(uint64_t lobby, const std::vector<uint8_t>& record)
 {
     CSteamID id(static_cast<uint64>(lobby));
-    SteamMatchmaking()->SetLobbyData(id, "proto", Protocol(PairRecord(record)));
+    SteamMatchmaking()->SetLobbyData(id, "proto", Protocol(PairRecord(record), UltimateRecord(record)).c_str());
     SteamMatchmaking()->SetLobbyData(id, "rec", Hex(record).c_str());
 }
 
@@ -566,11 +589,11 @@ void RemoveLobby(uint64_t sessionId)
     else it->second.removed = true;                       // leave once the creation completes
 }
 
-std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs, bool pair)
+std::vector<std::vector<uint8_t>> ListLobbies(int max, int timeoutMs, bool pair, uint32_t ultimate)
 {
     std::vector<std::vector<uint8_t>> out;
     if (!g_running) return out;
-    SteamMatchmaking()->AddRequestLobbyListStringFilter("proto", Protocol(pair), k_ELobbyComparisonEqual);
+    SteamMatchmaking()->AddRequestLobbyListStringFilter("proto", Protocol(pair, ultimate).c_str(), k_ELobbyComparisonEqual);
     SteamMatchmaking()->AddRequestLobbyListDistanceFilter(k_ELobbyDistanceFilterWorldwide);
     SteamMatchmaking()->AddRequestLobbyListResultCountFilter(max);
     const SteamAPICall_t call = SteamMatchmaking()->RequestLobbyList();
@@ -723,7 +746,7 @@ uint64_t LocalId() { return 0; }
 bool Send(uint64_t, bool, const void*, size_t) { return false; }
 void PublishLobby(uint64_t, const std::vector<uint8_t>&) {}
 void RemoveLobby(uint64_t) {}
-std::vector<std::vector<uint8_t>> ListLobbies(int, int, bool) { return {}; }
+std::vector<std::vector<uint8_t>> ListLobbies(int, int, bool, uint32_t) { return {}; }
 bool TakeJoinRequest(std::vector<uint8_t>&) { return false; }
 void VoiceSetHandlers(const VoiceHandlers&) {}
 void VoiceRecord(bool) {}

@@ -13,6 +13,7 @@
 // C:/ttt2/re/srv_tools/gin_replies/<METHOD>_<path with '/' as '_'>.txt (the whole response) or .json (the body).
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "ultimate_online.h"
 #include "gin_service.h"
 #include "community_net.h"
 #include "net_transport.h"
@@ -299,7 +300,9 @@ private:
 
         std::string response, via = "here";
         const ULONGLONG asked = GetTickCount64();
-        if (Forward(request, response))
+        // ULTIMATE ONLINE's matches, ghosts and replays are not a server's (its records and other players know no added fighter)
+        const bool kept = method == "POST" && endpoint != "connect" && endpoint != "player" && (ultimate::Mode() || ultimate::Room());
+        if (!kept && Forward(request, response))
         {
             via = "the server";
             if (endpoint == "settings") KeepNews(response);

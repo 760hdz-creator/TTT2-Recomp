@@ -1271,6 +1271,33 @@ void AddPairPlayRow(Doc& d)
     items.insert(items.begin() + std::ptrdiff_t(at) + 1, std::move(row));
 }
 
+// ULTIMATE ONLINE (ultimate_online.h), the last row, so no other row's place moves: PLAYER MATCH's pages again. Grayed by
+// server_ui.cpp while no added fighters are installed. `place`: the row's, texts are named one higher.
+void AddUltimateRow(Doc& d, int place)
+{
+    Node row = d.Find("MenuItemOnline02-player-match");
+    d.Set(row, "name", "MenuItemOnline09-ultimate");
+    d.Set(row, "text", "ULTIMATE ONLINE");
+    d.Set(row, "textid", nullptr);
+    d.Set(row, "textid360", nullptr);
+    const std::string before = "00" + std::to_string(place), own = "00" + std::to_string(place + 1);
+    for (const char* stem : { "StaticOnlineMode", "StaticOnlineModeValue" })
+    {
+        size_t at = 0;
+        std::vector<Node>& list = d.ListOf((stem + before).c_str(), at);
+        Node copy = list[at];
+        d.Set(copy, "name", (stem + own).c_str());
+        d.Set(copy, "text", std::string(stem) == "StaticOnlineMode" ? "Battles with added fighters." : "");
+        d.Set(copy, "textid", nullptr);
+        d.Set(copy, "textid360", nullptr);
+        list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(copy));
+    }
+    XtalInsertArrayElements(d.Event(d.Find("MenuOnlineMenu"), "OnLoad").text, size_t(place));
+    size_t at = 0;
+    std::vector<Node>& items = d.ListOf("MenuItemOnline08-server", at);
+    items.insert(items.begin() + std::ptrdiff_t(at) + 1, std::move(row));
+}
+
 void AddServerRow(Doc& d)
 {
     Node row = d.Find("MenuItemOnline07-leaderboard");
@@ -1503,6 +1530,7 @@ void AddListFrame(Doc& d, const ListPage& page)
 
 } // namespace
 
+namespace { std::atomic<int> g_ultimatePlace{ 0 }; }
 namespace { std::atomic<bool> g_pairPlayRow{ false }, g_rematchFrames{ false }, g_pairNamesFrame{ false }, g_loungeRow{ false }; }
 bool MenuLoungeRow() { return g_loungeRow.load(); }
 bool MenuLoungeArena() { return g_loungeRow.load() && LoungeArena(); }
@@ -1511,6 +1539,7 @@ bool MenuLoungeArena() { return g_loungeRow.load() && LoungeArena(); }
 bool MenuArenaSpike() { static const bool on = [] { const char* e = std::getenv("TTT2_ARENA_SPIKE"); return e && *e == '1'; }(); return on; }
 bool MenuPairNamesFrame() { return g_pairNamesFrame.load(); }
 bool MenuPairPlayRow() { return g_pairPlayRow.load(); }
+int MenuUltimatePlace() { return g_ultimatePlace.load(); }
 bool MenuRematchFrames() { return g_rematchFrames.load(); }
 const char* RematchHelp(int choice, bool host)
 {
@@ -1612,6 +1641,8 @@ std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, st
             if (attempt("the rematch menu", [](Doc& c) { AddRematchFrames(c); })) g_rematchFrames = true;
             if (attempt("PAIR PLAY names", [](Doc& c) { AddPairNames(c); })) g_pairNamesFrame = true;
             if (attempt("PAIR PLAY row", [](Doc& c) { AddPairPlayRow(c); })) g_pairPlayRow = true;
+            const int place = g_pairPlayRow ? 8 : 7;
+            if (attempt("ULTIMATE ONLINE row", [place](Doc& c) { AddUltimateRow(c, place); })) g_ultimatePlace = place;
         }
         else if (practice) AddPracticeRows(d);
         else Edit(d, lists, note);

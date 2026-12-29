@@ -30,6 +30,8 @@
 #include "kernel_shared.h"
 #include "online_2v2.h"
 #include "save_store.h"
+#include "ultimate_online.h"
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -57,8 +59,9 @@ ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL
 ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
 ORIGINAL(sub_8225D460); ORIGINAL(sub_82371D80); ORIGINAL(sub_8258CAE8); ORIGINAL(sub_8258CFE0);
 ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
-ORIGINAL(sub_8263C598); ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
+ORIGINAL(sub_8227CFC0); ORIGINAL(sub_8235E660); ORIGINAL(sub_8263C598); ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
 ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
+PPC_EXTERN_FUNC(sub_82653478);   // a side of the match (gin_trace.cpp)
 PPC_EXTERN_FUNC(sub_82276760);   // is a fighter selectable (classic_offline.cpp)
 PPC_EXTERN_FUNC(sub_82535D48);   // vector of 12-byte rows: append(vector, &row)
 PPC_EXTERN_FUNC(sub_82A827F8);   // resource by key: (list, &key) -> {data, ...}
@@ -90,7 +93,7 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString; std::vector<Colour> colours; Voice voice; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 bool g_registered = false;
@@ -156,7 +159,7 @@ void Load(uint8_t* base)
             if (GRead32(base, kRecords + kRecordSize * r) == uint32_t(from) && GRead32(base, kRecords + kRecordSize * r + kInUse) == 1)
                 record = r;
         const uint32_t k = uint32_t(g_fighters.size());
-        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), {}, {} };
+        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), sex, {}, {} };
         if (record == kRecordCount || !n.records || !n.codeString) continue;
         for (uint32_t s = 0; s < kSlots; ++s)
         {
@@ -246,10 +249,11 @@ const Fighter* ById(uint8_t* base, uint32_t id)
     return id - kFirstId < all.size() ? &all[id - kFirstId] : nullptr;
 }
 
-// Online, or on the way there. A search has no session until it has found or made one, so the kind of the match counts as
+// Online outside ULTIMATE ONLINE (ultimate_online.h), or on the way there. A search has no session until it has found or made one, so the kind of the match counts as
 // well (mode manager +448: 16, 17 and 24 are the online ones), and the game's mode (32 a room's, 33 a search's).
 bool Online(uint8_t* base)
 {
+    if (ultimate::Room()) return false;
     if (XSessionAnyActive()) return true;
     const uint32_t now = online2v2::CurrentMode();
     if (now == 32 || now == 33) return true;
@@ -410,6 +414,68 @@ void Answer(PPCContext& ctx, uint8_t* base, const Fighter* f, PPCFunc* original)
 } // namespace
 
 bool Active() { return !g_fighters.empty(); }
+
+// Two PCs compute the same fight only with the same fighters under the same ids, the same files behind them and the same
+// rules here (kRules: one more whenever a change in this file changes what happens in a fight). Looks, voices and pictures
+// do not count. The files are read as they are stored in the update archive: data100.ofs is chunks {size, tag, ..}, "ofsi"
+// {key, word} per file and "ofsd" one offset per file and the end, into data100.bin from 0x100.
+static uint32_t Compute()
+{
+    constexpr uint32_t kRules = 1;
+    uint64_t hash = 0xCBF29CE484222325ull;
+    auto add = [&hash](const void* data, size_t size) {
+        for (size_t i = 0; i < size; ++i) hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001B3ull;
+    };
+    const std::string at = std::string(GameFilesRoot()) + "/update/data100";
+    std::vector<uint8_t> index;
+    if (FILE* f = std::fopen((at + ".ofs").c_str(), "rb"))
+    {
+        uint8_t block[4096];
+        for (size_t n; (n = std::fread(block, 1, sizeof block, f)) != 0;) index.insert(index.end(), block, block + n);
+        std::fclose(f);
+    }
+    auto word = [&index](size_t p) { return p + 4 <= index.size() ? uint32_t(index[p]) << 24 | uint32_t(index[p + 1]) << 16 | uint32_t(index[p + 2]) << 8 | index[p + 3] : 0u; };
+    size_t names = 0, offsets = 0;
+    uint32_t count = 0;
+    for (size_t p = 0; p + 8 <= index.size() && word(p) >= 8; p += word(p))
+        if (word(p + 4) == 0x6F667369) { names = p + 8; count = (word(p) - 8) / 8; }              // "ofsi"
+        else if (word(p + 4) == 0x6F667364) offsets = p + 8;                                      // "ofsd"
+    FILE* data = std::fopen((at + ".bin").c_str(), "rb");
+    auto file = [&](uint32_t key) {
+        uint32_t size = 0;
+        std::vector<uint8_t> bytes;
+        for (uint32_t i = 0; data && names && offsets && i < count; ++i)
+        {
+            if (word(names + 8 * i) != key) continue;
+            const uint32_t from = word(offsets + 4 * i), to = word(offsets + 4 * i + 4) & ~15u, tail = from & 15, start = from & ~15u;
+            size = to < start ? 0 : tail ? (std::max)(to - start, 16u) - 16 + tail : to - start;
+            bytes.resize(size);
+            if (_fseeki64(data, 0x100 + int64_t(start), SEEK_SET) || std::fread(bytes.data(), 1, size, data) != size) bytes.clear();
+            break;
+        }
+        add(&size, sizeof size);
+        add(bytes.data(), bytes.size());
+        return !bytes.empty();
+    };
+    add(&kRules, sizeof kRules);
+    for (const Fighter& f : g_fighters)
+    {
+        const std::string line = f.code + " " + f.donor + " " + std::to_string(f.id) + " " + std::to_string(f.sex);
+        add(line.c_str(), line.size() + 1);
+        for (const char* name : { ".moveset", ".motion", ".mvl", ".bon", ".mop", ".xml", ".havok.xml" })
+            if (!file(Key(f.code + name))) std::fprintf(stderr, "[fighters] %s%s is not in the update archive\n", f.code.c_str(), name);
+    }
+    if (data) std::fclose(data);
+    const uint32_t folded = uint32_t(hash) ^ uint32_t(hash >> 32);
+    return folded ? folded : 1;
+}
+
+uint32_t Fingerprint()
+{
+    if (g_fighters.empty()) return 0;
+    static const uint32_t value = Compute();
+    return value;
+}
 
 bool Has(uint8_t* base, uint32_t id) { return ById(base, id) || (t_pick && id == t_pick->donorId); }
 
@@ -1177,6 +1243,41 @@ void added_fighters::SideIds(uint8_t* base, uint32_t at, uint32_t side)   // (fr
         if (const uint32_t record = Record(base, GRead32(base, mode + 432 + 4 * (side + 2 * m))))
             if (const Fighter* f = ById(base, GRead32(base, record + kId))) Fill(base, at, m, *f, true);
     }
+}
+
+// Online nothing has the records yet: the byte of a side is what is sent to the other PC, and what came from there (whole
+// words) is written to the byte the same way. Each time the id is put back right after the game wrote 62.
+static void PutId(const PPCContext& ctx, uint8_t* base, uint32_t side, uint32_t m, uint32_t id, bool own)
+{
+    const Fighter* f = ById(base, id);
+    const uint32_t match = f && side < 2 && m < 2 ? GRead32(base, 0x82E6C5A8) : 0, sides = match ? GRead32(base, match + 256) : 0;
+    if (!sides || Online(base)) return;
+    PPCContext c = ctx;
+    c.r1.u32 = (ctx.r1.u32 - 256) & ~15u;
+    c.r3.u64 = sides;
+    c.r4.u64 = side;
+    sub_82653478(c, base);
+    if (!c.r3.u32) return;
+    if (own) Fill(base, c.r3.u32, m, *f, true);
+    else GWrite8(base, c.r3.u32 + 640 + 4288 * m, uint8_t(id));
+}
+
+PPC_FUNC(sub_8227CFC0)                                    // a pick is made: (select side, record, costume, sound)
+{
+    const uint32_t from = ctx.r3.u32, m = GRead32(base, from + 340), record = Record(base, ctx.r4.u32), side = GRead32(base, from + 320);
+    __imp__sub_8227CFC0(ctx, base);
+    if (record) PutId(ctx, base, side, m, GRead32(base, record + kId), true);
+}
+
+// (side, name plate), called right after a side got the ids of the exchange: sub_826689C8, r29 what that PC sent, and
+// sub_82614808, r29 the session with this PC's own.
+PPC_FUNC(sub_8235E660)
+{
+    const uint32_t from = uint32_t(ctx.lr), side = ctx.r3.u32, r29 = ctx.r29.u32;
+    __imp__sub_8235E660(ctx, base);
+    if (g_fighters.empty()) return;
+    const uint32_t ids = from > 0x826689C8 && from < 0x82668C84 ? r29 : from > 0x82614808 && from < 0x82614A70 ? r29 + 8444 : 0;
+    for (uint32_t m = 0; ids && m < 2; ++m) PutId(ctx, base, side, m, GRead32(base, ids + 4 * m), false);
 }
 
 // After a fight each member's results go to the profile's row of its id, 76 bytes each from +9216. There are 63 rows and

@@ -13,6 +13,7 @@
 //
 // Tests: TTT2_SERVER=<address> (TTT2_SERVER_PASSWORD) starts with that server as the network, unsaved.
 #include "server_ui.h"
+#include "added_fighters.h"
 #include "menu_doc.h"
 #include "online_2v2.h"
 #include "community_net.h"
@@ -951,6 +952,13 @@ bool Enabled()
     return on;
 }
 
+namespace { std::mutex g_toldMutex; std::string g_told; }
+void Tell(const std::string& text)
+{
+    std::lock_guard l(g_toldMutex);
+    g_told = text;
+}
+
 void FriendInvite()
 {
     std::fprintf(stderr, "[srv-ui] Friend Invite\n");
@@ -1037,6 +1045,12 @@ bool OnlineMenuShowing() { return g_onlineMenu.load(); }
 void Frame(PPCContext& ctx, uint8_t* base)
 {
     if (!Enabled()) return;
+    std::string told;
+    {
+        std::lock_guard l(g_toldMutex);
+        told.swap(g_told);
+    }
+    if (!told.empty()) Info(told);
     const std::string reported = menu_host::CurrentFrame(ctx, base);
     if (reported != g.candidate) { g.candidate = reported; g.candidateFrames = 0; }
     else if (g.candidateFrames < kStableFrames) ++g.candidateFrames;
@@ -1150,6 +1164,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
         const bool onServer = !g.address.empty();
         for (const char* row : kServerOnlyRows) menu_host::SetFocusable(ctx, base, row, onServer);
         menu_host::SetFocusable(ctx, base, kWorldArenaRow, menu_doc::MenuLoungeRow() || menu_doc::MenuArenaSpike());   // the FIGHTING LOUNGE's row, or the arena's own
+        if (menu_doc::MenuUltimatePlace()) menu_host::SetFocusable(ctx, base, "MenuItemOnline09-ultimate", added_fighters::Active());
         g.rowsSet = true;
         g.rowsNetwork = g.address;
         g.nextStep = 0;
@@ -1180,6 +1195,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
     {
         const int at = menu_host::Cursor(ctx, base, kOnlineMenuItems);
         bool off = !menu_doc::MenuLoungeRow() && !menu_doc::MenuArenaSpike() && at == Place(kWorldArenaPlace);
+        off = off || (menu_doc::MenuUltimatePlace() && at == menu_doc::MenuUltimatePlace() && !added_fighters::Active());
         for (int place : kServerOnlyPlaces) off = off || (g.address.empty() && at == Place(place));
         if (off)
         {

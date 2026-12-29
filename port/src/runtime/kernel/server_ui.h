@@ -31,5 +31,6 @@ bool OnlineMenuShowing();
 // The Player Match room's Friend Invite (game's main thread): a picker of the player's online Steam friends in the
 // game's dialog window; the chosen one is invited into the room's Steam lobby (on a community server: a note instead).
 void FriendInvite();
+void Tell(const std::string& text);      // a message box with OK, once the screen has settled (any thread)
 
 } // namespace server_ui

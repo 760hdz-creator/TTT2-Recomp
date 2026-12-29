@@ -21,6 +21,7 @@
 #include "title_server.h"
 #include "profiles.h"
 #include "xlive.h"
+#include "ultimate_online.h"
 #include "gin_service.h"
 #include "live_stats.h"
 #include "net_transport.h"
@@ -654,7 +655,7 @@ uint32_t XLiveDispatch(uint8_t* base, uint32_t app, uint32_t msg, uint32_t buffe
 void XLivePollInvites()
 {
     mm::SessionRecord r;
-    if (!xlive::Enabled() || !mm::TakeInvite(r)) return;
+    if (!xlive::Enabled() || !mm::TakeInvite(r) || !ultimate::CanJoin(r.ultimate)) return;
     {
         std::lock_guard l(g_inviteMutex);
         g_invite = r;

@@ -1,4 +1,5 @@
 // Online 2v2 on four PCs (online_2v2.h, port/ONLINE_2V2_PLAN.md).
+#include "ultimate_online.h"
 #include "online_2v2.h"
 #include "menu_host.h"
 #include "xlive.h"
@@ -517,6 +518,7 @@ void Frame(PPCContext& ctx, uint8_t* base)
 {
     const std::string frame = menu_host::CurrentFrame(ctx, base);
     PairFrame(ctx, base, frame);
+    ultimate::Frame(ctx, base, frame);
     TeamFrame(ctx, base, frame);
     SelectDiag(base);
     RoomDiag(base);

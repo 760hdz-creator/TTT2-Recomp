@@ -27,7 +27,13 @@ struct SessionRecord
     // custom delay << 8 | custom rollback << 16; 0 = none. The guest picks the battle's input delay
     // with it (NACE lets only the guest request one), so the host's setting decides.
     uint32_t netcode = 0;
+    // An ULTIMATE ONLINE session: the fingerprint of the host's added fighters (ultimate_online.h); 0 = an ordinary one.
+    uint32_t ultimate = 0;
 };
+// How a record stores it: a context of its own, and GAME_TYPE / GAME_MODE mixed with it, so versions that do not know it
+// find no session of the kind they look for (steam_net.cpp reads the context too).
+constexpr uint32_t kUltimateContext = 0x8054u;
+constexpr uint32_t UltimateMix(uint32_t id, uint32_t value, uint32_t ultimate) { return id == 0x800Au || id == 0x800Bu ? value ^ ultimate : value; }
 constexpr uint32_t kNetcodeKnown = 0x80000000u;
 // A PAIR PLAY session (online_2v2_pair.cpp): only PAIR PLAY's searches list it, Player Match's never do.
 constexpr uint32_t kPairRoom = 0x40000000u;
@@ -36,7 +42,8 @@ void Publish(const SessionRecord& record);     // add or update (host)
 void Remove(uint64_t id);
 // Sessions of other hosts, newest first, at most `max`.
 // `contexts` / `openOnly`: what a search wants (a community server filters by them; elsewhere the caller does).
-std::vector<SessionRecord> List(uint32_t max, const std::vector<std::pair<uint32_t, uint32_t>>& contexts = {}, bool openOnly = false);
+std::vector<SessionRecord> List(uint32_t max, std::vector<std::pair<uint32_t, uint32_t>> contexts = {}, bool openOnly = false,
+                                uint32_t ultimate = 0);      // ULTIMATE ONLINE: the sessions with this fingerprint
 bool Find(uint64_t id, SessionRecord& out);       // also sessions seen in a list or an invite
 // A friend's "Join Game" through Steam, or a Join queued by QueueInvite, once: the session to
 // join (then findable by id).

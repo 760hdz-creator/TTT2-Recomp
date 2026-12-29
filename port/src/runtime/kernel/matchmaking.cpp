@@ -59,8 +59,9 @@ std::vector<uint8_t> Serialize(const SessionRecord& r)
     Put32(v, r.flags);
     Put32(v, r.maxPublic); Put32(v, r.maxPrivate); Put32(v, r.filledPublic); Put32(v, r.filledPrivate);
     v.insert(v.end(), r.info, r.info + sizeof(r.info));
-    Put32(v, uint32_t(r.contexts.size()));
-    for (const Context& c : r.contexts) { Put32(v, c.id); Put32(v, c.value); }
+    Put32(v, uint32_t(r.contexts.size()) + (r.ultimate ? 1 : 0));
+    if (r.ultimate) { Put32(v, kUltimateContext); Put32(v, r.ultimate); }
+    for (const Context& c : r.contexts) { Put32(v, c.id); Put32(v, UltimateMix(c.id, c.value, r.ultimate)); }
     Put32(v, uint32_t(r.properties.size()));
     for (const Property& p : r.properties)
     {
@@ -92,6 +93,10 @@ bool Deserialize(const std::vector<uint8_t>& v, SessionRecord& r)
     if (!get32(n) || n > 64) return false;
     r.contexts.resize(n);
     for (Context& c : r.contexts) if (!get32(c.id) || !get32(c.value)) return false;
+    r.ultimate = 0;
+    for (const Context& c : r.contexts) if (c.id == kUltimateContext) r.ultimate = c.value;
+    std::erase_if(r.contexts, [](const Context& c) { return c.id == kUltimateContext; });
+    for (Context& c : r.contexts) c.value = UltimateMix(c.id, c.value, r.ultimate);
     if (!get32(n) || n > 64) return false;
     r.properties.resize(n);
     for (Property& p : r.properties)
@@ -175,8 +180,9 @@ void Remove(uint64_t id)
     std::fprintf(stderr, "[mm] removed %016llX\n", (unsigned long long)id);
 }
 
-std::vector<SessionRecord> List(uint32_t max, const std::vector<std::pair<uint32_t, uint32_t>>& contexts, bool openOnly)
+std::vector<SessionRecord> List(uint32_t max, std::vector<std::pair<uint32_t, uint32_t>> contexts, bool openOnly, uint32_t ultimate)
 {
+    for (auto& [id, value] : contexts) value = UltimateMix(id, value, ultimate);
     if (const std::shared_ptr<community::Client> server = Server())
     {
         std::vector<SessionRecord> out;
@@ -195,7 +201,7 @@ std::vector<SessionRecord> List(uint32_t max, const std::vector<std::pair<uint32
     if (Steam())
     {
         std::vector<SessionRecord> out;
-        for (const std::vector<uint8_t>& bytes : steamnet::ListLobbies(int((std::max)(max, 1u) * 2), 5000))
+        for (const std::vector<uint8_t>& bytes : steamnet::ListLobbies(int((std::max)(max, 1u) * 2), 5000, ultimate))
         {
             SessionRecord r;
             // TTT2_MM_LIST_OWN=1 (diagnostics): keep this account's own lobbies, so a second
