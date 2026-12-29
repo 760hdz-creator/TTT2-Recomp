@@ -1,12 +1,13 @@
 // Added fighters: roster places past the game's own 59. <game>\added-fighters.txt names them, one a line:
 //     <code> <donor code> [<sex>]       # three letters each; sex 1 = female, 2 = male (none: the donor's)
+//     colour <n> <r g b> <r g b>        # of the fighter above: palette number n for player 1 and player 2, 0..1
 // and their files are in the archives under names of their own code (<code>.xml .nud .nut .bon .mop .havok.xml .motion
 // .moveset .mvl, costume parts as members of <code>/parts/<kind>). Without the file nothing changes.
 //
 // The game's select ids are 0..62 (59..62: dummy, empty cell, two mobs), 63 = random / none, so fighter k gets id
 // 64 + k, records 140 + 2k and 141 + 2k (139 = none), a motion row no fighter has, and a cell after grid 1's 62.
 // - Records {id, slot, picture place, motion row, sex, init, ..., in use}, 84 bytes: 139 rows at 0x82DC21B8, read only
-//   through the getters below. The added ones live in our own memory. Their picture place is the donor's for now.
+//   through the getters below. The added ones live in our own memory.
 // - sub_82331B50 loads a record's files by the code at 0x82DD1CC8 (63 names, anything past them is refused): it is told
 //   id 0 for the first question, and name 0 is ours meanwhile.
 // - The file registry (*0x82EE0B5C: code, type -> key) is filled by six functions, sub_8245F628 last; the fighter list
@@ -15,6 +16,12 @@
 // - A side of the select screen (sub_8227DC40, side r4, id r7) keeps a 64-bit mask of the ids still free at +328. An
 //   added id shifts out of it, so it never counts as free, and a pick of one changes nothing there. While one is
 //   checked it goes under its donor's id with that bit lent, and the record looked up at the end is the added one's.
+// - Pictures go by a "picture place" 0..58: tables of labels and texture keys, two frames each of the big portraits, HUD
+//   textures. An added fighter answers with its donor's place, and from that question on the donor's rows hold its
+//   entries, until the next question about anyone. The select screen's cursors ask about both members before they draw
+//   either, so there it has a place of its own far past the tables, where its labels are too (kOwnPlace).
+// - Costume colours: rows {id, palette number, colour number} of one list a player, a colour number being a cell of the
+//   game's colour grid. The added fighters' rows are put in when a list is read, with numbers of our own (kOwnColour).
 // Offline only: other games do not know the ids (Active() is for the callers that must ask).
 #include "added_fighters.h"
 #include "kernel_shared.h"
@@ -33,6 +40,11 @@ ORIGINAL(sub_82276408); ORIGINAL(sub_82276440); ORIGINAL(sub_82276628); ORIGINAL
 ORIGINAL(sub_8227DC40); ORIGINAL(sub_8227DB70);
 ORIGINAL(sub_82555070); ORIGINAL(sub_82555168); ORIGINAL(sub_82554F08); ORIGINAL(sub_82657DB0); ORIGINAL(sub_82659F48);
 ORIGINAL(sub_8245F628); ORIGINAL(sub_8247C480);
+ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL(sub_8262BEE0); ORIGINAL(sub_82AC4DE0);
+ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930);
+ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
+PPC_EXTERN_FUNC(sub_82535D48);   // vector of 12-byte rows: append(vector, &row)
+PPC_EXTERN_FUNC(sub_82A827F8);   // resource by key: (list, &key) -> {data, ...}
 PPC_EXTERN_FUNC(sub_82429C58);   // CodeString(this, char*)
 PPC_EXTERN_FUNC(sub_82336FC0);   // its end
 PPC_EXTERN_FUNC(sub_8247DDB0);   // registry: add(this, &code)
@@ -54,7 +66,8 @@ constexpr uint32_t kRows[] = { 58, 64, 61, 62, 65 };                     // moti
 constexpr struct { int column, row; } kPlaces[] = { { 19, 0 }, { 2, 0 }, { 20, 0 }, { 1, 0 }, { 21, 0 } };   // top row's ends
 enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit = 20, kInUse = 80 };
 
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString; };
+struct Colour { uint32_t palette; float rgb[2][3]; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString; std::vector<Colour> colours; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 bool g_registered = false;
@@ -89,9 +102,19 @@ void Load(uint8_t* base)
 {
     FILE* f = std::fopen((std::string(GameFilesRoot()) + "/added-fighters.txt").c_str(), "r");
     if (!f) return;
-    char line[128];
-    while (std::fgets(line, sizeof line, f) && g_fighters.size() < std::size(kRows))
+    char line[160];
+    bool added = false;
+    while (std::fgets(line, sizeof line, f))
     {
+        Colour c;
+        if (std::sscanf(line, " colour %u %f %f %f %f %f %f", &c.palette, &c.rgb[0][0], &c.rgb[0][1], &c.rgb[0][2],
+                        &c.rgb[1][0], &c.rgb[1][1], &c.rgb[1][2]) == 7)
+        {
+            if (added && g_fighters.back().colours.size() < 128) g_fighters.back().colours.push_back(c);
+            continue;
+        }
+        added = false;
+        if (g_fighters.size() == std::size(kRows)) break;
         char code[8] = {}, donor[8] = {};
         unsigned sex = 0;
         if (line[0] == '#' || std::sscanf(line, "%7s %7s %u", code, donor, &sex) < 2) continue;
@@ -104,7 +127,7 @@ void Load(uint8_t* base)
             if (GRead32(base, kRecords + kRecordSize * r) == uint32_t(from) && GRead32(base, kRecords + kRecordSize * r + kInUse) == 1)
                 record = r;
         const uint32_t k = uint32_t(g_fighters.size());
-        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code) };
+        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), {} };
         if (record == kRecordCount || !n.records || !n.codeString) continue;
         for (uint32_t s = 0; s < kSlots; ++s)
         {
@@ -116,6 +139,7 @@ void Load(uint8_t* base)
             if (sex == 1 || sex == 2) GWrite32(base, at + kSex, sex);
         }
         g_fighters.push_back(n);
+        added = true;
     }
     std::fclose(f);
 }
@@ -243,6 +267,100 @@ void Register(const PPCContext& ctx, uint8_t* base)
     }
 }
 
+// ---- pictures ----
+constexpr uint32_t kLabels[][2] = { { 0x82E09A08, 4 }, { 0x82E09AF8, 4 }, { 0x82E0B358, 4 },   // char*, bytes a place
+                                    { 0x82E11458, 8 }, { 0x82E1145C, 8 } };
+constexpr uint32_t kStringSize = 28;                      // std::string: text or pointer, length at +16, room at +20
+constexpr uint32_t kStrings[][2] = { { 0x82E0B660, 56 }, { 0x82E0B67C, 56 }, { 0x82E0D2E8, 28 }, { 0x82E0DE30, 28 },
+                                     { 0x82E0E4A8, 28 }, { 0x82E0EF80, 28 }, { 0x82E0F688, 28 }, { 0x82E0FD00, 56 },
+                                     { 0x82E0FD1C, 56 } };
+constexpr size_t kSelectStrings = 6;                      // from here on: the select screen's cursors
+constexpr struct { uint32_t table; const char* file; } kPortraitKeys[] = {
+    { 0x820CD408, "/art/portrait_1p.nut" }, { 0x820CD40C, "/art/portrait_2p.nut" }, { 0x820CD5E0, "/art/portrait_mono.nut" },
+    { 0x820CD7B8, "/art/portrait_green.nut" }, { 0x820CD990, "/art/portrait_green2.nut" } };
+constexpr uint32_t kPortraits = 0x6CCDFC60, kPortraitFrames = 118;   // the big portraits: two a place, then the added ones'
+constexpr uint32_t kHudTextures = 259, kHudContainer = 176;          // the HUD's textures: name, face 1, face 2 of each after them
+constexpr uint32_t kCostumePictures = 0x8200C7D0;                    // keys by id
+constexpr uint32_t kCostumeLists = 0x8205DBD0;
+constexpr uint32_t kOwnPlace = 0x200000;                  // table + place * size is unused memory for every size
+
+struct Swap { uint32_t at; std::vector<uint8_t> ours, theirs; };
+struct Art { std::vector<Swap> swaps; uint32_t frames[2] = {}; };
+std::vector<Art> g_art;
+int g_shown = -1;                                         // whose entries the donor's rows hold
+int g_hud = -1;                                           // who the HUD's pictures being chosen are for
+thread_local int t_portrait = -1;
+
+uint32_t Place(uint8_t* base, const Fighter& f) { return GRead32(base, f.records + kPicture); }
+
+std::string WithCode(std::string label, const Fighter& f)
+{
+    const size_t at = ("_" + label + "_").find("_" + f.donor + "_");
+    return at == std::string::npos ? label : label.replace(at, f.donor.size(), f.code);
+}
+
+void MakeArt(uint8_t* base)
+{
+    if (!g_art.empty()) return;
+    g_art.resize(g_fighters.size());
+    const auto word = [](uint32_t v) { return std::vector<uint8_t>{ uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v) }; };
+    const auto text = [base](uint32_t at) { return std::string(reinterpret_cast<const char*>(base + at)); };
+    for (const Fighter& f : g_fighters)
+    {
+        const size_t k = size_t(&f - g_fighters.data());
+        const uint32_t place = Place(base, f);
+        std::vector<Swap>& swaps = g_art[k].swaps;
+        for (const auto& [table, size] : kLabels)
+        {
+            const uint32_t at = table + size * place;
+            swaps.push_back({ at, word(String(base, WithCode(text(GRead32(base, at)), f))), {} });
+        }
+        for (size_t i = 0; i < std::size(kStrings); ++i)
+        {
+            const auto [table, size] = kStrings[i];
+            const uint32_t at = table + size * place;
+            const std::string label = WithCode(text(GRead32(base, at + 20) < 16 ? at : GRead32(base, at)), f);
+            std::vector<uint8_t> object(base + at, base + at + kStringSize);
+            const uint32_t length = uint32_t(label.size());
+            const std::pair<uint32_t, uint32_t> fields[] = { { 0, String(base, label) }, { 16, length }, { 20, length < 16 ? 16 : length } };
+            for (const auto& [offset, value] : fields)
+            {
+                const auto w = word(value);
+                std::copy(w.begin(), w.end(), object.begin() + offset);
+            }
+            if (i >= kSelectStrings) std::memcpy(base + table + size * uint32_t(kOwnPlace + k), object.data(), kStringSize);
+            else swaps.push_back({ at, object, {} });
+        }
+        for (const auto& [table, file] : kPortraitKeys) swaps.push_back({ table + 8 * place, word(Key(f.code + file)), {} });
+    }
+}
+
+void Show(uint8_t* base, int k)
+{
+    if (k == g_shown) return;
+    MakeArt(base);
+    if (g_shown >= 0) for (const Swap& s : g_art[g_shown].swaps) std::memcpy(base + s.at, s.theirs.data(), s.theirs.size());
+    if (k >= 0) for (Swap& s : g_art[k].swaps)
+    {
+        s.theirs.assign(base + s.at, base + s.at + s.ours.size());
+        std::memcpy(base + s.at, s.ours.data(), s.ours.size());
+    }
+    g_shown = k;
+}
+
+// The answer to a question for a picture place, f the added fighter asked about or null.
+void Answer(PPCContext& ctx, uint8_t* base, const Fighter* f, PPCFunc* original)
+{
+    const uint32_t from = uint32_t(ctx.lr);
+    if (g_fighters.empty()) { original(ctx, base); return; }
+    const int k = f ? int(f - g_fighters.data()) : -1;
+    if (from >= 0x82369C08 && from < 0x8236A1B0) g_hud = k;
+    if (f && from >= 0x82643A08 && from < 0x82644698) { MakeArt(base); ctx.r3.u64 = kOwnPlace + uint32_t(k); return; }
+    if (f) ctx.r3.u64 = Place(base, *f);
+    else original(ctx, base);
+    Show(base, k);
+}
+
 } // namespace
 
 bool Active() { return !g_fighters.empty(); }
@@ -267,7 +385,6 @@ PPC_FUNC(sub_822761A0)
     }
 RECORD_FIELD(sub_822762A8, kSlot)
 RECORD_FIELD(sub_82276310, kRow)
-RECORD_FIELD(sub_82276380, kPicture)
 RECORD_FIELD(sub_82276408, kInUse)
 
 PPC_FUNC(sub_82276270)                                    // the record's own function: every fighter's says 1
@@ -305,10 +422,124 @@ PPC_FUNC(sub_82276218)
     else __imp__sub_82276218(ctx, base);
 }
 
-PPC_FUNC(sub_82276348)                                    // the picture place by id
+// ---- pictures ----------------------------------------------------------------------------------
+PPC_FUNC(sub_82276348) { Answer(ctx, base, ById(base, ctx.r3.u32), __imp__sub_82276348); }        // the picture place by id
+PPC_FUNC(sub_82276380)                                                                           // and by record
 {
-    if (const Fighter* f = ById(base, ctx.r3.u32)) ctx.r3.u64 = GRead32(base, f->records + kPicture);
-    else __imp__sub_82276348(ctx, base);
+    const uint32_t at = Record(base, ctx.r3.u32);
+    Answer(ctx, base, at ? ById(base, GRead32(base, at + kId)) : nullptr, __imp__sub_82276380);
+}
+
+PPC_FUNC(sub_826409E0)                                    // the cursors' big portrait: (screen, member, place)
+{
+    const uint32_t k = ctx.r5.u32 - kOwnPlace;
+    if (k < g_fighters.size()) { t_portrait = int(k); ctx.r5.u64 = Place(base, g_fighters[k]); }
+    __imp__sub_826409E0(ctx, base);
+    t_portrait = -1;
+}
+
+PPC_FUNC(sub_8262BEE0)                                    // lists the big portraits' frames by place
+{
+    const uint32_t object = ctx.r3.u32;
+    const PPCContext caller = ctx;
+    __imp__sub_8262BEE0(ctx, base);
+    if (g_fighters.empty()) return;
+    MakeArt(base);
+    PPCContext c = caller;
+    c.r1.u32 = (caller.r1.u32 - 256) & ~15u;
+    const uint32_t key = c.r1.u32 + 128;
+    GWrite32(base, key, kPortraits);
+    c.r3.u64 = GRead32(base, object + 44);
+    c.r4.u64 = key;
+    sub_82A827F8(c, base);
+    const uint32_t container = c.r3.u32 ? GRead32(base, c.r3.u32) : 0;
+    for (size_t k = 0; k < g_art.size(); ++k)
+        for (uint32_t side = 0; side < 2; ++side)
+        {
+            const uint32_t frame = kPortraitFrames + 2 * uint32_t(k) + side;
+            g_art[k].frames[side] = container && GRead32(base, container) > frame ? container + GRead32(base, container + 4 + 8 * frame) : 0;
+        }
+}
+
+PPC_FUNC(sub_8262B2D0)                                    // shows one: (list, place, member), members 0 and 1 player 1's
+{
+    const uint32_t side = ctx.r5.u32 < 2 ? 0 : 1, frame = t_portrait >= 0 ? g_art[t_portrait].frames[side] : 0;
+    const uint32_t at = frame ? GRead32(base, ctx.r3.u32 + (side ? 24 : 4)) + 4 * ctx.r4.u32 : 0;
+    const uint32_t theirs = frame ? GRead32(base, at) : 0;
+    if (frame) GWrite32(base, at, frame);
+    __imp__sub_8262B2D0(ctx, base);
+    if (frame) GWrite32(base, at, theirs);
+}
+
+// The HUD's texture for an added fighter in place of its donor's: name, face as player 1, as player 2.
+static uint32_t HudTexture(uint8_t* base, int k, uint32_t texture)
+{
+    const uint32_t place = Place(base, g_fighters[size_t(k)]), first = kHudTextures + 3 * uint32_t(k);
+    return texture == 30 + place ? first : texture == 105 + place ? first + 1 : texture == 164 + place ? first + 2 : texture;
+}
+
+PPC_FUNC(sub_82AC4DE0)                                    // a texture of a container: (container, number)
+{
+    if (g_hud >= 0 && ctx.r3.u32 == kHudContainer && uint32_t(ctx.lr) >= 0x82369C08 && uint32_t(ctx.lr) < 0x8236A1B0)
+        ctx.r4.u64 = HudTexture(base, g_hud, ctx.r4.u32);
+    __imp__sub_82AC4DE0(ctx, base);
+}
+
+// In fights sub_823D4D38 (hud, texture, ...) draws them, right after the question for the place. It refuses the numbers
+// past the game's own textures, so the added one's goes in below it.
+namespace { thread_local uint32_t t_hudTexture = 0; }
+PPC_FUNC(sub_823D4D38)
+{
+    if (g_shown >= 0)
+        if (const uint32_t own = HudTexture(base, g_shown, ctx.r4.u32); own != ctx.r4.u32) t_hudTexture = own;
+    __imp__sub_823D4D38(ctx, base);
+    t_hudTexture = 0;
+}
+PPC_FUNC(sub_823D11B8)                                    // (hud, container, texture, ...)
+{
+    if (t_hudTexture && ctx.r4.u32 == kHudContainer) ctx.r5.u64 = t_hudTexture;
+    __imp__sub_823D11B8(ctx, base);
+}
+
+// ---- costume colours ---------------------------------------------------------------------------
+namespace { constexpr uint32_t kOwnColour = 0x7E000000; }  // | fighter << 16 | colour << 1 | player; the game's end at 0x5040
+
+PPC_FUNC(sub_8249FD28)                                    // reads a list: (manager, file, size, list), 0 and 1 the players'
+{
+    const uint32_t manager = ctx.r3.u32, list = ctx.r6.u32;
+    const PPCContext caller = ctx;
+    __imp__sub_8249FD28(ctx, base);
+    if (list > 1) return;
+    PPCContext c = caller;
+    c.r1.u32 = (caller.r1.u32 - 256) & ~15u;
+    const uint32_t row = c.r1.u32 + 128;
+    for (const Fighter& f : All(base))
+        for (size_t i = 0; i < f.colours.size(); ++i)
+        {
+            GWrite32(base, row, f.id << 16);
+            GWrite32(base, row + 4, f.colours[i].palette);
+            GWrite32(base, row + 8, kOwnColour | uint32_t(&f - g_fighters.data()) << 16 | uint32_t(i) << 1 | list);
+            Call(sub_82535D48, c, base, manager + 40 + 20 * list, row);
+        }
+}
+
+PPC_FUNC(sub_82431E70)                                    // a colour object takes a number: (object, number)
+{
+    const uint32_t object = ctx.r3.u32, number = ctx.r4.u32, k = number >> 16 & 0xFF, i = (number & 0xFFFF) >> 1;
+    if ((number & 0xFF000000) != kOwnColour || k >= g_fighters.size() || i >= g_fighters[k].colours.size())
+    {
+        __imp__sub_82431E70(ctx, base);
+        return;
+    }
+    GWrite32(base, object + 136, 1);                      // a cell and the step that leaves its colour as it is
+    GWrite32(base, object + 140, 1);
+    GWrite32(base, object + 144, 9);
+    for (uint32_t j = 0; j < 6; ++j)                      // its two colours
+    {
+        uint32_t bits;
+        std::memcpy(&bits, &g_fighters[k].colours[i].rgb[number & 1][j % 3], 4);
+        GWrite32(base, object + 148 + 4 * j, bits);
+    }
 }
 
 PPC_FUNC(sub_82276440)                                    // the record by motion row
@@ -389,10 +620,36 @@ template <PPCFunc* original> static void WriteResults(PPCContext& ctx, uint8_t* 
 PPC_FUNC(sub_82657DB0) { WriteResults<__imp__sub_82657DB0>(ctx, base); }
 PPC_FUNC(sub_82659F48) { WriteResults<__imp__sub_82659F48>(ctx, base); }
 
-PPC_FUNC(sub_8227DB70)                                    // the costume list's pictures: a table by id
+// The costume list (side, id): its pictures' container by id, asked for by sub_8227DB70 and taken by sub_8227ED80, which
+// also takes the costumes from {entries, count} rows by id. An added fighter has one costume: the donor's first.
+template <PPCFunc* original> static void CostumeList(PPCContext& ctx, uint8_t* base)
 {
-    if (const Fighter* f = ById(base, ctx.r4.u32)) ctx.r4.u64 = f->donorId;
-    __imp__sub_8227DB70(ctx, base);
+    const Fighter* f = ById(base, ctx.r4.u32);
+    if (!f) { original(ctx, base); return; }
+    const uint32_t key = kCostumePictures + 4 * f->donorId, count = kCostumeLists + 8 * f->donorId + 4;
+    const uint32_t theirs[2] = { GRead32(base, key), GRead32(base, count) };
+    GWrite32(base, key, Key(f->code + "/art/costumes.nut"));
+    GWrite32(base, count, 1);
+    ctx.r4.u64 = f->donorId;
+    original(ctx, base);
+    GWrite32(base, key, theirs[0]);
+    GWrite32(base, count, theirs[1]);
+}
+PPC_FUNC(sub_8227DB70) { CostumeList<__imp__sub_8227DB70>(ctx, base); }
+PPC_FUNC(sub_8227ED80) { CostumeList<__imp__sub_8227ED80>(ctx, base); }
+
+// Customised costumes: set 12 of the save data, one file per id, 63 of them. An added fighter has none: it loads the file
+// of 62, a mob nobody can customise, and what is made of it (sub_82718930) goes by the donor.
+PPC_FUNC(sub_827188A0)                                    // (manager, side, id): load it
+{
+    if (ById(base, ctx.r5.u32)) ctx.r5.u64 = 62;
+    __imp__sub_827188A0(ctx, base);
+}
+
+PPC_FUNC(sub_82718930)                                    // (manager, side, side, id)
+{
+    if (const Fighter* f = ById(base, ctx.r6.u32)) ctx.r6.u64 = f->donorId;
+    __imp__sub_82718930(ctx, base);
 }
 
 // Saved ghosts: set 8 of the save data, one of 64 KB per select id, 63 of them. Added fighters have none: a request for
