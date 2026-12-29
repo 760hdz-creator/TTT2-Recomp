@@ -37,6 +37,8 @@
 #include <filesystem>
 #include <mutex>
 #include <random>
+#include <initializer_list>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -55,6 +57,7 @@ ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL
 ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
 ORIGINAL(sub_8225D460); ORIGINAL(sub_82371D80); ORIGINAL(sub_8258CAE8); ORIGINAL(sub_8258CFE0);
 ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
+ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
 ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
 PPC_EXTERN_FUNC(sub_82276760);   // is a fighter selectable (classic_offline.cpp)
 PPC_EXTERN_FUNC(sub_82535D48);   // vector of 12-byte rows: append(vector, &row)
@@ -318,6 +321,7 @@ constexpr struct { uint32_t table; const char* file; } kPortraitKeys[] = {
     { 0x820CD7B8, "/art/portrait_green.nut" }, { 0x820CD990, "/art/portrait_green2.nut" } };
 constexpr uint32_t kPortraits = 0x6CCDFC60, kPortraitFrames = 118;   // the big portraits: two a place, then the added ones'
 constexpr uint32_t kHudTextures = 259, kHudContainer = 176;          // the HUD's textures: name, face 1, face 2 of each after them
+constexpr uint32_t kTeamFaces = 0x82E0B178, kTeamItems = 132;          // Team Battle's small faces: {player 1, 2} a place, the sheet's own items
 constexpr uint32_t kCostumePictures = 0x8200C7D0;                    // keys by id
 constexpr uint32_t kCostumeLists = 0x8205DBD0;
 constexpr uint32_t kOwnPlace = 0x200000;                  // table + place * size is unused memory for every size
@@ -369,6 +373,7 @@ void MakeArt(uint8_t* base)
             if (i >= kSelectStrings) std::memcpy(base + table + size * uint32_t(kOwnPlace + k), object.data(), kStringSize);
             else swaps.push_back({ at, object, {} });
         }
+        for (uint32_t side = 0; side < 2; ++side) swaps.push_back({ kTeamFaces + 8 * place + 4 * side, word(kTeamItems + 2 * uint32_t(k) + side), {} });
         for (const auto& [table, file] : kPortraitKeys) swaps.push_back({ table + 8 * place, word(Key(f.code + file)), {} });
     }
 }
@@ -392,6 +397,9 @@ void Answer(PPCContext& ctx, uint8_t* base, const Fighter* f, PPCFunc* original)
     const uint32_t from = uint32_t(ctx.lr);
     if (g_fighters.empty()) { original(ctx, base); return; }
     const int k = f ? int(f - g_fighters.data()) : -1;
+    static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
+    if (static uint32_t last = 0; trace && f && from != last)
+        std::fprintf(stderr, "[fighters] picture place of %s for %08X\n", f->code.c_str(), last = from);
     if (from >= 0x82369C08 && from < 0x8236A1B0) g_hud = k;
     if (f && from >= 0x82643A08 && from < 0x82644698) { MakeArt(base); ctx.r3.u64 = kOwnPlace + uint32_t(k); return; }
     if (f) ctx.r3.u64 = Place(base, *f);
@@ -596,6 +604,75 @@ PPC_FUNC(sub_82276628)                                    // a fighter in a figh
     GWrite32(base, player + 1036, GRead32(base, at + 24));
     GWrite32(base, player + 1040, GRead32(base, at + 28));
     std::memcpy(base + player + 1044, base + at + 32, 48);
+}
+
+// Fight code that indexes a table of 63 by a player's id (+84) with no bound, or leaves ids from 63 on out: the donor's
+// id while it runs.
+class Lent
+{
+public:
+    Lent(uint8_t* base, std::initializer_list<uint32_t> players) : base_(base) { for (uint32_t p : players) Add(p); }
+    Lent(const Lent&) = delete;
+    Lent& operator=(const Lent&) = delete;
+    ~Lent()
+    {
+        for (uint32_t i = 0; i < count_; ++i)
+            if (GRead32(base_, lent_[i].player + 84) == lent_[i].f->donorId) GWrite32(base_, lent_[i].player + 84, lent_[i].f->id);
+    }
+    void Add(uint32_t player)
+    {
+        const Fighter* f = player && count_ < std::size(lent_) ? ById(base_, GRead32(base_, player + 84)) : nullptr;
+        if (!f) return;
+        lent_[count_++] = { player, f };
+        GWrite32(base_, player + 84, f->donorId);
+    }
+private:
+    struct One { uint32_t player; const Fighter* f; };
+    uint8_t* base_;
+    One lent_[8]{};
+    uint32_t count_ = 0;
+};
+
+PPC_FUNC(sub_822FAF50)                                    // the 8 bodies the fighters push each other apart with
+{
+    const Lent lent(base, { ctx.r3.u32 });
+    __imp__sub_822FAF50(ctx, base);
+}
+
+// The 14 bodies an attack has to meet, for a fighter and those chained to it (+168): from one table on its feet, from
+// another lying (+875 is 12 or 13). Past its end the second gives none, so every size was 0: nothing hit a lying one.
+PPC_FUNC(sub_822FB4F8)
+{
+    const uint32_t player = ctx.r3.u32;
+    {
+        Lent lent(base, {});
+        for (uint32_t p = player, n = 0; p && n < 4; p = GRead32(base, p + 168), ++n) lent.Add(p);
+        __imp__sub_822FB4F8(ctx, base);
+    }
+    static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
+    if (!trace) return;
+    const Fighter* f = ById(base, GRead32(base, player + 84));
+    static uint32_t last = 0;
+    const uint32_t posture = GRead8(base, player + 875);
+    if (!f || (posture != 12 && posture != 13) || posture == last) return;
+    last = posture;
+    const auto size = [&](uint32_t at) { const uint32_t bits = GRead32(base, player + at); float v; std::memcpy(&v, &bits, 4); return v; };
+    std::fprintf(stderr, "[fighters] body of %s lying (%u): %.0f %.0f %.0f\n", f->code.c_str(), posture, size(2168 + 20), size(2168 + 4 * 24 + 20), size(2168 + 8 * 24 + 12));
+}
+
+PPC_FUNC(sub_822BD040)                                    // the CPU's distances for the four players and who they face
+{
+    constexpr uint32_t kPlayers = 0x82E88878;
+    Lent lent(base, {});
+    for (uint32_t i = 0; i < 4; ++i)
+        if (const uint32_t p = GRead32(base, kPlayers + 4 * i)) { lent.Add(p); lent.Add(GRead32(base, p + 152)); }
+    __imp__sub_822BD040(ctx, base);
+}
+
+PPC_FUNC(sub_8231EC80)                                    // where two fighters stand for a pose: (one, .., other, ..)
+{
+    const Lent lent(base, { ctx.r3.u32, ctx.r5.u32 });
+    __imp__sub_8231EC80(ctx, base);
 }
 
 // ---- the select screen -------------------------------------------------------------------------
