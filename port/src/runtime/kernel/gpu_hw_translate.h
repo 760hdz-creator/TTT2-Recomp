@@ -976,14 +976,14 @@ struct PSIn { float4 pos : SV_Position; float4 a[16] : TEXCOORD0; };
     {
         // An interpolated constant 1 comes back as 0.9999999 on some pixels and failed "alpha >= 1": the far
         // rock of Heavenly Garden was cut into stripes (forge #17). Both sides are snapped to 1/65536.
-        float a = round(o.color.a * 65536.0) / 65536.0, alphaRef = round(::alphaRef * 65536.0) / 65536.0;
+        float a = round(o.color.a * 65536.0) / 65536.0, limit = round(alphaRef * 65536.0) / 65536.0;
         bool ok;                                 // ("pass" is reserved in HLSL)
         switch (alphaFunc)
         {
-        case 0: ok = false; break;             case 1: ok = a < alphaRef; break;
-        case 2: ok = a == alphaRef; break;     case 3: ok = a <= alphaRef; break;
-        case 4: ok = a > alphaRef; break;      case 5: ok = a != alphaRef; break;
-        case 6: ok = a >= alphaRef; break;     default: ok = true; break;
+        case 0: ok = false; break;             case 1: ok = a < limit; break;
+        case 2: ok = a == limit; break;     case 3: ok = a <= limit; break;
+        case 4: ok = a > limit; break;      case 5: ok = a != limit; break;
+        case 6: ok = a >= limit; break;     default: ok = true; break;
         }
         if (!ok) discard;
     }
