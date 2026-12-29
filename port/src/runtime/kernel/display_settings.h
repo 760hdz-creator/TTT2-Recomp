@@ -110,6 +110,9 @@ void SetInputDelayOn(bool on);
 // (practice_training.cpp). [Game] FrameData=1|0, default 1.
 bool GetFrameData();
 void SetFrameData(bool on);
+// The row under it, INPUT HISTORY. [Game] InputHistory=0|1, default 0.
+bool GetInputHistory();
+void SetInputHistory(bool on);
 
 // Options -> Game Options -> KEYBOARD PLAYER: PLAYER 1 (default) - the keyboard's keys join player 1's
 // controller; SEPARATE - the keyboard is a controller of its own, a player once a key is pressed (VS BATTLE

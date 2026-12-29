@@ -9,6 +9,7 @@
 // code size, bytecode, then a table of {type, u32 length, chars} (0x0E identifier, 0x0B string,
 // 0x07 int) that the bytecode indexes - renaming an entry retargets the script.
 #include "menu_doc.h"
+#include "practice_training.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
@@ -217,7 +218,9 @@ void XtalReplaceInt(std::string& blob, uint32_t from, uint32_t to)
 // `42 01 02` (make) then per element `02 00 k` (load constant k) + `43 01 02` (append), every
 // element after the first preceded by `02`; so elements = occurrences of 02 00 k 43 01 02, and
 // one more is the unit 02 02 00 k 43 01 02 after the last. The code size sits at blob[8..12) and
-// the debug tail stores the last pc (code size - 1).
+// the debug tail stores the last pc (code size - 1). The tail also has, before the file's name, where each inner function
+// begins: its 4b 01 00 opcode's offset and that of its body, 6 further on. They move with the code after the array
+// (MEASURED 2026-12-29, Practice's HUD Information: left as they were, two more rows sent the script engine to a wrong opcode).
 void XtalExtendArrays(std::string& blob, std::initializer_list<uint8_t> consts, size_t size)
 {
     const auto* b = reinterpret_cast<const uint8_t*>(blob.data());
@@ -234,7 +237,22 @@ void XtalExtendArrays(std::string& blob, std::initializer_list<uint8_t> consts, 
         const size_t last = code.rfind(unit) + unit.size();
         std::string extra;
         for (size_t i = have; i < size; ++i) extra += unit;
+        std::vector<size_t> moved;
+        const std::string function{ '\x4b', '\x01', '\x00' };
+        for (size_t at = code.find(function, last); at != std::string::npos; at = code.find(function, at + 1)) moved.insert(moved.end(), { at, at + 6 });
         code.insert(last, extra);
+        const size_t names = tail.find("src.txt");
+        if (moved.size() && names == std::string::npos) throw Fail("script tail without its file");
+        for (size_t k2 = moved.size(); k2-- > 0;)                    // the last first: a moved one cannot be taken for the next
+        {
+            std::string was, is;
+            PutBe32(was, uint32_t(moved[k2]));
+            PutBe32(is, uint32_t(moved[k2] + extra.size()));
+            const size_t at = tail.find(was);
+            if (at >= names) continue;                              // not a function: the same bytes in other code
+            if (tail.find(was, at + 1) < names) throw Fail("script function start not unique");
+            tail.replace(at, 4, is);
+        }
     }
     std::string oldLast, newLast;
     PutBe32(oldLast, codeSize - 1);
@@ -1502,31 +1520,37 @@ const char* RematchHelp(int choice, bool host)
 
 namespace
 {
-// ---- Practice's pause menu, ADVANCED SETTINGS -> HUD Information: FRAME DATA after its eight ON / OFF rows
-// (practice_training.cpp). Everything on this page goes by the row's number, taken from the focused row's name.
-void AddFrameDataRow(Doc& d)
+// ---- Practice's pause menu, ADVANCED SETTINGS -> HUD Information: the port's rows after its eight ON / OFF rows
+// (practice_training.h kMenuRows). Everything on this page goes by the row's number, taken from the focused row's name.
+void AddPracticeRows(Doc& d)
 {
-    const std::string page = "PracticeMenu01-09-04-0", desc = "StaticPracticeDesc01-09-04-0";
+    const std::string page = "PracticeMenu01-09-04-", desc = "StaticPracticeDesc01-09-04-";
     const auto after = [&](const std::string& last, Node copy) {
         size_t at = 0;
         std::vector<Node>& list = d.ListOf(last.c_str(), at);
         list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(copy));
     };
-    Node row = d.Find(("MenuItem" + page + "8").c_str());
-    d.Set(row, "name", ("MenuItem" + page + "9").c_str());
-    d.Set(row, "text", "FRAME DATA");
-    d.Set(row, "textid", nullptr);
-    d.Set(row, "value", ("SelectValue" + page + "9").c_str());
-    after("MenuItem" + page + "8", std::move(row));
-    Node value = d.Find(("SelectValue" + page + "2").c_str());          // ON is its default
-    d.Set(value, "name", ("SelectValue" + page + "9").c_str());
-    after("SelectValue" + page + "8", std::move(value));
-    Node help = d.Find((desc + "8").c_str());
-    d.Set(help, "name", (desc + "9").c_str());
-    d.Set(help, "text", "Show startup, active frames, damage and frame advantage.");
-    d.Set(help, "textid", nullptr);
-    after(desc + "8", std::move(help));
-    XtalExtendArrays(d.Event(d.Find("MenuPracticeMenu01-09-04"), "OnLoad").text, { 1 }, 9);
+    std::string last = "08";
+    for (const practice_training::MenuRow& r : practice_training::kMenuRows)
+    {
+        const std::string number = r.number;
+        Node row = d.Find(("MenuItem" + page + "08").c_str());
+        d.Set(row, "name", ("MenuItem" + page + number).c_str());
+        d.Set(row, "text", r.title);
+        d.Set(row, "textid", nullptr);
+        d.Set(row, "value", ("SelectValue" + page + number).c_str());
+        after("MenuItem" + page + last, std::move(row));
+        Node value = d.Find(("SelectValue" + page + (r.on ? "02" : "01")).c_str());         // ON / OFF as its default
+        d.Set(value, "name", ("SelectValue" + page + number).c_str());
+        after("SelectValue" + page + last, std::move(value));
+        Node help = d.Find((desc + "08").c_str());
+        d.Set(help, "name", (desc + number).c_str());
+        d.Set(help, "text", r.help);
+        d.Set(help, "textid", nullptr);
+        after(desc + last, std::move(help));
+        last = number;
+    }
+    XtalExtendArrays(d.Event(d.Find("MenuPracticeMenu01-09-04"), "OnLoad").text, { 1 }, 8 + std::size(practice_training::kMenuRows));
 }
 }
 
@@ -1571,7 +1595,7 @@ std::string ApplyPcEdits(const uint8_t* b, size_t size, const PcLists& lists, st
             if (attempt("PAIR PLAY names", [](Doc& c) { AddPairNames(c); })) g_pairNamesFrame = true;
             if (attempt("PAIR PLAY row", [](Doc& c) { AddPairPlayRow(c); })) g_pairPlayRow = true;
         }
-        else if (practice) AddFrameDataRow(d);
+        else if (practice) AddPracticeRows(d);
         else Edit(d, lists, note);
         std::string body;
         WriteList(d.roots, body);

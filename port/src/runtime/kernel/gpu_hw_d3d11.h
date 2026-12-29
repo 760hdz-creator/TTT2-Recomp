@@ -3308,31 +3308,38 @@ private:
         PostPass(toastPs_.Get(), toastSrv_.Get(), rtv, box, cb);
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
     }
-    // ---- Practice's frame data panels (practice_training.h): one texture a side, made again when their content changes.
-    ComPtr<ID3D11ShaderResourceView> practiceSrv_[2];
-    UINT practiceW_ = 0, practiceH_ = 0, practiceFor_ = 0;
-    uint32_t practiceGeneration_ = ~0u;
+    // ---- Practice's training pictures (practice_training.h): a texture for each piece, made again when its content changes.
+    struct PracticePiece
+    {
+        ComPtr<ID3D11ShaderResourceView> srv;
+        int w = 0, h = 0;
+        UINT height = 0;                        // the picture it was made for
+        uint32_t generation = 0;
+    } practice_[practice_training::kPieces];
     void DrawPracticePanels(ID3D11RenderTargetView* rtv, const D3D11_VIEWPORT& vp, PostCB cb)
     {
-        uint32_t generation = 0;
-        if (!practice_training::Shown(generation)) return;
-        if (generation != practiceGeneration_ || UINT(vp.Height) != practiceFor_)
+        bool shown[practice_training::kPieces] = {}, any = false;
+        for (int i = 0; i < practice_training::kPieces; ++i)
         {
-            practiceGeneration_ = generation;
-            practiceFor_ = UINT(vp.Height);
-            for (int side = 0; side < 2; ++side)
+            uint32_t generation = 0;
+            PracticePiece& p = practice_[i];
+            if (!practice_training::Shown(i, generation)) continue;
+            if (!p.srv || generation != p.generation || UINT(vp.Height) != p.height)
             {
+                p.generation = generation;
+                p.height = UINT(vp.Height);
+                p.srv.Reset();
                 std::vector<uint32_t> pixels;
-                int w = 0, h = 0;
-                practiceSrv_[side].Reset();
-                if (!practice_training::Paint(side, int(vp.Height), pixels, w, h)) continue;
-                const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_B8G8R8A8_UNORM, UINT(w), UINT(h), 1, 1, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
-                const D3D11_SUBRESOURCE_DATA init{ pixels.data(), UINT(w) * 4, 0 };
+                if (!practice_training::Paint(i, int(vp.Height), pixels, p.w, p.h)) continue;
+                const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_B8G8R8A8_UNORM, UINT(p.w), UINT(p.h), 1, 1, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
+                const D3D11_SUBRESOURCE_DATA init{ pixels.data(), UINT(p.w) * 4, 0 };
                 ComPtr<ID3D11Texture2D> tex;
-                if (SUCCEEDED(device_->CreateTexture2D(&d, &init, &tex))) device_->CreateShaderResourceView(tex.Get(), nullptr, &practiceSrv_[side]);
-                practiceW_ = UINT(w); practiceH_ = UINT(h);
+                if (SUCCEEDED(device_->CreateTexture2D(&d, &init, &tex))) device_->CreateShaderResourceView(tex.Get(), nullptr, &p.srv);
             }
+            shown[i] = p.srv != nullptr;
+            any |= shown[i];
         }
+        if (!any) return;
         if (!practiceBlend_)
         {
             CD3D11_BLEND_DESC bd{ CD3D11_DEFAULT() };
@@ -3344,11 +3351,14 @@ private:
         }
         cb.params[0] = 1; cb.params[1] = 0;
         context_->OMSetBlendState(practiceBlend_.Get(), nullptr, 0xFFFFFFFF);
-        const float side = std::floor(vp.Width * 40 / 1280), y = std::floor(vp.TopLeftY + vp.Height * 639 / 720);
-        for (int i = 0; i < 2; ++i)
-            if (practiceSrv_[i])
-                PostPass(toastPs_.Get(), practiceSrv_[i].Get(), rtv,
-                         D3D11_VIEWPORT{ i ? vp.TopLeftX + vp.Width - side - float(practiceW_) : vp.TopLeftX + side, y, float(practiceW_), float(practiceH_), 0, 1 }, cb);
+        for (int i = 0; i < practice_training::kPieces; ++i)
+        {
+            if (!shown[i]) continue;
+            const practice_training::Place at = practice_training::PlaceOf(i);
+            const float x = std::floor(vp.Width * at.x / 1280), y = std::floor(vp.TopLeftY + vp.Height * at.y / 720), w = float(practice_[i].w);
+            PostPass(toastPs_.Get(), practice_[i].srv.Get(), rtv,
+                     D3D11_VIEWPORT{ at.right ? vp.TopLeftX + vp.Width - x - w : vp.TopLeftX + x, y, w, float(practice_[i].h), 0, 1 }, cb);
+        }
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         lounge_native::ShotOf(device_.Get(), context_.Get(), rtv, vp);
     }

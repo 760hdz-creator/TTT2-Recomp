@@ -14,6 +14,7 @@
 //   [Game]
 //   InputDelay=0|1        (the game's 2-frame offline input delay: removed / original)
 //   FrameData=1|0         (Practice's frame data panels: shown / not)
+//   InputHistory=0|1      (Practice's input history: not / shown)
 //   QuickStart=0|1        (the logos and the intro movie: shown / skipped)
 //   KeyboardPlayer=0|1    (the keyboard: part of player 1's controller / a player of its own)
 //   Vibration=1|0         (the game's rumble sent to the host pads / never)
@@ -51,6 +52,7 @@ int g_mode = Windowed;
 int g_resolution = 0;
 bool g_inputDelay = false;
 std::atomic<bool> g_frameData{ true };
+std::atomic<bool> g_inputHistory{ false };
 Graphics g_graphics;
 Voice g_voice;
 std::vector<uint64_t> g_muted;
@@ -165,6 +167,7 @@ void LoadLocked()
     }
     g_inputDelay = GetPrivateProfileIntA("Game", "InputDelay", 0, ini.c_str()) != 0;
     g_frameData = GetPrivateProfileIntA("Game", "FrameData", 1, ini.c_str()) != 0;
+    g_inputHistory = GetPrivateProfileIntA("Game", "InputHistory", 0, ini.c_str()) != 0;
     g_keyboardPlayer = GetPrivateProfileIntA("Game", "KeyboardPlayer", 0, ini.c_str()) != 0 ? 1 : 0;
     g_vibration = GetPrivateProfileIntA("Game", "Vibration", 1, ini.c_str()) != 0 ? 1 : 0;
     {
@@ -260,6 +263,7 @@ void SaveLocked()
     WritePrivateProfileStringA("Game", "QuickStart", g_quickStart.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "InputDelay", g_inputDelay ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "FrameData", g_frameData.load() ? "1" : "0", ini.c_str());
+    WritePrivateProfileStringA("Game", "InputHistory", g_inputHistory.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "KeyboardPlayer", g_keyboardPlayer.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "Vibration", g_vibration.load() ? "1" : "0", ini.c_str());
     WritePrivateProfileStringA("Game", "Language", std::to_string(g_language.load()).c_str(), ini.c_str());
@@ -461,6 +465,22 @@ void SetFrameData(bool on)
     g_frameData = on;
     SaveLocked();
     std::fprintf(stderr, "[display] practice frame data -> %s\n", on ? "on" : "off");
+}
+
+bool GetInputHistory()
+{
+    if (!g_loadedFlag.load(std::memory_order_acquire)) { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); }
+    return g_inputHistory.load();
+}
+
+void SetInputHistory(bool on)
+{
+    std::lock_guard<std::mutex> l(g_mutex);
+    LoadLocked();
+    if (on == g_inputHistory.load()) return;
+    g_inputHistory = on;
+    SaveLocked();
+    std::fprintf(stderr, "[display] practice input history -> %s\n", on ? "on" : "off");
 }
 
 Graphics GetGraphics() { std::lock_guard<std::mutex> l(g_mutex); LoadLocked(); return g_graphics; }

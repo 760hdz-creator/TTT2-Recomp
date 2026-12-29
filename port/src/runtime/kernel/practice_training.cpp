@@ -1,12 +1,14 @@
-// Practice's frame data panels (offline Practice only): startup, active frames, hit level, damage, frame advantage, counter
-// hits, punishes and distance, from the fighters' own state after each battle tick (frame_data.h). Nothing is written to the
-// game. On / off: the pause menu's ADVANCED SETTINGS -> HUD Information -> FRAME DATA, [Game] FrameData in settings.ini.
+// Practice's training pictures (offline Practice only), from the fighters' own state after each battle tick. Nothing is
+// written to the game. Each has a row in the pause menu, ADVANCED SETTINGS -> HUD Information (kMenuRows).
+//   FRAME DATA     startup, active frames, hit level, damage, frame advantage, counter hits, punishes, distance (frame_data.h)
+//   INPUT HISTORY  each side's inputs with the frames they were held (input_history.h)
 //
 // MEASURED 2026-12-29 on the 360 game (recordings below). A fighter: +0 / +8 position x, z; +152 the opponent in play; +212
 // the move's frame; +280 its record; +444 / +448 the attack's damage and hit level; +440 the hits of the combo it is in, 0 after it;
 // +488 the last hit's damage as dealt (one hit); +522 (16 bits)
 // the last frame before it can act; +872 posture; +1148 the tick's events (0x400000 hit, 0x10000000 blocked, 0x40000 a counter
-// hit); +10568, on a side's first fighter, the side's fighter in play (changes in the middle of a tag). A move record: +0x64
+// hit); +2044 the buttons after the game's button settings: 0x200 / 0x400 / 0x800 / 0x1000 held for 1 to 4, 0x4000 tag; +2048 the
+// direction as a number pad bit, 6 towards the opponent; +2064 the controller itself: 1 up, 2 down, 4 left, 8 right; +10568, on a side's first fighter, the side's fighter in play (changes in the middle of a tag). A move record: +0x64
 // and +0x68 its first and last active frame. Battle state 21 is Practice, 22 the command list's demo.
 //
 // The recorder the numbers are checked with:
@@ -19,6 +21,7 @@
 #include "coop_play.h"
 #include "display_settings.h"
 #include "frame_data.h"
+#include "input_history.h"
 #include "keyboard_keys.h"
 #include "menu_host.h"
 #include "practice_training.h"
@@ -45,20 +48,26 @@ constexpr uint32_t kFighterBytes = 0x2A00, kMoveBytes = 0x80;
 
 bool GuestData(uint32_t a) { return a >= 0x10000 && a < 0xFFF00000; }
 
-constexpr int kFrameDataRow = 9;        // the page's title is entry 0
-constexpr const char* kFrameDataValue = "SelectValuePracticeMenu01-09-04-09";
-
 frame_data::Tracker g_tracker;          // the game's main thread
 uint32_t g_ticks = 0;                   // since the fight began
 constexpr uint32_t kFadeIn = 45;        // the picture comes up from black
 ULONGLONG g_lastFight = 0;              // the last battle tick of Practice, paused or not
 std::atomic<ULONGLONG> g_tickAt{ 0 };
+input_history::History g_inputs[2];     // written on the game's main thread, under g_lock
 std::mutex g_lock;                      // what the presenter reads
 frame_data::Panel g_panels[2];
-uint32_t g_generation = 0;
-bool g_shown = false;
+uint32_t g_generation[practice_training::kPieces] = {};
+bool g_shown[practice_training::kPieces] = {};
+using practice_training::kPieces;
 
-void Hide() { std::lock_guard l(g_lock); g_shown = false; }
+void Hide() { std::lock_guard l(g_lock); std::fill(std::begin(g_shown), std::end(g_shown), false); }
+void StartOver()
+{
+    g_tracker.Reset();
+    g_ticks = 0;
+    std::lock_guard l(g_lock);
+    for (auto& h : g_inputs) h = {};
+}
 
 uint32_t InPlay(uint8_t* base, uint32_t lead)
 {
@@ -132,20 +141,29 @@ void PracticeTrainingTick(uint8_t* base, bool paused)
     if (XSessionAnyActive() || coop::Current() == coop::State::Host) { Hide(); return; }
     Record(base, paused);
     const uint32_t lead[2] = { PPC_LOAD_U32(kFighterTable), PPC_LOAD_U32(kFighterTable + 4) };
-    if (PPC_LOAD_U32(kBattleState) != kPractice || !GuestData(lead[0]) || !GuestData(lead[1])) { g_tracker.Reset(); g_ticks = 0; Hide(); return; }
-    if (paused || !display_settings::GetFrameData()) { g_lastFight = GetTickCount64(); Hide(); return; }
+    if (PPC_LOAD_U32(kBattleState) != kPractice || !GuestData(lead[0]) || !GuestData(lead[1])) { StartOver(); Hide(); return; }
+    const bool data = display_settings::GetFrameData(), inputs = display_settings::GetInputHistory();
+    if (paused || (!data && !inputs)) { g_lastFight = GetTickCount64(); Hide(); return; }
     const frame_data::Fighter now[2] = { Read(base, InPlay(base, lead[0])), Read(base, InPlay(base, lead[1])) };
     const ULONGLONG ms = GetTickCount64();
-    if (ms - g_lastFight > 2000) { g_tracker.Reset(); g_ticks = 0; }     // back from somewhere else
+    if (ms - g_lastFight > 2000) StartOver();                   // back from somewhere else
     g_lastFight = g_tickAt = ms;
     g_tracker.Tick(now);
-    if (++g_ticks < kFadeIn) { Hide(); return; }
-    std::lock_guard l(g_lock);
+    const bool up = ++g_ticks >= kFadeIn;
     static uint32_t prompts = 0;                        // the buttons' names changed
-    if (const uint32_t now = button_prompts::Generation(); now != prompts) { prompts = now; ++g_generation; }
+    std::lock_guard l(g_lock);
+    if (const uint32_t p = button_prompts::Generation(); p != prompts) { prompts = p; ++g_generation[0]; }
     for (int side = 0; side < 2; ++side)
-        if (const frame_data::Panel& p = g_tracker.Side(side); !g_shown || !(p == g_panels[side])) { g_panels[side] = p; ++g_generation; }
-    g_shown = true;
+    {
+        if (const frame_data::Panel& p = g_tracker.Side(side); !(p == g_panels[side])) { g_panels[side] = p; ++g_generation[side]; }
+        g_shown[side] = up && data;
+        const uint32_t held = PPC_LOAD_U32(now[side].id + 2044);
+        input_history::History& h = g_inputs[side];
+        if (h.Tick(uint8_t(PPC_LOAD_U32(now[side].id + 2064) & 15), uint8_t((held >> 9 & 15) | (held & 0x4000 ? 16 : 0)))) ++g_generation[4 + side];
+        ++g_generation[2 + side];
+        g_shown[2 + side] = up && inputs && h.Used();
+        g_shown[4 + side] = g_shown[2 + side] && h.Count() > 1;
+    }
 }
 
 namespace practice_training
@@ -165,11 +183,20 @@ std::string ResetPrompt()
 }
 }
 
-bool Shown(uint32_t& generation)
+constexpr float kLine = 18, kInputsTop = 186;           // the input history's lines, under the portraits
+
+Place PlaceOf(int piece)
+{
+    const bool right = piece & 1;
+    return piece < 2 ? Place{ 40, 639, right }          // below the game's own COMMAND HISTORY and TOTAL DAMAGE bars
+                     : Place{ 6, piece < 4 ? kInputsTop : kInputsTop + kLine, right };
+}
+
+bool Shown(int piece, uint32_t& generation)
 {
     std::lock_guard l(g_lock);
-    generation = g_generation;
-    return g_shown && GetTickCount64() - g_tickAt.load() < 500;        // the ticks stop with the fight
+    generation = g_generation[piece];
+    return g_shown[piece] && GetTickCount64() - g_tickAt.load() < 500;        // the ticks stop with the fight
 }
 
 namespace
@@ -191,6 +218,7 @@ public:
     }
     ~Canvas()
     {
+        if (font_) { SelectObject(dc_, oldFont_); DeleteObject(font_); }
         if (bmp_) { SelectObject(dc_, old_); DeleteObject(bmp_); }
         if (dc_) DeleteDC(dc_);
     }
@@ -203,9 +231,14 @@ public:
     // Text on a line `y`, from x to the right (align 0), centred on x (1) or ending at x (2); its width.
     int Text(int x, int y, int size, bool heavy, uint32_t rgb, const std::string& text, int align = 0)
     {
-        HFONT font = CreateFontW(-size, 0, 0, 0, heavy ? FW_BOLD : FW_SEMIBOLD, heavy, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                 CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, ui::TextFont());
-        HGDIOBJ was = SelectObject(dc_, font);
+        if (!font_ || size != size_ || heavy != heavy_)
+        {
+            HFONT font = CreateFontW(-size, 0, 0, 0, heavy ? FW_BOLD : FW_SEMIBOLD, heavy, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                     CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, ui::TextFont());
+            HGDIOBJ was = SelectObject(dc_, font);
+            if (font_) DeleteObject(font_); else oldFont_ = was;
+            font_ = font; size_ = size; heavy_ = heavy;
+        }
         SIZE s{};
         GetTextExtentPoint32A(dc_, text.c_str(), int(text.size()), &s);
         x -= align == 1 ? s.cx / 2 : align == 2 ? s.cx : 0;
@@ -217,13 +250,33 @@ public:
         for (int yy = top; yy < bottom; ++yy)
             for (int xx = (std::max)(x - 4, 0); xx < (std::min)(x + int(s.cx) + 8, w_); ++xx)
                 if (const uint8_t v = c[(size_t(yy) * w_ + xx) * 4 + 1]) Blend(xx, yy, rgb, v / 255.f);
-        SelectObject(dc_, was);
-        DeleteObject(font);
         return s.cx;
+    }
+    void Dot(float cx, float cy, float r, uint32_t rgb, float a)
+    {
+        Fill(cx, cy, r + 1, rgb, a, [&](float x, float y) { return r - std::hypot(x, y); });
+    }
+    // An arrow `r` long each way from its centre, pointing to (dx, dy).
+    void Arrow(float cx, float cy, float r, float dx, float dy, uint32_t rgb)
+    {
+        const float n = std::hypot(dx, dy);
+        dx /= n; dy /= n;
+        Fill(cx, cy, r + 1, rgb, 1, [&](float x, float y) {
+            const float along = x * dx + y * dy, across = std::fabs(y * dx - x * dy);
+            const float head = (std::min)(along, (r - along - across) * .7071f), shaft = (std::min)({ along + r, .5f - along, r * .3f - across });
+            return (std::max)(head, shaft);
+        });
     }
     std::vector<uint32_t>& Pixels() { return out_; }
 
 private:
+    // `inside`: how far a point (from the centre) lies inside the shape, in pixels.
+    template <class F> void Fill(float cx, float cy, float reach, uint32_t rgb, float a, F inside)
+    {
+        for (int y = (std::max)(int(cy - reach), 0); y < (std::min)(int(cy + reach) + 1, h_); ++y)
+            for (int x = (std::max)(int(cx - reach), 0); x < (std::min)(int(cx + reach) + 1, w_); ++x)
+                if (const float v = std::clamp(inside(x + .5f - cx, y + .5f - cy) + .5f, 0.f, 1.f); v > 0) Blend(x, y, rgb, a * v);
+    }
     void Blend(int x, int y, uint32_t rgb, float a)                    // over, premultiplied BGRA
     {
         uint32_t& p = out_[size_t(y) * w_ + x];
@@ -240,16 +293,61 @@ private:
     HBITMAP bmp_ = nullptr;
     HGDIOBJ old_ = nullptr;
     void* bits_ = nullptr;
+    HFONT font_ = nullptr;
+    HGDIOBJ oldFont_ = nullptr;
+    int size_ = 0;
+    bool heavy_ = false;
     std::vector<uint32_t> out_;
 };
 }
 
-bool Paint(int side, int outH, std::vector<uint32_t>& pixels, int& width, int& height)
+namespace
 {
+// Lines `first` to `last` of a side's input history: the frames, the direction and the buttons (1 2 over 3 4, T tag).
+bool PaintInputs(int side, size_t first, size_t last, int outH, std::vector<uint32_t>& pixels, int& width, int& height)
+{
+    input_history::History h;
+    { std::lock_guard l(g_lock); h = g_inputs[side]; }
+    last = (std::min)(last, h.Count());
+    if (first >= last) return false;
+    const float k = outH / 720.f;
+    const auto u = [&](float v) { return int(v * k + .5f); };
+    width = u(88);
+    height = u(kLine * float(last - first));
+    Canvas c(width, height);
+    if (!c.Ok()) return false;
+    c.Box(0, 0, width, height, 0x070B14, .62f);
+    static const uint32_t kButtons[4] = { 0xF06AD2, 0x46E0A4, 0x7C9CFF, 0xFF5C54 };        // as the game's COMMAND HISTORY
+    for (size_t i = first; i < last; ++i)
+    {
+        const input_history::Input& in = h.Row(i);
+        const float top = kLine * float(i - first), mid = (top + kLine / 2) * k;
+        if (!i) c.Box(0, 0, width, height, side ? 0x3C8CFF : 0xFF4646, .30f);
+        c.Text(u(27), u(top + 1), u(13), true, i ? 0xC4D2E0 : 0xFFFFFF, std::to_string(in.frames), 2);
+        const int dx = (in.direction >> 3 & 1) - (in.direction >> 2 & 1), dy = (in.direction >> 1 & 1) - (in.direction & 1);
+        if (dx || dy) c.Arrow(40 * k, mid, 7 * k, float(dx), float(dy), 0xFFFFFF);
+        else c.Dot(40 * k, mid, 2 * k, 0x9FB4C8, .8f);
+        for (int b = 0; b < 4; ++b)
+        {
+            const bool on = in.buttons >> b & 1;
+            c.Dot((b & 1 ? 66 : 57) * k, mid + (b & 2 ? 4.2f : -4.2f) * k, (on ? 3.7f : 2.6f) * k, on ? kButtons[b] : 0x71839A, on ? 1.f : .6f);
+        }
+        if (in.buttons & 16) c.Text(u(80), u(top + 1), u(13), true, 0xFFC83C, "T", 1);
+    }
+    pixels = std::move(c.Pixels());
+    return true;
+}
+}
+
+bool Paint(int piece, int outH, std::vector<uint32_t>& pixels, int& width, int& height)
+{
+    const int side = piece & 1;
+    if (piece >= 4) return PaintInputs(side, 1, input_history::kRows, outH, pixels, width, height);
+    if (piece >= 2) return PaintInputs(side, 0, 1, outH, pixels, width, height);
     frame_data::Panel p;
     { std::lock_guard l(g_lock); p = g_panels[side]; }
     const auto u = [&](float v) { return int(v * outH / 720.f + .5f); };
-    width = u(480); height = u(74);          // below the game's own COMMAND HISTORY and TOTAL DAMAGE bars
+    width = u(480); height = u(74);
     Canvas c(width, height);
     if (!c.Ok()) return false;
     constexpr uint32_t kLabel = 0x9FB4C8, kValue = 0xFFFFFF, kAhead = 0x52E07A, kBehind = 0xFF5A52, kGold = 0xFFC83C;
@@ -293,19 +391,30 @@ bool Paint(int side, int outH, std::vector<uint32_t>& pixels, int& width, int& h
     return true;
 }
 
-// The row's value list (0 ON, 1 OFF) takes the setting as the page opens and gives it back while it is up.
+const MenuRow kMenuRows[2] = {
+    { "09", "FRAME DATA", "Show startup, active frames, damage and frame advantage.", true, display_settings::GetFrameData, display_settings::SetFrameData },
+    { "10", "INPUT HISTORY", "Show the inputs and how many frames each was held.", false, display_settings::GetInputHistory, display_settings::SetInputHistory },
+};
+
+// The rows' value lists (0 ON, 1 OFF) take the settings as the page opens and give them back while it is up.
 void MenuFrame(PPCContext& ctx, uint8_t* base)
 {
     static bool open = false;
     if (PPC_LOAD_U32(kBattleState) != kPractice || menu_host::CurrentFrame(ctx, base) != "FramePracticeMenu01-09-04") { open = false; return; }
+    const auto value = [](const MenuRow& r) { return std::string("SelectValuePracticeMenu01-09-04-") + r.number; };
     if (!open)
     {
-        if (!menu_host::SetValueCursor(ctx, base, kFrameDataValue, display_settings::GetFrameData() ? 0 : 1)) return;
+        for (const MenuRow& r : kMenuRows)
+            if (!menu_host::SetValueCursor(ctx, base, value(r).c_str(), r.get() ? 0 : 1)) return;
         open = true;
     }
-    const int at = menu_host::ValueCursor(ctx, base, kFrameDataValue);
-    if (at == 0 || at == 1) display_settings::SetFrameData(at == 0);
-    // The page's own scripts hide the help lines of its first eight rows only.
-    menu_host::TextHide(ctx, base, "StaticPracticeDesc01-09-04-09", menu_host::Cursor(ctx, base, "MenuPracticeMenu01-09-04") != kFrameDataRow);
+    const int cursor = menu_host::Cursor(ctx, base, "MenuPracticeMenu01-09-04");     // the page's title is entry 0
+    for (const MenuRow& r : kMenuRows)
+    {
+        const int at = menu_host::ValueCursor(ctx, base, value(r).c_str());
+        if (at == 0 || at == 1) r.set(at == 0);
+        // The page's own scripts hide the help lines of its first eight rows only.
+        menu_host::TextHide(ctx, base, (std::string("StaticPracticeDesc01-09-04-") + r.number).c_str(), cursor != std::atoi(r.number));
+    }
 }
 }

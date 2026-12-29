@@ -3121,7 +3121,7 @@ PPC_FUNC(sub_82346060)
             const bool online = std::string(reinterpret_cast<const char*>(doc), size).find("MenuItemOnline07-leaderboard") != std::string::npos;
             const bool practice = std::string(reinterpret_cast<const char*>(doc), size).find("FramePracticeMenu01-09-04") != std::string::npos;
             std::fprintf(stderr, "[menu] %s (%u -> %zu bytes)\n",
-                         online ? "ONLINE MODE menu: SERVER row added" : practice ? "Practice's pause menu: FRAME DATA row added" : "Options / main menu: PC rows and EXIT added", size, edited.size());
+                         online ? "ONLINE MODE menu: SERVER row added" : practice ? "Practice's pause menu: training rows added" : "Options / main menu: PC rows and EXIT added", size, edited.size());
         }
         else if (!why.empty())
             std::fprintf(stderr, "[menu] menu document left unchanged: %s\n", why.c_str());
