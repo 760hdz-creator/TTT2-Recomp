@@ -23,7 +23,7 @@ float GetF(uint8_t* base, uint32_t a) { const uint32_t v = PPC_LOAD_U32(a); floa
 namespace scene_view
 {
 uint32_t GameFrame() { return g_markerSwaps.load() + 1; }
-uint32_t DrawnFrame() { return GpuCpMarkers() + 1; }
+uint32_t DrawnFrame() { return GpuCpMarkers(); }       // measured: a picture is of the frame before the swap it is drawn for
 
 void Note(uint8_t* base, uint32_t camera)
 {
