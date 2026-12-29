@@ -163,6 +163,16 @@ The icon on your desktop opens it. It is also in the Start menu and in the game'
 <a id="nintendo-costumes"></a>
 ## Nintendo costumes (Wii U)
 
+![Steve as Fox against Bryan as Captain Falcon](.github/assets/costume-fox-falcon.jpg)
+
+<table>
+  <tr>
+    <td><img src=".github/assets/costume-link-mario.jpg" alt="Jin as Link against Paul as Mario"></td>
+    <td><img src=".github/assets/costume-zelda-sheik.jpg" alt="Asuka as Zelda against King as Sheik"></td>
+    <td><img src=".github/assets/costume-peach.jpg" alt="Xiaoyu and Lili as Peach"></td>
+  </tr>
+</table>
+
 ![One online match on two PCs: the owner of the costumes sees Jin as Link, the other player sees his normal costume](.github/assets/wiiu-costume-online.jpg)
 
 *The same online match on two screens. Left: a player with the costumes. Right: a player without them.*
