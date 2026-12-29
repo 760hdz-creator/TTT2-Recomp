@@ -10,6 +10,7 @@
 // permission) and the game starts again.
 #pragma once
 #include <string>
+#include <vector>
 
 namespace updater {
 
@@ -25,6 +26,11 @@ struct Status
     std::string source;         // where `latest` comes from ("GitLab" / "Forge")
     int percent = 0;            // Downloading
 };
+
+// What is new: the last releases with their notes (Markdown), newest first. For the launcher.
+struct Note { std::string version, body; };
+void LoadNotes();                                   // in the background; ignored while it runs
+std::vector<Note> Notes(bool* loading = nullptr);   // empty: not there yet, or no source answered
 
 const char* CurrentVersion();
 const std::string& Repo();          // GitLab

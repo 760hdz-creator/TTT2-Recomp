@@ -261,6 +261,7 @@ private:
         Block(asking);
         const float in = Calm() || posed_ ? 1 : 1 - std::pow(1 - (std::min)(1.f, since_ / .22f), 3.f);
         Header(IDR_ART_LOGO, demo_ && !posed_ ? L"DEMO: nothing is installed" : L"Version " TTT2_VERSION_W);
+        if (Pad()) Hints(52, 686, { { L"A", L"Select" }, { L"B", L"Back" } });
         if (page_ == Page::Work && Back() && !updating_ && !stopping_) AskCancel();
         Shift((1 - in) * 40, 0, in);
         switch (page_) {

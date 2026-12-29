@@ -2,6 +2,7 @@
 // arena style. No controls from Windows: Frame() draws everything and asks for its buttons each time ("was it pressed?"),
 // and mouse, keyboard and Xbox controller all work the same buttons. All art and sound is original, none from the game.
 //   <program> --shot <file.png> <page> [seconds]   draws a page without any window (tests; see Shot)
+//   TTT2_PAD_SCRIPT="2.0:RB 3.5:A"               presses controller buttons at these seconds, focus or not (tests)
 //   TTT2_WINDOW_AT=x,y                             where the window opens (tests, as in the game)
 #pragma once
 #include <windows.h>
@@ -12,6 +13,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "ui/other_pads.h"
 
 namespace stage {
 
@@ -68,12 +70,23 @@ protected:
     virtual void Dropped(const std::vector<std::wstring>&) {}
     virtual bool MayClose() { return true; }                  // the X, Alt+F4
     virtual void Started() {}
+    virtual void Always() {}                                  // each turn, also while the window is minimized
+    virtual void ToastClicked() {}
 
     // --- input of this frame
     bool Back() const { return back_ && !blocked_; }          // Esc, B
     int Tag() const { return blocked_ ? 0 : tag_; }           // Q / LB: -1, E / RB: +1
     int Strike() const { return strike_; }                    // 1 light (J, X), 2 heavy (K, Y)
     bool Pad() const { return pad_; }                         // the last input came from a controller
+    const wchar_t* Key(const wchar_t* xbox) const;            // that button's name on the controller in use ("A": "Cross")
+    // The sign of a button as it looks on the controller in use, or the key that does the same. Returns its width.
+    float Glyph(const wchar_t* xbox, float x, float y, float size = 28);
+    void Hints(float x, float y, const std::vector<std::pair<const wchar_t*, const wchar_t*>>& all);      // a row of signs and what they do
+    void PadsFrom(const std::wstring& sdl) { others_.Start(sdl); }          // PlayStation and other pads too
+    float Scroll() const { return blocked_ ? 0 : scroll_; }   // pixels: wheel, right stick, Page Up/Down; Up/Down while Reads
+    void Reads(bool on) { reads_ = on; }                      // this page is text: Up and Down scroll it
+    void Toast(const std::wstring& title, const std::wstring& text);        // a notification from Windows
+    void Raise();                                             // the window to the front
     float Dt() const { return dt_; }
     float Time() const { return time_; }
     bool Calm() const { return calm_; }                       // Windows' "animation effects" are off
@@ -102,6 +115,9 @@ protected:
     void Disc(float x, float y, float r, Color c);
     void Text(Face f, Box b, const std::wstring& t, Color c, int align = Left, float skew = 0, float scale = 1);
     float Wide(Face f, const std::wstring& t);
+    float Tall(Face f, const std::wstring& t, float w);       // height of the wrapped text
+    void Clip(Box b);                                         // what is drawn next stays inside, until Unclip
+    void Unclip();
     void Picture(int resource, Box b, float alpha = 1, float turn = 0, float px = 0, float py = 0, bool mirror = false);
     float Shape(int resource);                                // width / height, 0 when it is not in this program
     void Meter(Box b, float value, uint32_t a, uint32_t z);   // the slanted bar; value < 0: no known total
@@ -132,6 +148,7 @@ private:
     void Loop();
     void DropTarget();
     void ReadPad();
+    int Script();
     void Step(int dx, int dy);
     bool Press(int id, Box b, bool on);
     Pic* Find(int resource);
@@ -156,6 +173,10 @@ private:
     std::vector<Spark> sparks_;
     std::vector<Bolt> bolts_;
     float scale_ = 1, mx_ = -1, my_ = -1, dt_ = 0, time_ = 0, nextBolt_ = 1.2f, sx_ = 0, sy_ = 0, alpha_ = 1;
+    OtherPads others_;
+    float scroll_ = 0, script_ = 0;
+    bool reads_ = false, tray_ = false;
+    Maker maker_ = Maker::Xbox;
     int focus_ = 0, hot_ = 0, down_ = 0, fire_ = 0, tag_ = 0, strike_ = 0, padWas_ = 0;
     float padWait_ = 0;
     bool padHeld_ = false;

@@ -215,6 +215,14 @@ float App::Wide(Face f, const std::wstring& t) {
     if (l) { l->GetMetrics(&m); l->Release(); }
     return m.widthIncludingTrailingWhitespace;
 }
+float App::Tall(Face f, const std::wstring& t, float w) {
+    IDWriteTextLayout* l = Lay(f, t, w, 4000, Left);
+    DWRITE_TEXT_METRICS m{};
+    if (l) { l->GetMetrics(&m); l->Release(); }
+    return m.height;
+}
+void App::Clip(Box b) { rt_->PushAxisAlignedClip(b.R(), D2D1_ANTIALIAS_MODE_ALIASED); }
+void App::Unclip() { rt_->PopAxisAlignedClip(); }
 void App::Picture(int resource, Box b, float alpha, float turn, float px, float py, bool mirror) {
     Pic* p = Find(resource);
     if (!p || !p->bmp) return;
@@ -320,6 +328,7 @@ bool App::Button(int id, Box b, const std::wstring& text, Look look, bool on, Fa
     const Color line = !on ? Rgb(kLine, .5f) : strong ? Rgb(accent) : Rgb(kLine, 1);
     Cut(b, cut, &fill, &line, strong ? 1.5f : 1);
     if (on && hot > .01f && !strong) Fill({ b.x, b.y + 8, 4, b.h - 16 }, Rgb(0xFFFFFF, hot));
+    if (focus && pad_ && b.h >= 40) { const float g = b.h > 80 ? 40.f : 26.f; Glyph(L"A", b.x + b.w - g - (b.h > 80 ? 26 : 8), b.My() - g / 2, g); }
     if (focus) { const Color w = Rgb(0xFFFFFF); Cut(b.In(-4), cut + 2, nullptr, &w, 2); }
     Text(face, { b.x + 6, b.y + down, b.w - 12, b.h }, text, on ? Rgb(strong || look != Look::Quiet ? 0xFFFFFF : kDim) : Rgb(kOff), Center | Middle | OneLine, face == Face::Play ? 10.f : 0.f);
     return hit;
@@ -332,6 +341,7 @@ bool App::Row(int id, Box b, uint32_t accent, bool on, bool chosen) {
     Shade({ b.x + 1, b.y + 1, b.w * .6f, b.h - 16 }, Rgb(accent, .06f + .16f * hot + (chosen ? .1f : 0)), Rgb(accent, 0));
     Fill({ b.x, b.y, 4 + 3 * hot, b.h - 14 }, Rgb(accent));
     if (focus) { const Color w = Rgb(0xFFFFFF); Cut(b.In(-4), 16, nullptr, &w, 2); }
+    if (focus && pad_) Glyph(L"A", b.x + b.w - 40, b.My() - 14);
     return hit;
 }
 bool App::Check(int id, Box b, const std::wstring& text, bool& value, bool on) {
@@ -468,8 +478,8 @@ void App::Train(Training& t, Box b, int dummy, int id) {
     const float a = calm_ ? 0 : t.bag.angle * kPi / 180, reach = h * (t.kind == 1 ? .47f : .72f), mx = cx - std::sin(a) * reach, my = floor - h + std::cos(a) * reach;
     int hit = strike_;
     if (Press(id + 1, { mx - 44, my - 44, 88, 88 }, !t.used)) hit = t.kind;
-    if (Button(id + 2, { b.x + 24, b.y + b.h - 68, 116, 46 }, pad_ ? L"X  LIGHT" : L"J  LIGHT", Look::Blue)) hit = 1;
-    if (Button(id + 3, { b.x + 148, b.y + b.h - 68, 116, 46 }, pad_ ? L"Y  HEAVY" : L"K  HEAVY", Look::Red)) hit = 2;
+    if (Button(id + 2, { b.x + 24, b.y + b.h - 68, 116, 46 }, pad_ ? Key(L"X") + std::wstring(L"  LIGHT") : std::wstring(L"J  LIGHT"), Look::Blue)) hit = 1;
+    if (Button(id + 3, { b.x + 148, b.y + b.h - 68, 116, 46 }, pad_ ? Key(L"Y") + std::wstring(L"  HEAVY") : std::wstring(L"K  HEAVY"), Look::Red)) hit = 2;
     if (Button(id + 4, { b.x + b.w - 128, b.y + b.h - 68, 104, 46 }, L"STOP", Look::Quiet)) { t.Stop(); return; }
     const auto say = [&](const wchar_t* word, uint32_t c) { t.word = word; t.wordColor = c; t.said = .7f; };
     const auto miss = [&] { t.combo = 0; t.used = true; say(L"MISS", kDim); };
@@ -539,11 +549,115 @@ void App::Draw() {
     if (rt_->EndDraw() == D2DERR_RECREATE_TARGET) DropTarget();
     last_ = items_;
     fire_ = tag_ = strike_ = 0;
+    scroll_ = 0;
     back_ = false;
     int over = 0;
     for (const Item& i : last_) if (i.b.Has(mx_, my_)) over = i.id;
     if (over != hot_) { hot_ = over; if (over > 0 && !keys_ && !pad_) Play(Sound::Move); }
     if (std::none_of(last_.begin(), last_.end(), [&](const Item& i) { return i.id == focus_; })) focus_ = 0;
+}
+// The buttons TTT2_PAD_SCRIPT presses now, each for a tenth of a second.
+int App::Script() {
+    static const std::vector<std::pair<float, int>> all = [] {
+        std::vector<std::pair<float, int>> v;
+        static const std::pair<std::wstring, int> names[] = { { L"A", XINPUT_GAMEPAD_A }, { L"B", XINPUT_GAMEPAD_B }, { L"X", XINPUT_GAMEPAD_X }, { L"Y", XINPUT_GAMEPAD_Y }, { L"LB", XINPUT_GAMEPAD_LEFT_SHOULDER },
+            { L"RB", XINPUT_GAMEPAD_RIGHT_SHOULDER }, { L"UP", XINPUT_GAMEPAD_DPAD_UP }, { L"DOWN", XINPUT_GAMEPAD_DPAD_DOWN }, { L"LEFT", XINPUT_GAMEPAD_DPAD_LEFT }, { L"RIGHT", XINPUT_GAMEPAD_DPAD_RIGHT } };
+        const wchar_t* e = _wgetenv(L"TTT2_PAD_SCRIPT");
+        wchar_t name[16];
+        float at;
+        for (int n = 0; e && swscanf_s(e, L" %f:%15ls%n", &at, name, unsigned(std::size(name)), &n) == 2; e += n)
+            for (const auto& [k, b] : names) if (k == name) v.push_back({ at, b });
+        return v;
+    }();
+    int b = 0;
+    for (const auto& [at, button] : all) if (time_ >= at && time_ < at + .1f) b |= button;
+    return b;
+}
+const wchar_t* App::Key(const wchar_t* x) const {
+    static const wchar_t* const names[][3] = { { L"A", L"Cross", L"B" }, { L"B", L"Circle", L"A" }, { L"X", L"Square", L"Y" }, { L"Y", L"Triangle", L"X" }, { L"LB", L"L1", L"L" }, { L"RB", L"R1", L"R" }, { L"RS", L"R", L"R" } };
+    if (maker_ != Maker::Xbox) for (const auto& n : names) if (!wcscmp(n[0], x)) return n[maker_ == Maker::Sony ? 1 : 2];
+    return x;
+}
+float App::Glyph(const wchar_t* k, float x, float y, float size) {
+    const float r = size / 2, cx = x + r, cy = y + r;
+    const Color ink = Rgb(0xF4F6FA), dark = Rgb(0x0C0E14, .96f);
+    if (!pad_) {                                                   // a key cap
+        static const wchar_t* const keys[][2] = { { L"A", L"Enter" }, { L"B", L"Esc" }, { L"X", L"J" }, { L"Y", L"K" }, { L"LB", L"Q" }, { L"RB", L"E" }, { L"RS", L"\x2191\x2193" } };
+        const wchar_t* t = k;
+        for (const auto& n : keys) if (!wcscmp(n[0], k)) t = n[1];
+        const float w = (std::max)(size, Wide(Face::Small, t) + 18);
+        const Color line = Rgb(0x7C8698);
+        Cut({ x, y + 2, w, size }, 4, &line, nullptr);
+        const Color cap = Rgb(0x1B202B);
+        Cut({ x, y, w, size - 1 }, 4, &cap, &line);
+        Text(Face::Small, { x, y - 1, w, size }, t, ink, Center | Middle | OneLine);
+        return w;
+    }
+    const std::wstring key = k;
+    if (key == L"LB" || key == L"RB") {
+        const float w = size * 1.5f;
+        const Color line = Rgb(0xC9D0DC);
+        Cut({ x, y + size * .12f, w, size * .76f }, size * .22f, &dark, &line, 1.5f);
+        Text(Face::Small, { x, y - 1, w, size }, Key(k), ink, Center | Middle | OneLine);
+        return w;
+    }
+    if (key == L"RS") {                                            // the right stick, up and down
+        Disc(cx, cy, r, dark);
+        Ring(cx, cy, r - 1, Rgb(0xC9D0DC), 1.5f);
+        Text(Face::Small, { x, y - 1, size, size }, L"R", ink, Center | Middle | OneLine);
+        const float a = size * .16f;
+        Poly({ { cx - a, y - 3 }, { cx + a, y - 3 }, { cx, y - 3 - a } }, &ink);
+        Poly({ { cx - a, y + size + 3 }, { cx + a, y + size + 3 }, { cx, y + size + 3 + a } }, &ink);
+        return size;
+    }
+    const int at = key == L"A" ? 0 : key == L"B" ? 1 : key == L"X" ? 2 : 3;
+    Disc(cx, cy, r, dark);
+    if (maker_ == Maker::Sony) {
+        static const uint32_t tint[4] = { 0x8FB4FF, 0xFF7C86, 0xF0A0DC, 0x5FE0B8 };
+        const Color c = Rgb(tint[at]);
+        const float q = r * .42f;
+        Ring(cx, cy, r - 1, Rgb(0x8A93A3), 1.2f);
+        if (at == 0) { Line(cx - q, cy - q, cx + q, cy + q, c, 2.4f); Line(cx + q, cy - q, cx - q, cy + q, c, 2.4f); }
+        else if (at == 1) Ring(cx, cy, r * .5f, c, 2.4f);
+        else if (at == 2) Poly({ { cx - q, cy - q }, { cx + q, cy - q }, { cx + q, cy + q }, { cx - q, cy + q } }, nullptr, &c, 2.4f);
+        else Poly({ { cx, cy - r * .56f }, { cx + r * .54f, cy + r * .36f }, { cx - r * .54f, cy + r * .36f } }, nullptr, &c, 2.4f);
+    } else {
+        static const uint32_t tint[4] = { 0x6CCB3F, 0xF25050, 0x4C9BFF, 0xF6C433 };
+        const Color c = maker_ == Maker::Nintendo ? ink : Rgb(tint[at]);
+        Ring(cx, cy, r - 1, c, 1.8f);
+        Text(Face::Label, { x, y - 1, size, size }, Key(k), c, Center | Middle | OneLine, 0, size / 30);
+    }
+    return size;
+}
+void App::Hints(float x, float y, const std::vector<std::pair<const wchar_t*, const wchar_t*>>& all) {
+    for (const auto& [key, text] : all) {
+        x += Glyph(key, x, y, 28) + (text[0] ? 9.f : 6.f);
+        if (!text[0]) continue;
+        Text(Face::Small, { x, y, 300, 28 }, text, Rgb(0xC6CCD6), Middle | OneLine);
+        x += Wide(Face::Small, text) + 26;
+    }
+}
+void App::Raise() {
+    if (IsIconic(wnd_)) ShowWindow(wnd_, SW_RESTORE);
+    SetForegroundWindow(wnd_);
+}
+// An icon beside the clock for as long as the program runs: Windows shows its message as a notification.
+void App::Toast(const std::wstring& title, const std::wstring& text) {
+    if (!wnd_) return;
+    NOTIFYICONDATAW n{ sizeof n };
+    n.hWnd = wnd_;
+    n.uID = 1;
+    n.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+    n.uCallbackMessage = WM_APP + 1;
+    n.hIcon = reinterpret_cast<HICON>(GetClassLongPtrW(wnd_, GCLP_HICON));
+    GetWindowTextW(wnd_, n.szTip, int(std::size(n.szTip)));
+    if (!tray_) tray_ = Shell_NotifyIconW(NIM_ADD, &n);
+    n.uFlags = NIF_INFO;
+    n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+    n.hBalloonIcon = n.hIcon;
+    wcsncpy_s(n.szInfoTitle, title.c_str(), _TRUNCATE);
+    wcsncpy_s(n.szInfo, text.c_str(), _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &n);
 }
 void App::ReadPad() {
     using Get = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
@@ -551,24 +665,32 @@ void App::ReadPad() {
         HMODULE m = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         return m ? reinterpret_cast<Get>(GetProcAddress(m, "XInputGetState")) : nullptr;
     }();
-    static float look = 0;
+    static float ask = 0;
     static bool there[4] = { true, true, true, true };
-    if (!get) return;
-    if ((look -= dt_) <= 0) { look = 2; for (bool& t : there) t = true; }                       // asking for a missing pad is slow
-    int now = 0, dx = 0, dy = 0;
-    for (DWORD i = 0; i < 4; ++i) {
+    if ((ask -= dt_) <= 0) { ask = 2; for (bool& t : there) t = true; }                       // asking for a missing pad is slow
+    int now = 0;
+    float look = others_.Look();
+    for (DWORD i = 0; get && i < 4; ++i) {
         XINPUT_STATE s{};
         if (!there[i] || !(there[i] = get(i, &s) == ERROR_SUCCESS)) continue;
-        now |= s.Gamepad.wButtons;
-        dx |= s.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_RIGHT || s.Gamepad.sThumbLX > 18000 ? 1 : 0;
-        dx |= s.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT || s.Gamepad.sThumbLX < -18000 ? 2 : 0;
-        dy |= s.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN || s.Gamepad.sThumbLY < -18000 ? 1 : 0;
-        dy |= s.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_UP || s.Gamepad.sThumbLY > 18000 ? 2 : 0;
+        const XINPUT_GAMEPAD& g = s.Gamepad;
+        now |= g.wButtons;
+        now |= (g.sThumbLX > 18000 ? XINPUT_GAMEPAD_DPAD_RIGHT : g.sThumbLX < -18000 ? XINPUT_GAMEPAD_DPAD_LEFT : 0) |
+               (g.sThumbLY < -18000 ? XINPUT_GAMEPAD_DPAD_DOWN : g.sThumbLY > 18000 ? XINPUT_GAMEPAD_DPAD_UP : 0);
+        if (g.sThumbRY > 8000 || g.sThumbRY < -8000) look = -float(g.sThumbRY) / 32768;
     }
+    const int other = others_.Buttons(), pressed = Script();
+    static const wchar_t* const as = _wgetenv(L"TTT2_PAD_KIND");      // tests: sony, nintendo
+    if (now) maker_ = Maker::Xbox;
+    else if (other) maker_ = others_.Kind();
+    if (as) maker_ = !wcscmp(as, L"sony") ? Maker::Sony : !wcscmp(as, L"nintendo") ? Maker::Nintendo : Maker::Xbox;
+    now |= other | pressed;
     const int fresh = now & ~padWas_;
     padWas_ = now;
-    if (GetForegroundWindow() != wnd_) return;
-    if (fresh || dx || dy) { pad_ = true; keys_ = false; }
+    if (GetForegroundWindow() != wnd_ && !pressed) { padWait_ = 0; return; }
+    const int dx = now & XINPUT_GAMEPAD_DPAD_RIGHT ? 1 : now & XINPUT_GAMEPAD_DPAD_LEFT ? 2 : 0, dy = now & XINPUT_GAMEPAD_DPAD_DOWN ? 1 : now & XINPUT_GAMEPAD_DPAD_UP ? 2 : 0;
+    if (fresh || dx || dy || look != 0) { pad_ = true; keys_ = false; }
+    scroll_ += look * 900 * dt_;
     if (fresh & XINPUT_GAMEPAD_A && !focus_) Step(0, 1);
     else if (fresh & XINPUT_GAMEPAD_A) { fire_ = focus_; if (focus_ != IdBag) Play(Sound::Press); }
     if (fresh & XINPUT_GAMEPAD_B) back_ = true;
@@ -576,6 +698,7 @@ void App::ReadPad() {
     if (fresh & XINPUT_GAMEPAD_RIGHT_SHOULDER) tag_ = 1;
     if (fresh & XINPUT_GAMEPAD_X) strike_ = 1;
     if (fresh & XINPUT_GAMEPAD_Y) strike_ = 2;
+    if (reads_ && dy) { scroll_ += (dy == 1 ? 620 : -620) * dt_; return; }
     if (!dx && !dy) { padWait_ = 0; padHeld_ = false; }
     else if ((padWait_ -= dt_) <= 0) { padWait_ = padHeld_ ? .13f : .34f; padHeld_ = true; Step(dx == 1 ? 1 : dx == 2 ? -1 : 0, dx ? 0 : dy == 1 ? 1 : -1); }
 }
@@ -639,10 +762,16 @@ LRESULT App::Handle(UINT m, WPARAM w, LPARAM l) {
             focus_ = last_[at].id;
             Play(Sound::Move);
         }
+        if (w == VK_NEXT || w == VK_PRIOR) scroll_ += w == VK_NEXT ? 380 : -380;
+        if (reads_ && (w == VK_DOWN || w == VK_UP)) { keys_ = true; pad_ = false; scroll_ += w == VK_DOWN ? 60 : -60; return 0; }
         const int dx = w == VK_RIGHT ? 1 : w == VK_LEFT ? -1 : 0, dy = w == VK_DOWN ? 1 : w == VK_UP ? -1 : 0;
         if (dx || dy) { keys_ = true; pad_ = false; Step(dx, dy); }
         return 0;
     }
+    case WM_MOUSEWHEEL: scroll_ -= float(GET_WHEEL_DELTA_WPARAM(w)) / WHEEL_DELTA * 90; return 0;
+    case WM_APP + 1:                                               // the notification, or its icon
+        if (l == NIN_BALLOONUSERCLICK || l == WM_LBUTTONUP) { Raise(); if (l == NIN_BALLOONUSERCLICK) ToastClicked(); }
+        return 0;
     case WM_DROPFILES: {
         HDROP d = reinterpret_cast<HDROP>(w);
         std::vector<std::wstring> files;
@@ -697,6 +826,7 @@ bool App::Run(HINSTANCE inst, const wchar_t* title, int icon) {
     SetForegroundWindow(wnd_);
     Loop();
     ShowWindow(wnd_, SW_HIDE);
+    if (tray_) { NOTIFYICONDATAW n{ sizeof n }; n.hWnd = wnd_; n.uID = 1; Shell_NotifyIconW(NIM_DELETE, &n); }
     DropTarget();
     DestroyWindow(wnd_);
     wnd_ = nullptr;
@@ -722,6 +852,7 @@ void App::Loop() {
         was = now;
         Tick(dt);
         ReadPad();
+        Always();
         if (!IsIconic(wnd_)) Draw(); else fire_ = 0;
     }
 }
@@ -732,7 +863,7 @@ bool App::Shot(const wchar_t* png, float seconds) {
     if (FAILED(wic_->CreateBitmap(UINT(kW), UINT(kH), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &b)) ||
         FAILED(d2d_->CreateWicBitmapRenderTarget(b, D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(), 96, 96), &rt_))) { Drop(b); return false; }
     Started();
-    for (int i = 0, n = (std::max)(2, int(seconds * 60)); i < n && !quit_; ++i) { Tick(1 / 60.f); Draw(); }
+    for (int i = 0, n = (std::max)(2, int(seconds * 60)); i < n && !quit_; ++i) { Tick(1 / 60.f); if (_wgetenv(L"TTT2_PAD_SCRIPT")) ReadPad(); Always(); Draw(); }
     IWICStream* s = nullptr;
     IWICBitmapEncoder* e = nullptr;
     IWICBitmapFrameEncode* f = nullptr;

@@ -57,3 +57,22 @@ save(logo, "logo", 300)
 bag = stamp(bag, logo, int(bag.width * 1.12), int(bag.height * .485), .96)
 bag = stamp(bag, load("mark"), int(bag.width * .62), int(bag.height * .715), .94)
 save(bag, "bag", 1400)
+
+
+def cover(name, w, h, bag_high, bag_x, logo_wide, logo_x, logo_y):
+    """A picture for the Steam library: the arena, the bag and the logo."""
+    back = load("arena").convert("RGB")
+    k = max(w / back.width, h / back.height)
+    back = back.resize((round(back.width * k), round(back.height * k)), Image.LANCZOS)
+    x = (back.width - w) // 2
+    back = back.crop((x, 0, x + w, h)).convert("RGBA")
+    b = bag.resize((round(bag.width * bag_high / bag.height), bag_high), Image.LANCZOS)
+    back.alpha_composite(b, (bag_x - b.width // 2, 0))
+    if logo_wide:
+        g = logo.resize((logo_wide, round(logo.height * logo_wide / logo.width)), Image.LANCZOS)
+        back.alpha_composite(g, (logo_x - logo_wide // 2, logo_y))
+    back.convert("RGB").save(os.path.join(OUT, name + ".jpg"), quality=88, optimize=True)
+
+
+cover("steam_tall", 600, 900, 700, 300, 540, 300, 706)
+cover("steam_wide", 920, 430, 415, 735, 500, 300, 130)

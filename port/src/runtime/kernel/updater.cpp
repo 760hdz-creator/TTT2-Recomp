@@ -443,6 +443,40 @@ void CheckNow()
     if (!g_fallback.url.empty()) std::fprintf(stderr, "[update] fallback %s: %s\n", g_fallback.name.c_str(), g_fallback.url.c_str());
 }
 
+std::vector<Note> g_notes;
+bool g_notesLoading = false;
+
+void LoadNotesNow()
+{
+    std::vector<Note> notes;
+    for (const bool gitlab : { false, true })
+    {
+        if ((gitlab ? Repo() : ForgeRepo()).empty() || !notes.empty()) continue;
+        std::string project;
+        for (const char ch : Repo()) project += ch == '/' ? std::string("%2F") : std::string(1, ch);
+        const std::wstring url = gitlab ? L"https://gitlab.com/api/v4/projects/" + Wide(project) + L"/releases?per_page=8"
+                                        : L"https://git.8gramlabs.com/api/v1/repos/" + Wide(ForgeRepo()) + L"/releases?draft=false&pre-release=false&limit=8";
+        std::string body, error;
+        uint64_t length = 0;
+        if (!Get(url, L"application/json", gitlab ? "GitLab" : "Forge", error, length,
+                 [&](const char* d, size_t n) { body.append(d, n); return body.size() < (8u << 20); }))
+        {
+            std::fprintf(stderr, "[update] notes: %s\n", error.c_str());
+            continue;
+        }
+        Parser parser{ body };
+        const Json list = parser.Value();
+        if (!parser.ok) continue;
+        for (const Json& r : list.items)
+            if (const std::vector<int> v = VersionIn(r["tag_name"].text); !v.empty())
+                notes.push_back({ VersionText(v), r[gitlab ? "description" : "body"].text });
+        std::stable_sort(notes.begin(), notes.end(), [](const Note& a, const Note& b) { return VersionIn(a.version) > VersionIn(b.version); });
+    }
+    std::lock_guard l(g_mutex);
+    if (!notes.empty()) g_notes = std::move(notes);
+    g_notesLoading = false;
+}
+
 std::string Sha256Hex(const std::wstring& path)
 {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -615,6 +649,22 @@ const std::string& ForgeRepo()
 }
 
 Status Get() { std::lock_guard l(g_mutex); return g_status; }
+
+void LoadNotes()
+{
+    {
+        std::lock_guard l(g_mutex);
+        if (g_notesLoading) return;
+        g_notesLoading = true;
+    }
+    std::thread(LoadNotesNow).detach();
+}
+std::vector<Note> Notes(bool* loading)
+{
+    std::lock_guard l(g_mutex);
+    if (loading) *loading = g_notesLoading;
+    return g_notes;
+}
 
 void Check()
 {

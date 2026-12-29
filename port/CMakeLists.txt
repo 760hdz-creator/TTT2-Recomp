@@ -228,13 +228,14 @@ set(TTT2_ART_RC "IDR_ART_ARENA RCDATA \"${TTT2_ART}/arena.jpg\"\nIDR_ART_LOGO RC
 set(TTT2_ART_FILES "${TTT2_ART}/arena.jpg;${TTT2_ART}/logo.png;${TTT2_ART}/bag.png")
 set(TTT2_UI_LIBS d2d1 dwrite windowscodecs winmm dwmapi)
 configure_file(src/launcher/launcher.rc.in "${CMAKE_BINARY_DIR}/launcher.rc" @ONLY)
-set_source_files_properties("${CMAKE_BINARY_DIR}/launcher.rc" PROPERTIES OBJECT_DEPENDS "${TTT2_SETUP_ICON};${TTT2_LAUNCHER_MANIFEST};${TTT2_ART_FILES}")
-add_executable(ttt2_launcher WIN32 EXCLUDE_FROM_ALL src/launcher/launcher_main.cpp src/launcher/wiiu_import.cpp src/ui/stage_ui.cpp
+set_source_files_properties("${CMAKE_BINARY_DIR}/launcher.rc" PROPERTIES OBJECT_DEPENDS "${TTT2_SETUP_ICON};${TTT2_LAUNCHER_MANIFEST};${TTT2_ART_FILES};${TTT2_ART}/steam_tall.jpg;${TTT2_ART}/steam_wide.jpg")
+add_executable(ttt2_launcher WIN32 EXCLUDE_FROM_ALL src/launcher/launcher_main.cpp src/launcher/wiiu_import.cpp
+    src/launcher/steam_library.cpp src/runtime/kernel/updater.cpp src/ui/stage_ui.cpp src/ui/other_pads.cpp
     third_party/miniz/miniz.c third_party/zstd/zstddeclib.c "${CMAKE_BINARY_DIR}/launcher.rc")
 target_compile_definitions(ttt2_launcher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
-                           TTT2_VERSION_STR="${TTT2_VERSION}")
+                           TTT2_VERSION_STR="${TTT2_VERSION}" TTT2_UPDATE_REPO="${TTT2_UPDATE_REPO}" TTT2_UPDATE_FORGE_REPO="${TTT2_UPDATE_FORGE_REPO}")
 target_compile_options(ttt2_launcher PRIVATE -O2 $<$<COMPILE_LANGUAGE:C>:-Wno-everything>)
-target_include_directories(ttt2_launcher PRIVATE src)
+target_include_directories(ttt2_launcher PRIVATE src third_party)
 target_link_libraries(ttt2_launcher PRIVATE user32 gdi32 shell32 ole32 uuid advapi32 ${TTT2_UI_LIBS})
 target_link_options(ttt2_launcher PRIVATE /MANIFEST:NO)       # the manifest is in the .rc
 set_property(TARGET ttt2_launcher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
@@ -383,6 +384,7 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
             src/setup/setup_main.cpp
             src/setup/payload.cpp
             src/ui/stage_ui.cpp
+            src/ui/other_pads.cpp
             "${CMAKE_BINARY_DIR}/${variant}.rc")
         add_dependencies(${variant} ttt2_game_exe)
         target_include_directories(${variant} PRIVATE "${CMAKE_BINARY_DIR}/generated")
