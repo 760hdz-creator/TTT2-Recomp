@@ -529,6 +529,12 @@ void AudioOutputClient::Submit(const uint8_t* guest)
     {
         std::lock_guard lock(state_->mutex);
         ++state_->stats.received;
+        if (state_->dump && state_->stats.failed && !state_->closing)      // no device (TTT2_AUDIO_SILENT): capture all the same
+        {
+            auto& samples = state_->frames.front().samples;
+            ConvertAudioPcm(guest, samples);
+            std::fwrite(samples.data(), sizeof(float), samples.size(), state_->dump);
+        }
         if (state_->closing || state_->stats.failed) { ++state_->stats.dropped; return; }
         auto free = std::find_if(state_->frames.begin(), state_->frames.end(),
                                 [](const auto& frame) { return frame.phase == FramePhase::Free; });

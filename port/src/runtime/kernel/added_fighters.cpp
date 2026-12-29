@@ -22,6 +22,9 @@
 //   either, so there it has a place of its own far past the tables, where its labels are too (kOwnPlace).
 // - Costume colours: rows {id, palette number, colour number} of one list a player, a colour number being a cell of the
 //   game's colour grid. The added fighters' rows are put in when a list is read, with numbers of our own (kOwnColour).
+// - Voice: one sound bank has a fighter's shouts, sound effects and win quotes. A bank is loaded by its number (262 of
+//   them, four belong to no file: kFreeBanks) and played through a table {tone, bank, group, flags} by sound number, so
+//   an added fighter gets rows of its own behind the game's and one of the four numbers while it is in a match.
 // Offline only: other games do not know the ids (Active() is for the callers that must ask).
 #include "added_fighters.h"
 #include "kernel_shared.h"
@@ -31,6 +34,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #define ORIGINAL(f) extern "C" PPC_FUNC(__imp__##f)
@@ -42,6 +46,9 @@ ORIGINAL(sub_82555070); ORIGINAL(sub_82555168); ORIGINAL(sub_82554F08); ORIGINAL
 ORIGINAL(sub_8245F628); ORIGINAL(sub_8247C480);
 ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL(sub_8262BEE0); ORIGINAL(sub_82AC4DE0);
 ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930);
+ORIGINAL(sub_825A3318); ORIGINAL(sub_825A2F08); ORIGINAL(sub_825A2DF8); ORIGINAL(sub_82591360); ORIGINAL(sub_82591960);
+ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL(sub_825A0FD0); ORIGINAL(sub_825A3CD8);
+ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
 ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
 PPC_EXTERN_FUNC(sub_82535D48);   // vector of 12-byte rows: append(vector, &row)
 PPC_EXTERN_FUNC(sub_82A827F8);   // resource by key: (list, &key) -> {data, ...}
@@ -51,6 +58,10 @@ PPC_EXTERN_FUNC(sub_8247DDB0);   // registry: add(this, &code)
 PPC_EXTERN_FUNC(sub_8247A628);   // registry: (this, &code, type, &key)
 PPC_EXTERN_FUNC(sub_82472220);   // registry: (this, &code, type, &key, index)
 PPC_EXTERN_FUNC(sub_823011F8);   // std::string(this, char*)
+PPC_EXTERN_FUNC(sub_8259E948);   // plays a sound by number
+PPC_EXTERN_FUNC(sub_8259BAD8);   // the bank of a number: {.., +4 how many times loaded}
+PPC_EXTERN_FUNC(sub_822659C8);   // the file cache
+PPC_EXTERN_FUNC(sub_82A83D48);   // lets a cached file go: (cache, &key)
 
 const char* GameFilesRoot();         // kernel_io.cpp
 bool XSessionAnyActive();
@@ -67,7 +78,9 @@ constexpr struct { int column, row; } kPlaces[] = { { 19, 0 }, { 2, 0 }, { 20, 0
 enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit = 20, kInUse = 80 };
 
 struct Colour { uint32_t palette; float rgb[2][3]; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString; std::vector<Colour> colours; };
+// Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
+struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString; std::vector<Colour> colours; Voice voice; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 bool g_registered = false;
@@ -113,6 +126,12 @@ void Load(uint8_t* base)
             if (added && g_fighters.back().colours.size() < 128) g_fighters.back().colours.push_back(c);
             continue;
         }
+        Voice v;
+        if (std::sscanf(line, " voice %u %u %u %u %u %u", &v.quotes, &v.shout, &v.shouts, &v.effect, &v.effects, &v.name) == 6)
+        {
+            if (added && v.quotes && (v.quotes | v.shout | v.shouts | v.effect | v.effects | v.name) < 1024) g_fighters.back().voice = v;
+            continue;
+        }
         added = false;
         if (g_fighters.size() == std::size(kRows)) break;
         char code[8] = {}, donor[8] = {};
@@ -127,7 +146,7 @@ void Load(uint8_t* base)
             if (GRead32(base, kRecords + kRecordSize * r) == uint32_t(from) && GRead32(base, kRecords + kRecordSize * r + kInUse) == 1)
                 record = r;
         const uint32_t k = uint32_t(g_fighters.size());
-        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), {} };
+        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), {}, {} };
         if (record == kRecordCount || !n.records || !n.codeString) continue;
         for (uint32_t s = 0; s < kSlots; ++s)
         {
@@ -578,6 +597,253 @@ PPC_FUNC(sub_8227DC40)
     GWrite32(base, word, (GRead32(base, word) & ~bit) | own);
     if (GRead32(base, side + 64) == f->donorId) GWrite32(base, side + 64, f->id);
 }
+
+// ---- the voice ---------------------------------------------------------------------------------
+namespace {
+constexpr uint32_t kSounds = 0x82DE8C28, kSoundCount = 8252, kFirstSound = 8434;   // numbers between are remapped by the game
+constexpr uint32_t kShoutLists = 0x82DE86F8;             // {entries, count, id} by id; an entry: {0, sound, value, u16 categories}
+constexpr uint32_t kCategories = 0x820AAED0;             // a category's bit
+constexpr uint32_t kEffects = 0x82DE75D0;                // {sound numbers, count} by id
+constexpr uint32_t kFreeBanks[] = { 1, 95, 201, 259 };
+constexpr uint32_t kSelectBank = 148;                    // the select screen's announcer
+constexpr uint32_t kIntroLines[] = { 0x820A3188, 0x820A33A8 }, kLongQuotes = 0x820A32A8;   // file keys by id
+constexpr uint32_t kFightLists = 3, kLastFightList = 7, kBankLists = 0x82F087A8;           // {begin, end, ..} of {key, bank, ..}
+
+struct Sounds
+{
+    std::vector<uint32_t> rows;                          // those that play from its bank
+    std::unordered_map<uint32_t, uint32_t> moved;        // the donor's sound -> its own
+    std::vector<uint32_t> effects;
+    uint32_t shouts = 0, count = 0, name = 0;            // its entries and how many; the select screen's call
+};
+std::vector<Sounds> g_sounds;
+uint32_t g_soundTable = 0, g_soundCount = 0;
+int g_bound[std::size(kFreeBanks)] = { -1, -1, -1, -1 };
+thread_local bool t_quote = false, t_letGo = false;
+
+uint32_t Result(PPCFunc* f, const PPCContext& ctx, uint8_t* base, uint32_t a, uint32_t b = 0)
+{
+    PPCContext c = ctx;
+    c.r1.u32 = (ctx.r1.u32 - 256) & ~15u;
+    c.r3.u64 = a;
+    c.r4.u64 = b;
+    f(c, base);
+    return c.r3.u32;
+}
+
+void BuildSounds(const PPCContext& ctx, uint8_t* base)
+{
+    static std::once_flag once;
+    std::call_once(once, [&] {
+        const auto& all = All(base);
+        g_sounds.resize(all.size());
+        std::vector<std::array<uint32_t, 4>> rows;
+        const auto add = [&](Sounds& s, uint32_t like, uint32_t tone, bool own) {
+            rows.push_back({ tone, own ? ~0u : GRead32(base, like + 4), GRead32(base, like + 8), GRead32(base, like + 12) });
+            const uint32_t n = kFirstSound + uint32_t(rows.size()) - 1;
+            if (own) s.rows.push_back(n);
+            return n;
+        };
+        for (size_t k = 0; k < all.size(); ++k)
+        {
+            const Fighter& f = all[k];
+            const Voice& v = f.voice;
+            Sounds& s = g_sounds[k];
+            if (!v.quotes) continue;
+            const uint32_t shouts = Result(__imp__sub_825A55F8, ctx, base, f.donorId);
+            const uint32_t quotes = Result(__imp__sub_825A5300, ctx, base, 2, f.donorId);
+            for (uint32_t n = 0; n < kSoundCount; ++n)
+            {
+                const uint32_t row = kSounds + 16 * n, bank = GRead32(base, row + 4);
+                if (bank == shouts || bank == quotes) s.moved[n] = add(s, row, GRead32(base, row) + (bank == quotes ? v.quotes : 0), true);
+            }
+            const auto own = [&](uint32_t n) { const auto i = s.moved.find(n); return i == s.moved.end() ? n : i->second; };
+            const uint32_t list = GRead32(base, kShoutLists + 12 * f.donorId), count = GRead32(base, kShoutLists + 12 * f.donorId + 4);
+            uint32_t last = 0;
+            for (uint32_t i = 0; i < count; ++i) if (GRead16(base, list + 16 * i + 12) & 0x20) last = list + 16 * i;
+            const uint32_t to = xlive::GuestAlloc(16 * (count + v.shouts));
+            if (!to) continue;
+            s.shouts = to;
+            s.count = count + (last ? v.shouts : 0);
+            for (uint32_t i = 0; i < s.count; ++i)
+            {
+                const uint32_t from = i < count ? list + 16 * i : last, sound = GRead32(base, from + 4);
+                std::memcpy(base + to + 16 * i, base + from, 16);
+                GWrite32(base, to + 16 * i + 4, i < count ? own(sound) : add(s, kSounds + 16 * sound, v.shout + i - count, true));
+                if (i >= count) GWrite16(base, to + 16 * i + 12, 0x20);
+            }
+            const uint32_t items = GRead32(base, kEffects + 8 * f.donorId), theirs = GRead32(base, kEffects + 8 * f.donorId + 4);
+            for (uint32_t i = 0; i < theirs; ++i) s.effects.push_back(own(GRead32(base, items + 4 * i)));
+            for (uint32_t i = 0; theirs && i < v.effects; ++i)
+                s.effects.push_back(add(s, kSounds + 16 * GRead32(base, items), v.effect + i, true));
+            const uint32_t call = Result(__imp__sub_825A3CD8, ctx, base, f.donorId, 1);
+            if (v.name && call < kSoundCount && GRead32(base, kSounds + 16 * call + 4) == kSelectBank)
+                s.name = add(s, kSounds + 16 * call, v.name, false);
+        }
+        if (rows.empty()) return;
+        const uint32_t count = kFirstSound + uint32_t(rows.size()), table = xlive::GuestAlloc(16 * count);
+        if (!table) { g_sounds.assign(all.size(), {}); return; }
+        for (uint32_t n = 0; n < count; ++n)
+            for (uint32_t i = 0; i < 4; ++i)
+                GWrite32(base, table + 16 * n + 4 * i, n < kSoundCount ? GRead32(base, kSounds + 16 * n + 4 * i)
+                    : n < kFirstSound ? (i == 3 ? 0x01000000u : ~0u) : rows[n - kFirstSound][i]);
+        g_soundCount = count;
+        g_soundTable = table;
+        std::fprintf(stderr, "[fighters] %zu sounds of added fighters\n", rows.size());
+    });
+}
+
+// The added fighter's sounds, null for the game's own fighters and one without a voice.
+Sounds* SoundsOf(const PPCContext& ctx, uint8_t* base, uint32_t id)
+{
+    if (!ById(base, id)) return nullptr;
+    BuildSounds(ctx, base);
+    Sounds& s = g_sounds[id - kFirstId];
+    return s.shouts ? &s : nullptr;
+}
+
+uint32_t BoundBank(int k)
+{
+    for (size_t i = 0; i < std::size(kFreeBanks); ++i) if (g_bound[i] == k) return kFreeBanks[i];
+    return ~0u;
+}
+
+// A number for a fighter's bank: the one it has, or one nobody has loaded or asked for.
+uint32_t BindBank(const PPCContext& ctx, uint8_t* base, int k)
+{
+    if (const uint32_t has = BoundBank(k); has != ~0u) return has;
+    const auto used = [&](uint32_t bank) {
+        const uint32_t lists = GRead32(base, kBankLists);
+        for (uint32_t l = kFightLists; lists && l <= kLastFightList; ++l)
+            for (uint32_t at = GRead32(base, lists + 24 * l); at && at < GRead32(base, lists + 24 * l + 4); at += 20)
+                if (GRead32(base, at + 4) == bank) return true;
+        const uint32_t object = Result(sub_8259BAD8, ctx, base, bank);
+        return !object || GRead32(base, object + 4) != 0;
+    };
+    for (size_t i = 0; i < std::size(kFreeBanks); ++i)
+    {
+        if (g_bound[i] >= 0 && used(kFreeBanks[i])) continue;
+        g_bound[i] = k;
+        for (const uint32_t n : g_sounds[k].rows) GWrite32(base, g_soundTable + 16 * n + 4, kFreeBanks[i]);
+        return kFreeBanks[i];
+    }
+    return ~0u;
+}
+}
+
+PPC_FUNC(sub_825A3318)                                    // the sound table (r3: where its size goes)
+{
+    if (!All(base).empty()) BuildSounds(ctx, base);
+    if (!g_soundTable) { __imp__sub_825A3318(ctx, base); return; }
+    if (ctx.r3.u32) GWrite32(base, ctx.r3.u32, g_soundCount);
+    ctx.r3.u64 = g_soundTable;
+}
+
+PPC_FUNC(sub_825A2F08)                                    // how many shouts of a category: (id, category)
+{
+    const Sounds* s = SoundsOf(ctx, base, ctx.r3.u32);
+    if (!s || ctx.r4.u32 > 9) { __imp__sub_825A2F08(ctx, base); return; }
+    const uint32_t bit = GRead32(base, kCategories + 4 * ctx.r4.u32);
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < s->count; ++i) n += (GRead16(base, s->shouts + 16 * i + 12) & bit) != 0;
+    ctx.r3.u64 = n;
+}
+
+PPC_FUNC(sub_825A2DF8)                                    // one of them: (id, category, which); category 6 from the last on
+{
+    const Sounds* s = SoundsOf(ctx, base, ctx.r3.u32);
+    if (!s || ctx.r4.u32 > 9) { __imp__sub_825A2DF8(ctx, base); return; }
+    const uint32_t category = ctx.r4.u32, bit = GRead32(base, kCategories + 4 * category);
+    std::vector<uint32_t> of;
+    for (uint32_t i = 0; i < s->count; ++i)
+        if (category >= 8 || (GRead16(base, s->shouts + 16 * i + 12) & bit)) of.push_back(s->shouts + 16 * i);
+    const uint32_t which = ctx.r5.u32;
+    ctx.r3.u64 = which >= of.size() ? 0 : of[category == 6 ? of.size() - 1 - which : which];
+}
+
+PPC_FUNC(sub_82591360)                                    // a move's sound: (which, kind, player), kind 1 the fighter's own
+{
+    const Sounds* s = ctx.r4.u32 == 1 && ctx.r5.u32 ? SoundsOf(ctx, base, GRead32(base, ctx.r5.u32 + 84)) : nullptr;
+    if (!s || GRead32(base, ctx.r5.u32 + 76) >= 4) { __imp__sub_82591360(ctx, base); return; }
+    if (ctx.r3.u32 >= s->effects.size() || s->effects[ctx.r3.u32] == ~0u) return;
+    ctx.r3.u64 = s->effects[ctx.r3.u32];
+    sub_8259E948(ctx, base);
+}
+
+PPC_FUNC(sub_82591960)                                    // a win quote: (3, which, player)
+{
+    const Sounds* s = ctx.r5.u32 ? SoundsOf(ctx, base, GRead32(base, ctx.r5.u32 + 84)) : nullptr;
+    if (s) ctx.r4.u64 = ctx.r4.u32 + All(base)[s - g_sounds.data()].voice.quotes;
+    t_quote = s;
+    __imp__sub_82591960(ctx, base);
+    t_quote = false;
+}
+
+PPC_FUNC(sub_825A55F8)                                    // the number of a fighter's shout bank: asked when a fight loads
+{
+    t_letGo |= ctx.r3.u32 == 0;
+    if (const Sounds* s = SoundsOf(ctx, base, ctx.r3.u32)) { ctx.r3.u64 = BindBank(ctx, base, int(s - g_sounds.data())); return; }
+    __imp__sub_825A55F8(ctx, base);
+}
+
+PPC_FUNC(sub_825A5300)                                    // and of its win quotes: (2, id), the same bank
+{
+    if (const Sounds* s = SoundsOf(ctx, base, ctx.r4.u32))
+    {
+        ctx.r3.u64 = t_quote ? BoundBank(int(s - g_sounds.data())) : ~0u;
+        return;
+    }
+    __imp__sub_825A5300(ctx, base);
+}
+
+PPC_FUNC(sub_825A6010)                                    // the file of a bank number
+{
+    for (size_t i = 0; i < std::size(kFreeBanks); ++i)
+        if (ctx.r3.u32 == kFreeBanks[i] && g_bound[i] >= 0) { ctx.r3.u64 = Key("se_Chr_" + All(base)[g_bound[i]].code + ".nus3bank"); return; }
+    __imp__sub_825A6010(ctx, base);
+}
+
+PPC_FUNC(sub_825A0FD0)                                    // between fights every fighter's bank files are let go
+{
+    t_letGo = false;
+    __imp__sub_825A0FD0(ctx, base);
+    if (!t_letGo || !g_soundTable) return;                // (only when no fight has any left)
+    static const uint32_t key = xlive::GuestAlloc(4);
+    const uint32_t cache = Result(sub_822659C8, ctx, base, 0);
+    for (size_t k = 0; key && k < g_sounds.size(); ++k)
+    {
+        if (!g_sounds[k].shouts) continue;
+        GWrite32(base, key, Key("se_Chr_" + All(base)[k].code + ".nus3bank"));
+        Result(sub_82A83D48, ctx, base, cache, key);
+    }
+}
+
+PPC_FUNC(sub_825A3CD8)                                    // the announcer's call of a name: (id, 1 the select screen's)
+{
+    const Fighter* f = ById(base, ctx.r3.u32);
+    if (!f) { __imp__sub_825A3CD8(ctx, base); return; }
+    const Sounds* s = SoundsOf(ctx, base, f->id);
+    const bool select = ctx.r4.u8 != 0;
+    ctx.r3.u64 = f->donorId;
+    __imp__sub_825A3CD8(ctx, base);
+    const auto own = s ? s->moved.find(ctx.r3.u32) : decltype(s->moved.find(0)){};
+    ctx.r3.u64 = !s ? ~0u : select ? (s->name ? s->name : ~0u) : own != s->moved.end() ? own->second : ~0u;
+}
+
+// Streamed lines, by keys in tables of 63: the donor's row has the added fighter's meanwhile.
+template <PPCFunc* original> static void Streams(PPCContext& ctx, uint8_t* base)
+{
+    const Fighter* f = ById(base, ctx.r3.u32);
+    if (!f || !f->voice.quotes) { original(ctx, base); return; }
+    const uint32_t at[] = { kIntroLines[0] + 4 * f->donorId, kIntroLines[1] + 4 * f->donorId, kLongQuotes + 4 * f->donorId };
+    const uint32_t theirs[] = { GRead32(base, at[0]), GRead32(base, at[1]), GRead32(base, at[2]) };
+    for (int i = 0; i < 3; ++i) GWrite32(base, at[i], Key((i < 2 ? "rm_Dst_" : "rm_Dwi_") + f->code + ".nus3bank"));
+    ctx.r3.u64 = f->donorId;
+    original(ctx, base);
+    for (int i = 0; i < 3; ++i) GWrite32(base, at[i], theirs[i]);
+}
+PPC_FUNC(sub_825933B0) { Streams<__imp__sub_825933B0>(ctx, base); }
+PPC_FUNC(sub_825936C0) { Streams<__imp__sub_825936C0>(ctx, base); }
 
 // ---- the match set-up --------------------------------------------------------------------------
 // A side of the match (also the player's profile: two members of 4288 bytes, the id a byte at +640) gets the ids from
