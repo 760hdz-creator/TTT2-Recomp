@@ -19,6 +19,7 @@
 #include "steam_library.h"
 #include "ui/stage_ids.h"
 #include "ui/stage_ui.h"
+#include "ui/wine.h"
 #include "wiiu_import.h"
 
 namespace {
@@ -423,7 +424,7 @@ private:
             return hit;
         };
         if (row(11, 344, added_ ? kGood : kBlue, added_ ? L"IN YOUR STEAM LIBRARY" : adding_ ? L"ADDING TO STEAM\x2026" : L"ADD TO STEAM",
-                added_ ? L"Start it from Steam or Big Picture too" : !steam_ ? L"Steam was not found on this PC" : L"Puts the game and its pictures in your library", there_ && steam_ && !added_ && !adding_))
+                added_ ? L"Start it from Steam or Big Picture too" : !steam_ ? ui::OnWine() ? L"On Linux, add the game in Steam itself" : L"Steam was not found on this PC" : L"Puts the game and its pictures in your library", there_ && steam_ && !added_ && !adding_))
         {
             if (steam::Runs()) { ask_ = AskSteam; Focus(901); }
             else AddToSteam(false);

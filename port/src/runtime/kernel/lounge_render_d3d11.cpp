@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "../../ui/wine.h"
 
 namespace lounge_render {
 using Microsoft::WRL::ComPtr;
@@ -519,7 +520,7 @@ bool Renderer::Impl::Atlas(std::string& error) {
     void* bits = nullptr;
     HBITMAP bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
     HFONT font = CreateFontW(-40, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        ANTIALIASED_QUALITY, DEFAULT_PITCH, ui::TextFont());
     if (!dc || !bitmap || !font) {
         if (font) DeleteObject(font);
         if (bitmap) DeleteObject(bitmap);

@@ -1,5 +1,6 @@
 // See stage_ui.h.
 #include "ui/stage_ui.h"
+#include "ui/wine.h"
 
 #include <dwmapi.h>
 #include <mmsystem.h>
@@ -79,7 +80,7 @@ bool App::Setup() {
         FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic_)))) return false;
     // Bahnschrift: Windows 10 1709 and later. Wine and Proton have none of these: Proton answers for Segoe UI with Times
     // New Roman, so there the names are not asked for. They do have an Arial and a Lucida Console.
-    const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    const bool wine = ui::OnWine();
     IDWriteFontCollection* fonts = nullptr;
     if (FAILED(write_->GetSystemFontCollection(&fonts))) return false;
     const auto has = [&](const wchar_t* name) { UINT32 at = 0; BOOL is = FALSE; return !wine && SUCCEEDED(fonts->FindFamilyName(name, &at, &is)) && is; };

@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdio>
 #include <mutex>
+#include "../../ui/wine.h"
 
 namespace lounge_view {
 namespace {
@@ -54,7 +55,7 @@ public:
         const int sizes[] = {18, 24, 36, 14};
         for (int i = 0; i < 4; ++i)
             fonts[i] = CreateFontW(-sizes[i], 0, 0, 0, i ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE,
-                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, ui::TextFont());
         oldFont = SelectObject(dc, fonts[0]);
         SetBkMode(dc, TRANSPARENT);
         SelectObject(dc, GetStockObject(DC_BRUSH)); SelectObject(dc, GetStockObject(DC_PEN));

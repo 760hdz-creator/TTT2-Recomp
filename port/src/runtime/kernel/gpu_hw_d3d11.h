@@ -17,6 +17,7 @@
 // TTT2_GPU_HW=1 enables it; TTT2_GPU_HW=compare also runs the CPU renderer and compares every
 // resolve. Include inside gpu_render.cpp after Vertex/Surface/Texture and the interpreter.
 #include "gpu_hw_translate.h"
+#include "../../ui/wine.h"
 #include "gpu_adapter.h"
 #include "display_settings.h"
 #include "phys_mirror.h"
@@ -3184,9 +3185,9 @@ private:
         HDC dc = CreateCompatibleDC(nullptr);
         if (!dc) return false;
         HFONT title = CreateFontW(-titleH, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                  CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+                                  CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, ui::TextFont());
         HFONT body = CreateFontW(-lineH, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                 CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+                                 CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, ui::TextFont());
         // Measure.
         int textW = 0;
         auto measure = [&](HFONT f, const std::wstring& t) {
