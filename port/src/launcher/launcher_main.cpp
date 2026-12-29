@@ -137,11 +137,10 @@ public:
         ask_ = p == L"confirm" ? AskRemove : p == L"steam" ? AskSteam : NoAsk;
         if (p == L"working") { busy_ = true; s_->percent = 62; strcpy_s(s_->what, "Converting the costumes"); }
         if (p == L"error") Say(L"This is not Tekken Tag Tournament 2: Wii U Edition.", true);
-        if (p == L"update" || p == L"toast" || p == L"loading" || p == L"notes") { up_.state = p == L"loading" ? updater::State::Downloading : updater::State::Available; up_.latest = "0.2.28"; up_.percent = 43; }
+        if (p == L"update" || p == L"toast" || p == L"loading") { up_.state = p == L"loading" ? updater::State::Downloading : updater::State::Available; up_.latest = "0.2.28"; up_.percent = 43; }
         if (p == L"toast") card_ = 12;
-        notes_ = { { "0.2.28", "- **Example of a new feature.** What it does, and how to use it.\n- **Fixed: an example.** What was wrong before.\n- A line without a heading." },
-                   { "0.2.27", "- **New installer and launcher.** Mouse, keyboard and controller, with a [punching bag](x).\n- `TTT2 Launcher.exe` adds the game to Steam.\n\n**Linux (beta):** this release is for Windows only." } };
-        if (up_.state == updater::State::Idle) notes_.erase(notes_.begin());
+        notes_ = { { "0.2.28", "- **Fixed: the launcher and the installer looked broken under Proton and Wine.**\n- **The desktop icon opens the launcher.** Press PLAY there to start the game." },
+                   { "0.2.27", "- **New launcher and installer.** Mouse, keyboard and controller.\n- **Nintendo costumes from the Wii U version.** Offline and online.\n- **Free camera in offline fights.** Press F8, or both sticks in." } };
     }
 
 private:

@@ -11,7 +11,7 @@ Windows is already in this folder.
 
 PLAYING
 -------
-Start "Tekken Tag Tournament 2" from the desktop or the Start menu.
+The desktop icon opens the launcher: press PLAY. The Start menu has the launcher and the game.
 
 "TTT2 Launcher" (Start menu, or in this folder) also starts the game, and can add the Nintendo
 costumes from your own copy of Tekken Tag Tournament 2: Wii U Edition (a .wua file, as made by

@@ -4,6 +4,8 @@
 
 **Tekken Tag Tournament 2 (Xbox 360) running natively on Windows and Linux. No emulator.**
 
+<img src=".github/assets/launcher.jpg" alt="The TTT2 Recomp launcher: play, update, add to Steam, patch notes" width="100%">
+
 [![Download the latest release](https://img.shields.io/badge/Download-latest%20release-2ea44f?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPGRlZnM%2BPGNsaXBQYXRoIGlkPSJsIj48cmVjdCB3aWR0aD0iMTIiIGhlaWdodD0iMjQiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iciI%2BPHJlY3QgeD0iMTIiIHdpZHRoPSIxMiIgaGVpZ2h0PSIyNCIvPjwvY2xpcFBhdGg%2BPC9kZWZzPjxwYXRoIGQ9Ik03IDUgMi41IDEyIDcgMTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1ZjdmYSIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTcgNSAyMS41IDEyIDE3IDE5IiBmaWxsPSJub25lIiBzdHJva2U9IiNmYjYxMTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8%2BPGcgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyLjMiPjxnIGNsaXAtcGF0aD0idXJsKCNsKSIgc3Ryb2tlPSIjZjVmN2ZhIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjgiIHI9IjMuMyIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTYiIHI9IjMuNiIvPjwvZz48ZyBjbGlwLXBhdGg9InVybCgjcikiIHN0cm9rZT0iI2ZiNjExNiI%2BPGNpcmNsZSBjeD0iMTIiIGN5PSI4IiByPSIzLjMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE2IiByPSIzLjYiLz48L2c%2BPC9nPjwvc3ZnPgo=)](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest)
 <a href="https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest"><img src="https://git.8gramlabs.com/badge/8gramlabs/TTT2-Recomp/downloads.svg" alt="Downloads"></a>
 
@@ -138,7 +140,7 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 1. Download **[ttt2_setup.zip](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest)**, unzip it and run `ttt2_setup.exe` (or pick a version on the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page, which also has the bare `.exe`).
    The installer isn't code-signed, so Windows or your antivirus may warn about it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 2. Point it at your own *Tekken Tag Tournament 2 (USA, Europe)* Xbox 360 disc image and Title Update 3.
-3. Launch the game from your Desktop or Start menu.
+3. Open the launcher with the icon on your desktop and press **PLAY**. The Start menu has the launcher and the game itself.
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
@@ -148,14 +150,15 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 <a id="launcher"></a>
 ## Launcher
 
-![The launcher](.github/assets/launcher.jpg)
+The icon on your desktop opens it. It is also in the Start menu and in the game's folder as `TTT2 Launcher`. You can still start the game directly from the Start menu.
 
-`TTT2 Launcher` is in the Start menu and in the game's folder. You can still start the game directly.
+![The patch notes page of the launcher](.github/assets/launcher-notes.jpg)
 
 - **Updates:** it looks for a new version when it starts, tells you, and installs it with one button. The patch notes are on their own page.
 - **Add to Steam:** puts the game and its pictures in your Steam library. Restart Steam to see it.
 - **Extras:** adds or removes the [Nintendo costumes](#nintendo-costumes).
 - Use a mouse, the keyboard or a controller. The buttons on screen follow what you use.
+- **Proton:** the installer and the launcher run under Proton too. Add the game in Steam itself there: ADD TO STEAM is for Windows.
 
 <a id="nintendo-costumes"></a>
 ## Nintendo costumes (Wii U)
@@ -170,6 +173,8 @@ The Wii U version has Nintendo costumes. The launcher can add them from **your o
 2. Open **Extras** in the launcher and choose the file.
 3. In character select, press CHANGE COSTUME: the Nintendo costume comes after the normal ones.
 
+![The Extras page of the launcher, where you choose your .wua file](.github/assets/launcher-extras.jpg)
+
 - 53 fighters get one. The other six already have a guest costume in that place.
 - They work offline and online. Each player sees what their own game has: someone without the costumes, or on an older version, sees the normal costume.
 - **Remove** in the launcher puts the original files back.
@@ -178,6 +183,8 @@ The Wii U version has Nintendo costumes. The launcher can add them from **your o
 ## Free camera
 
 In an offline fight, press **F8** or press **both sticks in**. The fight stops and you move the camera. The same buttons give the fight back. It is off in online matches.
+
+![A stopped fight seen with the free camera, HUD hidden](.github/assets/free-camera.jpg)
 
 | | Controller | Keyboard |
 |---|---|---|
@@ -272,6 +279,15 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.28
+
+- **Fixed: the launcher and the installer looked broken under Proton and Wine.** Glows were solid discs, coloured blocks covered the text, and the font was wrong. They now look almost as they do on Windows.
+- **The desktop icon opens the launcher.** Press PLAY there to start the game. An update from 0.2.27 or older changes the icon you already have, unless you changed it yourself. The Start menu has both: the launcher and the game.
+- **On Linux, ADD TO STEAM says what to do:** add the game in Steam itself. Before, it said Steam was not found.
+- **The game's own notices** use a readable font under Proton and Wine too.
+- **Checked with GE-Proton11-20:** a full install from a disc image, an update, starting the game from the launcher, and an arcade fight with everything drawn. **Not checked there:** speed, sound, controllers, online play, and a real Steam Deck or Steam on Linux. Please report what you see.
+- Online play stays compatible: 0.2.28 meets 0.2.12 to 0.2.27 players. The native Linux build stays 0.2.17.1.
 
 ## What's new in 0.2.27
 
