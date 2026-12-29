@@ -15,9 +15,11 @@
 //                           Numbers little-endian, the copied memory as the game has it (big-endian). port/tools/fight_rec.py
 // Never while an online session exists.
 #include "kernel_shared.h"
+#include "button_prompts.h"
 #include "coop_play.h"
 #include "display_settings.h"
 #include "frame_data.h"
+#include "keyboard_keys.h"
 #include "menu_host.h"
 #include "practice_training.h"
 #include "../../ui/wine.h"
@@ -32,10 +34,12 @@
 #include <string>
 
 bool XSessionAnyActive();               // xsession.cpp
+uint16_t HostControllerButtons();       // kernel_xam.cpp
 
 namespace
 {
 constexpr uint32_t kFighterTable = 0x82E88878, kBattleState = 0x82EAC03C, kMoveRecord = 280;
+constexpr uint32_t kPracticeSettings = 0x82DD5F48;      // +24 BATTLE POSITION, +32 STATUS (CPU), +36 REVERSE
 constexpr uint32_t kInPlay = 10568, kPartner = 172, kPractice = 21;
 constexpr uint32_t kFighterBytes = 0x2A00, kMoveBytes = 0x80;
 
@@ -96,6 +100,32 @@ void Record(uint8_t* base, bool paused)
 }
 }
 
+// Position reset: BACK and A held together, in either order, once for each time. Both fighters start over where POSITION
+// SETTINGS put them. The game has this itself, on the same buttons, but only with BATTLE POSITION on (off at first, and each
+// time Practice opens): this is for when it is off. By the game's own start of a Practice round (sub_825DD1A0: this set-up, then the camera's update).
+// From the controllers, not the fighter's buttons (+2044): the game empties those while BACK is down. BACK alone does
+// nothing in Practice. Before the battle tick, on the game's main thread.
+void PracticeTrainingBefore(const PPCContext& ctx, uint8_t* base, bool paused)
+{
+    static bool held = false;               // pressed under the pause menu: no reset when it closes
+    if (paused) { held = true; return; }
+    if (XSessionAnyActive() || coop::Current() == coop::State::Host) return;
+    if (PPC_LOAD_U32(kBattleState) != kPractice || PPC_LOAD_U32(kBattleState + 4) != kPractice) return;
+    const bool chord = (HostControllerButtons() & 0x1020) == 0x1020;
+    if (chord && !held) g_tracker.Reset();
+    if (chord && !held && !PPC_LOAD_U32(kPracticeSettings + 24))
+    {
+        PPCContext call = ctx;
+        call.r3.u64 = 15;
+        sub_822CDD98(call, base);
+        sub_82542CC0(call, base);
+        call.r4.u64 = 0;
+        sub_82542338(call, base);
+        std::fprintf(stderr, "[practice] position reset\n");
+    }
+    held = chord;
+}
+
 // The battle tick is done (diag_hooks.cpp), on the game's main thread.
 void PracticeTrainingTick(uint8_t* base, bool paused)
 {
@@ -111,6 +141,8 @@ void PracticeTrainingTick(uint8_t* base, bool paused)
     g_tracker.Tick(now);
     if (++g_ticks < kFadeIn) { Hide(); return; }
     std::lock_guard l(g_lock);
+    static uint32_t prompts = 0;                        // the buttons' names changed
+    if (const uint32_t now = button_prompts::Generation(); now != prompts) { prompts = now; ++g_generation; }
     for (int side = 0; side < 2; ++side)
         if (const frame_data::Panel& p = g_tracker.Side(side); !g_shown || !(p == g_panels[side])) { g_panels[side] = p; ++g_generation; }
     g_shown = true;
@@ -118,6 +150,21 @@ void PracticeTrainingTick(uint8_t* base, bool paused)
 
 namespace practice_training
 {
+namespace
+{
+std::string ResetPrompt()
+{
+    using namespace keyboard_keys;
+    switch (button_prompts::Current())
+    {
+    case button_prompts::Style::PlayStation4: return "SHARE + CROSS: RESET POSITION";
+    case button_prompts::Style::PlayStation5: return "CREATE + CROSS: RESET POSITION";
+    case button_prompts::Style::Keyboard: return KeyName(Key(Back)) + " + " + KeyName(Key(A)) + ": RESET POSITION";
+    default: return "BACK + A: RESET POSITION";
+    }
+}
+}
+
 bool Shown(uint32_t& generation)
 {
     std::lock_guard l(g_lock);
@@ -216,6 +263,7 @@ bool Paint(int side, int outH, std::vector<uint32_t>& pixels, int& width, int& h
     // the head line: whose, and how the last attack met
     c.Text(u(12), u(2), u(12), true, kValue, side ? "PLAYER 2" : "PLAYER 1");
     int right = width - u(12);
+    if (!side) c.Text(u(98), u(4), u(10), false, kLabel, ResetPrompt());        // the panel covers the game's own hint
     const auto badge = [&](const char* text, uint32_t rgb) { right -= c.Text(right, u(2), u(12), true, rgb, text, 2) + u(12); };
     if (p.contact == Contact::Counter) badge("COUNTER HIT", kGold);
     if (p.punish) badge("PUNISH", kGold);
