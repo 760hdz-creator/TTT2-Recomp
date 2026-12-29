@@ -222,14 +222,20 @@ target_sources(tekken_recomp PRIVATE "${CMAKE_BINARY_DIR}/game.rc")
 # A small window beside the game: starts it, and brings the Wii U version's costumes over from the player's own .wua
 # (src/launcher). /MT: it needs no VC++ redist. Build: tools\build_launcher.cmd.
 set(TTT2_LAUNCHER_MANIFEST "${CMAKE_SOURCE_DIR}/src/launcher/launcher.manifest")
+# The window of the launcher and the installer (src/ui): original pictures, carried by both programs.
+set(TTT2_ART "${CMAKE_SOURCE_DIR}/src/ui/art")
+set(TTT2_ART_RC "IDR_ART_ARENA RCDATA \"${TTT2_ART}/arena.jpg\"\nIDR_ART_LOGO RCDATA \"${TTT2_ART}/logo.png\"\nIDR_ART_BAG RCDATA \"${TTT2_ART}/bag.png\"\n")
+set(TTT2_ART_FILES "${TTT2_ART}/arena.jpg;${TTT2_ART}/logo.png;${TTT2_ART}/bag.png")
+set(TTT2_UI_LIBS d2d1 dwrite windowscodecs winmm dwmapi)
 configure_file(src/launcher/launcher.rc.in "${CMAKE_BINARY_DIR}/launcher.rc" @ONLY)
-set_source_files_properties("${CMAKE_BINARY_DIR}/launcher.rc" PROPERTIES OBJECT_DEPENDS "${TTT2_SETUP_ICON};${TTT2_LAUNCHER_MANIFEST}")
-add_executable(ttt2_launcher WIN32 EXCLUDE_FROM_ALL src/launcher/launcher_main.cpp src/launcher/wiiu_import.cpp
+set_source_files_properties("${CMAKE_BINARY_DIR}/launcher.rc" PROPERTIES OBJECT_DEPENDS "${TTT2_SETUP_ICON};${TTT2_LAUNCHER_MANIFEST};${TTT2_ART_FILES}")
+add_executable(ttt2_launcher WIN32 EXCLUDE_FROM_ALL src/launcher/launcher_main.cpp src/launcher/wiiu_import.cpp src/ui/stage_ui.cpp
     third_party/miniz/miniz.c third_party/zstd/zstddeclib.c "${CMAKE_BINARY_DIR}/launcher.rc")
 target_compile_definitions(ttt2_launcher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
                            TTT2_VERSION_STR="${TTT2_VERSION}")
 target_compile_options(ttt2_launcher PRIVATE -O2 $<$<COMPILE_LANGUAGE:C>:-Wno-everything>)
-target_link_libraries(ttt2_launcher PRIVATE user32 gdi32 shell32 ole32 uuid advapi32)
+target_include_directories(ttt2_launcher PRIVATE src)
+target_link_libraries(ttt2_launcher PRIVATE user32 gdi32 shell32 ole32 uuid advapi32 ${TTT2_UI_LIBS})
 target_link_options(ttt2_launcher PRIVATE /MANIFEST:NO)       # the manifest is in the .rc
 set_property(TARGET ttt2_launcher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 set_target_properties(ttt2_launcher PROPERTIES OUTPUT_NAME "TTT2 Launcher")
@@ -246,7 +252,6 @@ set(TTT2_LAUNCHER_EXE "${CMAKE_BINARY_DIR}/TTT2 Launcher.exe")
 set(TTT2_PAYLOAD_DIR "${CMAKE_BINARY_DIR}/payload")
 set(TTT2_GAME_EXE "${TTT2_PAYLOAD_DIR}/Tekken Tag Tournament 2.exe")
 set(TTT2_README_TXT "${CMAKE_SOURCE_DIR}/tools/dist_README.txt")
-set(TTT2_SETUP_BG "${CMAKE_SOURCE_DIR}/src/setup/installer_bg.png")
 set(TTT2_STEAM_DLL "${TTT2_STEAMWORKS}/redistributable_bin/win64/steam_api64.dll")
 set(XENON_THIRDPARTY "${XENON_UTILS}/../thirdparty")
 find_program(TTT2_EDITBIN editbin)
@@ -373,15 +378,15 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
         # The .rc pulls these in by PATH: without OBJECT_DEPENDS a rebuilt game exe would not
         # relink the installer, which would silently ship the previous build (T&J lesson).
         set_source_files_properties("${CMAKE_BINARY_DIR}/${variant}.rc" PROPERTIES OBJECT_DEPENDS
-            "${TTT2_GAME_EXE};${TTT2_LAUNCHER_EXE};${TTT2_PAYLOAD_HASHES};${TTT2_SETUP_ICON};${TTT2_SETUP_BG};${TTT2_README_TXT};${TTT2_STEAM_DLL};${TTT2_SETUP_MANIFEST};${TTT2_OPTIONAL_PAYLOAD_FILES}")
+            "${TTT2_GAME_EXE};${TTT2_LAUNCHER_EXE};${TTT2_PAYLOAD_HASHES};${TTT2_SETUP_ICON};${TTT2_ART_FILES};${TTT2_README_TXT};${TTT2_STEAM_DLL};${TTT2_SETUP_MANIFEST};${TTT2_OPTIONAL_PAYLOAD_FILES}")
         add_executable(${variant} WIN32
             src/setup/setup_main.cpp
             src/setup/payload.cpp
+            src/ui/stage_ui.cpp
             "${CMAKE_BINARY_DIR}/${variant}.rc")
         add_dependencies(${variant} ttt2_game_exe)
         target_include_directories(${variant} PRIVATE "${CMAKE_BINARY_DIR}/generated")
-        target_link_libraries(${variant} PRIVATE ttt2_setup_core comctl32 shell32 ole32 shlwapi advapi32 uuid bcrypt
-                              windowscodecs msimg32 uxtheme)
+        target_link_libraries(${variant} PRIVATE ttt2_setup_core shell32 ole32 shlwapi advapi32 uuid bcrypt ${TTT2_UI_LIBS})
         target_compile_definitions(${variant} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
                                    TTT2_VERSION_STR="${TTT2_VERSION}"
                                    TTT2_PAYLOAD_SDL3=$<BOOL:${TTT2_HAVE_SDL}>

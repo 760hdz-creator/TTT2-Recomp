@@ -16,7 +16,7 @@ Start "Tekken Tag Tournament 2" from the desktop or the Start menu.
 "TTT2 Launcher" (Start menu, or in this folder) also starts the game, and can add the Nintendo
 costumes from your own copy of Tekken Tag Tournament 2: Wii U Edition (a .wua file, as made by
 Cemu's Title Manager). They are for offline play. REMOVE in the launcher puts the original
-files back.
+files back. It also opens the game folder, your saved games and the log.
 
 An Xbox controller (or any XInput pad) is the intended way to play; whoever presses a button
 first is player 1. DualShock 4 and DualSense (PS5) controllers work directly too, over USB or

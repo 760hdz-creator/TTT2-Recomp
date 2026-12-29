@@ -26,14 +26,11 @@
 #include "setup/xdvdfs.h"
 
 #include <windows.h>
-#include <commctrl.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <objbase.h>
-#include <uxtheme.h>
-#include <wincodec.h>
 #include <cmath>
 #include <cwctype>
 
@@ -51,9 +48,6 @@ using namespace ttt2::setup;
 #define TTT2_WIDE(s) TTT2_WIDE2(s)
 #define TTT2_VERSION_W TTT2_WIDE(TTT2_VERSION_STR)
 
-#define WM_APP_PROGRESS (WM_APP + 1)
-#define WM_APP_DONE     (WM_APP + 2)
-
 static const wchar_t kAppName[]      = L"Tekken Tag Tournament 2 (PC port)";
 static const wchar_t kFolderName[]   = L"Tekken Tag Tournament 2";
 static const wchar_t kRegKey[]       = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TTT2Recomp";
@@ -67,9 +61,8 @@ static const wchar_t kImageName[]    = L"game\\tekken.img";
 // ---------------------------------------------------------------- shared state
 
 struct InstallJob {
-    HWND         dlg = nullptr;
     std::wstring iso, tu, dest, dlc;            // dlc: optional (a folder or one package)
-    bool         askToClose = false;            // an update may ask to close a copy of the game that still runs
+    std::function<bool()> askClose;             // an update may ask to close a copy of the game that still runs
     bool         closeGame = false;             // or close it without asking (/update <folder> /close)
     bool         dlcOnly = false;               // no disc image and title update: add the DLC to an install
     bool         scDesktop = true, scStartMenu = true;
@@ -78,6 +71,7 @@ struct InstallJob {
     volatile LONG cancel = 0;
 
     CRITICAL_SECTION lock;
+    InstallJob() { InitializeCriticalSection(&lock); }
     int          pct = 0;
     std::wstring status;
     bool         ok = false;
@@ -90,9 +84,7 @@ struct InstallJob {
         EnterCriticalSection(&lock);
         pct = p; status = s;
         LeaveCriticalSection(&lock);
-        if (dlg) {
-            PostMessageW(dlg, WM_APP_PROGRESS, 0, 0);
-        } else if (log != INVALID_HANDLE_VALUE) {
+        if (log != INVALID_HANDLE_VALUE) {
             std::wstring w = s + (progressLines ? L"\n" : L"\r\n");
             int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
             std::string utf8((size_t)(n > 0 ? n : 0), '\0');
@@ -472,9 +464,7 @@ static bool RunUpdate(InstallJob* job) {
         const std::vector<HANDLE> running = ProcessesOf(game, 0);
         for (HANDLE p : running) CloseHandle(p);
         if (!running.empty()) {
-            if (!job->closeGame && !(job->askToClose &&
-                MessageBoxW(job->dlg, L"The game is still running, maybe in the background with no window.\n\nClose it now and "
-                            L"continue? A match or a save in progress is lost.", kAppName, MB_YESNO | MB_ICONWARNING) == IDYES))
+            if (!job->closeGame && !(job->askClose && job->askClose()))
                 return Fail(job, L"The game is running. Close it, then update again. If you see no window, end \"" +
                                  std::wstring(kGameExeName) + L"\" in Task Manager.");
             CloseRunningGame(game);
@@ -829,6 +819,9 @@ static bool Install(InstallJob* job) {
     for (auto it = job->written.rbegin(); it != job->written.rend(); ++it) {
         SetFileAttributesW(it->c_str(), FILE_ATTRIBUTE_NORMAL);
         if (!DeleteFileW(it->c_str())) RemoveDirectoryW(it->c_str());
+        // and the folders it was in, as far as they are empty now
+        for (size_t cut = it->find_last_of(L'\\'); cut != std::wstring::npos && cut > job->dest.size() && RemoveDirectoryW(it->substr(0, cut).c_str());)
+            cut = it->find_last_of(L'\\', cut - 1);
     }
     job->written.clear();
     RemoveDirectoryW((job->dest + L"\\game\\dlc").c_str());
@@ -836,15 +829,6 @@ static bool Install(InstallJob* job) {
     RemoveDirectoryW((job->dest + L"\\game").c_str());
     RemoveDirectoryW(job->dest.c_str());
     return false;
-}
-
-static DWORD WINAPI InstallThread(LPVOID param) {
-    InstallJob* job = (InstallJob*)param;
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    Install(job);
-    PostMessageW(job->dlg, WM_APP_DONE, 0, 0);
-    CoUninitialize();
-    return 0;
 }
 
 // ---------------------------------------------------------------- pickers
@@ -889,434 +873,7 @@ static std::wstring PickFolder(HWND owner, const wchar_t* title) {
     return out;
 }
 
-// ---------------------------------------------------------------- artwork
-//
-// The install window is installer_bg.png (IDR_INSTALLER_BG): the art draws the fields and buttons,
-// and the real controls sit on top of them. Edits get the field colour; buttons are owner-drawn
-// from the art itself (plus a hover/press tint). Below the art a plain strip holds what the art has
-// no place for: progress, status, the shortcut boxes and the credit. Everything scales with the art.
-
-static const int kArtW = 1671, kArtH = 941, kStripH = 80;   // art pixels
-static const COLORREF kFieldColor = RGB(16, 31, 41), kStripColor = RGB(9, 11, 16);
-static const COLORREF kTextColor = RGB(226, 232, 238), kDimColor = RGB(150, 158, 170);
-static const COLORREF kAccent = RGB(200, 24, 32);
-
-// Interiors of the three drawn fields: painted over with kFieldColor (they hold sample text).
-static const RECT kArtFields[] = { { 509, 556, 1041, 596 }, { 509, 646, 1041, 686 }, { 509, 738, 1041, 778 } };
-static const int  kFieldIds[]  = { IDC_ISO_PATH, IDC_TU_PATH, IDC_DEST_PATH };
-struct ArtRect { int id; RECT r; };
-static const ArtRect kArtLayout[] = {
-    { IDC_ISO_BROWSE,  { 1058, 553, 1239, 598 } },
-    { IDC_TU_BROWSE,   { 1058, 643, 1239, 688 } },
-    { IDC_DEST_BROWSE, { 1058, 735, 1239, 780 } },
-    { IDC_INSTALL,     {  452, 801, 1220, 888 } },
-    { IDCANCEL,        { 1626,   6, 1664,  38 } },   // the X drawn in the corner
-};
-
-static double  g_scale = 1;
-static HDC     g_artDC = nullptr;      // the art at window size, field sample text painted out
-static HBITMAP g_artBmp = nullptr, g_artOld = nullptr;
-static HFONT   g_fieldFont = nullptr, g_uiFont = nullptr;
-static HBRUSH  g_fieldBrush = nullptr, g_stripBrush = nullptr;
-
-static int  S(int v) { return (int)lround(v * g_scale); }
-static RECT S(const RECT& r) { return { S(r.left), S(r.top), S(r.right), S(r.bottom) }; }
-
-static HBITMAP LoadArt(int w, int h) {
-    HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(IDR_INSTALLER_BG), RT_RCDATA);
-    HGLOBAL g = res ? LoadResource(nullptr, res) : nullptr;
-    BYTE* data = g ? (BYTE*)LockResource(g) : nullptr;
-    const DWORD size = res ? SizeofResource(nullptr, res) : 0;
-    if (!data || !size) return nullptr;
-    IWICImagingFactory* f = nullptr;
-    IWICStream* stream = nullptr;
-    IWICBitmapDecoder* dec = nullptr;
-    IWICBitmapFrameDecode* frame = nullptr;
-    IWICBitmapScaler* scaler = nullptr;
-    IWICFormatConverter* conv = nullptr;
-    HBITMAP bmp = nullptr;
-    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f))) &&
-        SUCCEEDED(f->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromMemory(data, size)) &&
-        SUCCEEDED(f->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) &&
-        SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(f->CreateBitmapScaler(&scaler)) &&
-        SUCCEEDED(scaler->Initialize(frame, (UINT)w, (UINT)h, WICBitmapInterpolationModeFant)) &&
-        SUCCEEDED(f->CreateFormatConverter(&conv)) &&
-        SUCCEEDED(conv->Initialize(scaler, GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0,
-                                   WICBitmapPaletteTypeCustom))) {
-        BITMAPINFO bi = {};
-        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-        bi.bmiHeader.biWidth = w;
-        bi.bmiHeader.biHeight = -h;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        void* bits = nullptr;
-        bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (bmp && FAILED(conv->CopyPixels(nullptr, (UINT)w * 4, (UINT)w * 4 * (UINT)h, (BYTE*)bits))) {
-            DeleteObject(bmp);
-            bmp = nullptr;
-        }
-    }
-    for (IUnknown* u : std::initializer_list<IUnknown*>{ conv, scaler, frame, dec, stream, f }) if (u) u->Release();
-    return bmp;
-}
-
-// A translucent wash over r (hover / press / disabled states of the drawn buttons).
-static void Tint(HDC dc, const RECT& r, COLORREF c, BYTE alpha) {
-    HDC src = CreateCompatibleDC(dc);
-    HBITMAP px = CreateCompatibleBitmap(dc, 1, 1);
-    HGDIOBJ old = SelectObject(src, px);
-    SetPixel(src, 0, 0, c);
-    BLENDFUNCTION bf = { AC_SRC_OVER, 0, alpha, 0 };
-    AlphaBlend(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, src, 0, 0, 1, 1, bf);
-    SelectObject(src, old);
-    DeleteObject(px);
-    DeleteDC(src);
-}
-
-// Hover tracking + hand cursor for the drawn buttons (hover flag in GWLP_USERDATA).
-static LRESULT CALLBACK ArtButtonProc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
-    switch (msg) {
-    case WM_MOUSEMOVE:
-        if (!GetWindowLongPtrW(h, GWLP_USERDATA)) {
-            SetWindowLongPtrW(h, GWLP_USERDATA, 1);
-            TRACKMOUSEEVENT t = { sizeof t, TME_LEAVE, h, 0 };
-            TrackMouseEvent(&t);
-            InvalidateRect(h, nullptr, FALSE);
-        }
-        break;
-    case WM_MOUSELEAVE:
-        SetWindowLongPtrW(h, GWLP_USERDATA, 0);
-        InvalidateRect(h, nullptr, FALSE);
-        break;
-    case WM_SETCURSOR:
-        if (IsWindowEnabled(h)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
-        break;
-    }
-    return DefSubclassProc(h, msg, wp, lp);
-}
-
-static void DrawArtButton(HWND dlg, const DRAWITEMSTRUCT* di) {
-    RECT r = di->rcItem;
-    if (g_artDC && di->CtlID != IDC_DLC_BROWSE) {
-        RECT at;
-        GetWindowRect(di->hwndItem, &at);
-        MapWindowPoints(nullptr, dlg, (POINT*)&at, 2);
-        BitBlt(di->hDC, 0, 0, r.right, r.bottom, g_artDC, at.left, at.top, SRCCOPY);
-    } else {   // no art: plain dark buttons with their captions
-        FillRect(di->hDC, &r, g_fieldBrush);
-        wchar_t text[64];
-        GetWindowTextW(di->hwndItem, text, 64);
-        SetBkMode(di->hDC, TRANSPARENT);
-        SetTextColor(di->hDC, kTextColor);
-        HGDIOBJ of = SelectObject(di->hDC, g_uiFont);
-        DrawTextW(di->hDC, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        SelectObject(di->hDC, of);
-    }
-    const bool hover = GetWindowLongPtrW(di->hwndItem, GWLP_USERDATA) != 0;
-    if (di->itemState & ODS_DISABLED) Tint(di->hDC, r, RGB(0, 0, 0), 130);
-    else if (di->itemState & ODS_SELECTED) Tint(di->hDC, r, RGB(0, 0, 0), 70);
-    else if (hover) Tint(di->hDC, r, di->CtlID == IDCANCEL ? kAccent : RGB(255, 255, 255), 45);
-    if ((di->itemState & ODS_FOCUS) && !(di->itemState & ODS_NOFOCUSRECT)) {
-        RECT f = r;
-        InflateRect(&f, -3, -3);
-        DrawFocusRect(di->hDC, &f);
-    }
-}
-
-// Size the window to the art (scaled to fit the screen), paint the art and lay the controls out.
-static void SetUpArtWindow(HWND dlg) {
-    RECT work;
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    const int workW = work.right - work.left, workH = work.bottom - work.top;
-    g_scale = (std::min)({ 1.0, 0.9 * workW / kArtW, 0.9 * workH / (kArtH + kStripH) });
-    const int w = S(kArtW), artH = S(kArtH), h = S(kArtH + kStripH);
-    // CAPTION in the .rc adds a title bar; the caption text is kept for the taskbar only.
-    SetWindowLongPtrW(dlg, GWL_STYLE, GetWindowLongPtrW(dlg, GWL_STYLE) & ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME));
-    SetWindowLongPtrW(dlg, GWL_EXSTYLE, GetWindowLongPtrW(dlg, GWL_EXSTYLE) & ~(LONG_PTR)(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE));
-    SetWindowPos(dlg, nullptr, work.left + (workW - w) / 2, work.top + (workH - h) / 2, w, h,
-                 SWP_NOZORDER | SWP_FRAMECHANGED);
-
-    g_fieldBrush = CreateSolidBrush(kFieldColor);
-    g_stripBrush = CreateSolidBrush(kStripColor);
-    g_fieldFont = CreateFontW(-(std::max)(12, S(19)), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
-                              CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    g_uiFont = CreateFontW(-(std::max)(12, S(16)), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
-                           CLEARTYPE_QUALITY, 0, L"Segoe UI");
-
-    if (HBITMAP bmp = LoadArt(w, artH)) {
-        HDC screen = GetDC(nullptr);
-        g_artDC = CreateCompatibleDC(screen);
-        ReleaseDC(nullptr, screen);
-        g_artBmp = bmp;
-        g_artOld = (HBITMAP)SelectObject(g_artDC, g_artBmp);
-        for (const RECT& f : kArtFields) { RECT r = S(f); FillRect(g_artDC, &r, g_fieldBrush); }
-    }
-
-    for (const ArtRect& a : kArtLayout) {
-        const RECT r = S(a.r);
-        HWND c = GetDlgItem(dlg, a.id);
-        MoveWindow(c, r.left, r.top, r.right - r.left, r.bottom - r.top, FALSE);
-        SetWindowSubclass(c, ArtButtonProc, 0, 0);
-    }
-    const int fieldTextH = (std::max)(12, S(19)) + 6;
-    for (int i = 0; i < 3; ++i) {
-        const RECT r = S(kArtFields[i]);
-        const int cy = (r.top + r.bottom) / 2;
-        HWND e = GetDlgItem(dlg, kFieldIds[i]);
-        SendMessageW(e, WM_SETFONT, (WPARAM)g_fieldFont, FALSE);
-        MoveWindow(e, r.left + S(10), cy - fieldTextH / 2, r.right - r.left - S(20), fieldTextH, FALSE);
-    }
-    SendDlgItemMessageW(dlg, IDC_ISO_PATH, EM_SETCUEBANNER, TRUE, (LPARAM)L"No ISO selected\x2026");
-    SendDlgItemMessageW(dlg, IDC_TU_PATH, EM_SETCUEBANNER, TRUE, (LPARAM)L"No Title Update selected\x2026");
-
-    // The strip, lined up with the Install button.
-    const int left = S(454), right = S(1218);
-    HWND progress = GetDlgItem(dlg, IDC_PROGRESS);
-    SetWindowTheme(progress, L"", L"");   // unthemed, so it takes the colours below
-    SendMessageW(progress, PBM_SETBARCOLOR, 0, kAccent);
-    SendMessageW(progress, PBM_SETBKCOLOR, 0, RGB(24, 28, 38));
-    MoveWindow(progress, left, artH + S(12), right - left, (std::max)(6, S(10)), FALSE);
-    const int rowH = (std::max)(12, S(16)) + 6;
-    MoveWindow(GetDlgItem(dlg, IDC_STATUS), left, artH + S(28), right - left, rowH, FALSE);
-    int x = left;
-    HDC dc = GetDC(dlg);
-    HGDIOBJ of = SelectObject(dc, g_uiFont);
-    for (int id : { IDC_SC_DESKTOP, IDC_SC_STARTMENU }) {
-        HWND c = GetDlgItem(dlg, id);
-        SetWindowTheme(c, L"", L"");      // themed check boxes ignore WM_CTLCOLORSTATIC's text colour
-        wchar_t text[64];
-        GetWindowTextW(c, text, 64);
-        SIZE sz = {};
-        GetTextExtentPoint32W(dc, text, (int)wcslen(text), &sz);
-        const int cw = sz.cx + GetSystemMetrics(SM_CXMENUCHECK) + S(12);
-        MoveWindow(c, x, artH + S(52), cw, rowH, FALSE);
-        x += cw + S(24);
-    }
-    SelectObject(dc, of);
-    ReleaseDC(dlg, dc);
-    // Upstream 0.2.0's DLC step: the art has three fields, so the optional DLC folder is a button on the strip (its
-    // caption shows the folder picked; the path is kept in the hidden IDC_DLC_PATH).
-    {
-        HWND b = GetDlgItem(dlg, IDC_DLC_BROWSE);
-        const int bw = S(220);
-        MoveWindow(b, x, artH + S(50), bw, rowH + S(4), FALSE);
-        SetWindowSubclass(b, ArtButtonProc, 0, 0);
-        x += bw + S(24);
-    }
-    MoveWindow(GetDlgItem(dlg, IDC_CREDIT), x, artH + S(52), right - x, rowH, FALSE);
-    for (int id : { IDC_SC_DESKTOP, IDC_SC_STARTMENU, IDC_STATUS, IDC_CREDIT })
-        SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
-    InvalidateRect(dlg, nullptr, TRUE);
-}
-
-static void PaintArtBackground(HWND dlg, HDC dc) {
-    RECT c;
-    GetClientRect(dlg, &c);
-    const int artH = S(kArtH);
-    if (g_artDC) BitBlt(dc, 0, 0, c.right, artH, g_artDC, 0, 0, SRCCOPY);
-    else { RECT a = { 0, 0, c.right, artH }; FillRect(dc, &a, g_stripBrush); }
-    RECT strip = { 0, artH, c.right, c.bottom };
-    FillRect(dc, &strip, g_stripBrush);
-    HBRUSH line = CreateSolidBrush(kAccent);
-    RECT l = { 0, artH, c.right, artH + (std::max)(1, S(2)) };
-    FillRect(dc, &l, line);
-    DeleteObject(line);
-}
-
-static void FreeArt() {
-    if (g_artDC) { SelectObject(g_artDC, g_artOld); DeleteDC(g_artDC); g_artDC = nullptr; }
-    if (g_artBmp) { DeleteObject(g_artBmp); g_artBmp = nullptr; }
-    for (HGDIOBJ* o : { (HGDIOBJ*)&g_fieldFont, (HGDIOBJ*)&g_uiFont, (HGDIOBJ*)&g_fieldBrush, (HGDIOBJ*)&g_stripBrush })
-        if (*o) { DeleteObject(*o); *o = nullptr; }
-}
-
-// ---------------------------------------------------------------- install dialog
-
 static InstallJob g_job;
-static HANDLE     g_thread = nullptr;
-static bool       g_running = false;
-
-static void SetControlsEnabled(HWND dlg, bool on) {
-    for (int id : { IDC_ISO_PATH, IDC_ISO_BROWSE, IDC_TU_PATH, IDC_TU_BROWSE, IDC_DLC_PATH, IDC_DLC_BROWSE,
-                    IDC_DEST_PATH, IDC_DEST_BROWSE, IDC_SC_DESKTOP, IDC_SC_STARTMENU, IDC_INSTALL })
-        EnableWindow(GetDlgItem(dlg, id), on);
-}
-
-static INT_PTR CALLBACK MainProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-    case WM_INITDIALOG: {
-        HICON icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_TTT2SETUP));
-        SendMessageW(dlg, WM_SETICON, ICON_BIG, (LPARAM)icon);
-        SendMessageW(dlg, WM_SETICON, ICON_SMALL, (LPARAM)icon);
-        SetUpArtWindow(dlg);
-        CheckDlgButton(dlg, IDC_SC_DESKTOP, BST_CHECKED);
-        CheckDlgButton(dlg, IDC_SC_STARTMENU, BST_CHECKED);
-        std::wstring pf = KnownDir(FOLDERID_ProgramFiles);
-        SetDlgItemTextW(dlg, IDC_DEST_PATH, (pf + L"\\" + kFolderName).c_str());
-        SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETRANGE32, 0, 100);
-        return TRUE;
-    }
-    case WM_ERASEBKGND:
-        PaintArtBackground(dlg, (HDC)wp);
-        SetWindowLongPtrW(dlg, DWLP_MSGRESULT, 1);
-        return TRUE;
-    case WM_DRAWITEM:
-        DrawArtButton(dlg, (const DRAWITEMSTRUCT*)lp);
-        return TRUE;
-    case WM_CTLCOLOREDIT:
-    case WM_CTLCOLORSTATIC: {
-        // Edits (enabled ones send CTLCOLOREDIT, disabled ones CTLCOLORSTATIC) sit on the drawn
-        // fields; everything else is on the strip.
-        HDC dc = (HDC)wp;
-        const int id = GetDlgCtrlID((HWND)lp);
-        const bool field = id == IDC_ISO_PATH || id == IDC_TU_PATH || id == IDC_DEST_PATH;
-        SetTextColor(dc, id == IDC_CREDIT || (field && !IsWindowEnabled((HWND)lp)) ? kDimColor : kTextColor);
-        SetBkColor(dc, field ? kFieldColor : kStripColor);
-        return (INT_PTR)(field ? g_fieldBrush : g_stripBrush);
-    }
-    case WM_LBUTTONDOWN:   // no title bar: drag the window by the art
-        ReleaseCapture();
-        SendMessageW(dlg, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-        return TRUE;
-    case WM_DESTROY:
-        FreeArt();
-        return FALSE;
-    case WM_COMMAND:
-        switch (LOWORD(wp)) {
-        case IDC_ISO_BROWSE: {
-            const COMDLG_FILTERSPEC f[] = { { L"Xbox 360 disc image (*.iso)", L"*.iso" }, { L"All files", L"*.*" } };
-            std::wstring p = PickFile(dlg, L"Choose your Tekken Tag Tournament 2 disc image", f, 2);
-            if (!p.empty()) SetDlgItemTextW(dlg, IDC_ISO_PATH, p.c_str());
-            return TRUE;
-        }
-        case IDC_TU_BROWSE: {
-            const COMDLG_FILTERSPEC f[] = { { L"Title update (TU_*)", L"TU_*" }, { L"All files", L"*.*" } };
-            std::wstring p = PickFile(dlg, L"Choose Title Update 3 (TU_174Q22P_0000008000000.00000000000O2)", f, 2);
-            if (!p.empty()) SetDlgItemTextW(dlg, IDC_TU_PATH, p.c_str());
-            return TRUE;
-        }
-        case IDC_DLC_BROWSE: {
-            std::wstring p = PickFolder(dlg, L"Choose the folder holding your Tekken Tag Tournament 2 downloadable content");
-            if (!p.empty()) {
-                SetDlgItemTextW(dlg, IDC_DLC_PATH, p.c_str());
-                const size_t slash = p.find_last_of(L"\\/");
-                const std::wstring caption = L"DLC: " + (slash == std::wstring::npos ? p : p.substr(slash + 1));
-                SetDlgItemTextW(dlg, IDC_DLC_BROWSE, caption.c_str());
-                InvalidateRect(GetDlgItem(dlg, IDC_DLC_BROWSE), nullptr, FALSE);
-            }
-            return TRUE;
-        }
-        case IDC_DEST_BROWSE: {
-            std::wstring p = PickFolder(dlg, L"Choose where to install the game");
-            if (!p.empty()) SetDlgItemTextW(dlg, IDC_DEST_PATH, (p + L"\\" + kFolderName).c_str());
-            return TRUE;
-        }
-        case IDC_INSTALL: {
-            wchar_t iso[MAX_PATH] = {}, tu[MAX_PATH] = {}, dlc[MAX_PATH] = {}, dest[MAX_PATH] = {};
-            GetDlgItemTextW(dlg, IDC_ISO_PATH, iso, MAX_PATH);
-            GetDlgItemTextW(dlg, IDC_TU_PATH, tu, MAX_PATH);
-            GetDlgItemTextW(dlg, IDC_DLC_PATH, dlc, MAX_PATH);
-            GetDlgItemTextW(dlg, IDC_DEST_PATH, dest, MAX_PATH);
-            // Downloadable content alone: both game fields left empty.
-            const bool dlcOnly = !iso[0] && !tu[0] && dlc[0];
-            if (!dlcOnly && (!iso[0] || GetFileAttributesW(iso) == INVALID_FILE_ATTRIBUTES)) {
-                MessageBoxW(dlg, L"Choose your disc image first.", kAppName, MB_ICONINFORMATION);
-                return TRUE;
-            }
-            if (!dlcOnly && (!tu[0] || GetFileAttributesW(tu) == INVALID_FILE_ATTRIBUTES)) {
-                MessageBoxW(dlg, L"Choose Title Update 3 (the file, or the folder holding it).", kAppName, MB_ICONINFORMATION);
-                return TRUE;
-            }
-            if (dlc[0] && GetFileAttributesW(dlc) == INVALID_FILE_ATTRIBUTES) {
-                MessageBoxW(dlg, L"The downloadable content folder was not found. Choose it again, or leave the field empty.",
-                            kAppName, MB_ICONINFORMATION);
-                return TRUE;
-            }
-            if (!dest[0] || wcslen(dest) < 3 || dest[1] != L':') {
-                MessageBoxW(dlg, L"Choose a full path to install to, for example C:\\Program Files\\Tekken Tag Tournament 2.",
-                            kAppName, MB_ICONINFORMATION);
-                return TRUE;
-            }
-            InitializeCriticalSection(&g_job.lock);
-            g_job.dlg = dlg;
-            g_job.iso = iso;
-            g_job.tu = tu;
-            g_job.dlc = dlc;
-            g_job.dlcOnly = dlcOnly;
-            g_job.dest = dest;
-            g_job.scDesktop = IsDlgButtonChecked(dlg, IDC_SC_DESKTOP) == BST_CHECKED;
-            g_job.scStartMenu = IsDlgButtonChecked(dlg, IDC_SC_STARTMENU) == BST_CHECKED;
-            g_job.cancel = 0;
-            SetControlsEnabled(dlg, false);
-            g_running = true;
-            g_thread = CreateThread(nullptr, 0, InstallThread, &g_job, 0, nullptr);
-            return TRUE;
-        }
-        case IDCANCEL:
-            if (g_running) {
-                if (MessageBoxW(dlg, L"Stop the installation?", kAppName, MB_YESNO | MB_ICONQUESTION) == IDYES)
-                    InterlockedExchange(&g_job.cancel, 1);
-                return TRUE;
-            }
-            EndDialog(dlg, 0);
-            return TRUE;
-        }
-        return FALSE;
-
-    case WM_APP_PROGRESS: {
-        EnterCriticalSection(&g_job.lock);
-        int pct = g_job.pct;
-        std::wstring s = g_job.status;
-        LeaveCriticalSection(&g_job.lock);
-        SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETPOS, pct, 0);
-        SetDlgItemTextW(dlg, IDC_STATUS, s.c_str());
-        return TRUE;
-    }
-
-    case WM_APP_DONE: {
-        g_running = false;
-        if (g_thread) { WaitForSingleObject(g_thread, 5000); CloseHandle(g_thread); g_thread = nullptr; }
-        if (g_job.ok) {
-            SetDlgItemTextW(dlg, IDC_STATUS, L"Installed.");
-            std::wstring msg = g_job.dlcOnly
-                ? L"The downloadable content is installed (" + std::to_wstring(g_job.dlcInstalled) + L" packages)."
-                : std::wstring(kAppName) + L" is installed.\n\nSaved games, profiles and settings are kept in your user "
-                  L"profile, so they survive an uninstall.";
-            if (!g_job.dlcOnly && g_job.dlcInstalled)
-                msg += L"\n\nDownloadable content installed: " + std::to_wstring(g_job.dlcInstalled) + L" packages.";
-            if (!g_job.dlcSkipped.empty()) {
-                msg += L"\n\nLeft out, damaged or incomplete (copy them from your console again):";
-                for (const std::wstring& x : g_job.dlcSkipped) msg += L"\n  " + x;
-            }
-            msg += L"\n\nPlay now?";
-            if (MessageBoxW(dlg, msg.c_str(), kAppName, MB_YESNO | MB_ICONINFORMATION) == IDYES) {
-                // Through Explorer, so the game runs as the user does from its shortcut - started from here
-                // directly it inherited the installer's administrator rights (MEASURED 2026-10-21: an elevated
-                // game whose log and state the unelevated user's tools could not read).
-                // Explorer is not the window in front, so the game it starts may not come to the front by itself,
-                // and exclusive fullscreen waits for that (the likely reason log 43, 2026-10-31, never entered it).
-                // This installer is in front (the player just answered): it lets the next program take the front.
-                std::wstring game = L"\"" + g_job.dest + L"\\" + kGameExeName + L"\"";
-                AllowSetForegroundWindow(ASFW_ANY);
-                ShellExecuteW(nullptr, L"open", L"explorer.exe", game.c_str(), g_job.dest.c_str(), SW_SHOWNORMAL);
-            }
-            EndDialog(dlg, 1);
-        } else {
-            SetDlgItemTextW(dlg, IDC_STATUS, L"");
-            SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETPOS, 0, 0);
-            MessageBoxW(dlg, g_job.error.empty() ? L"The installation did not finish." : g_job.error.c_str(),
-                        kAppName, MB_ICONERROR);
-            SetControlsEnabled(dlg, true);
-        }
-        return TRUE;
-    }
-
-    case WM_CLOSE:
-        if (!g_running) EndDialog(dlg, 0);
-        return TRUE;
-    }
-    return FALSE;
-}
 
 // ---------------------------------------------------------------- uninstall
 
@@ -1347,21 +904,24 @@ static void UnLog(const wchar_t* fmt, ...) {
     CloseHandle(h);
 }
 
-static void DoUninstall(HWND dlg) {
+// Deletes the game; RemoveSelf, as this program ends, takes the uninstaller itself.
+static void DoUninstall() {
     UnLog(L"--- uninstall: dir=\"%s\" alsoSaves=%d", g_un.dir.c_str(), g_un.alsoSaves ? 1 : 0);
-    for (REFKNOWNFOLDERID id : { FOLDERID_Desktop, FOLDERID_CommonPrograms, FOLDERID_Programs }) {
+    // The shortcuts and the entry in Windows' list belong to the copy that is registered. Another copy keeps its hands off them.
+    std::wstring listed = RegString(L"InstallLocation");
+    while (!listed.empty() && listed.back() == L'\\') listed.pop_back();
+    const bool registered = listed.empty() || _wcsicmp(listed.c_str(), g_un.dir.c_str()) == 0;
+    if (!registered) UnLog(L"    the registered copy is \"%s\": its shortcuts and entry stay", listed.c_str());
+    if (registered) for (REFKNOWNFOLDERID id : { FOLDERID_Desktop, FOLDERID_CommonPrograms, FOLDERID_Programs }) {
         std::wstring d = KnownDir(id);
         if (!d.empty()) DeleteFileW((d + L"\\" + kShortcut).c_str());
         if (!d.empty()) DeleteFileW((d + L"\\" + kLauncherLink).c_str());
     }
-    if (dlg) SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETPOS, 40, 0);
-    RegDeleteKeyW(HKEY_LOCAL_MACHINE, kRegKey);
-    if (dlg) SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETPOS, 55, 0);
+    if (registered) RegDeleteKeyW(HKEY_LOCAL_MACHINE, kRegKey);
     if (g_un.alsoSaves) {
         std::wstring local = KnownDir(FOLDERID_LocalAppData);
         if (!local.empty()) DeleteTree(local + L"\\" + kUserDataDir);
     }
-    if (dlg) SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETPOS, 70, 0);
     // Re-check immediately before the destructive call: never delete a tree that is not ours.
     if (!g_un.dir.empty() && LooksLikeInstall(g_un.dir)) {
         DeleteTree(g_un.dir);
@@ -1369,9 +929,10 @@ static void DoUninstall(HWND dlg) {
     } else {
         UnLog(L"    REFUSED to delete \"%s\" -- not an install folder", g_un.dir.c_str());
     }
-    if (dlg) SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETPOS, 100, 0);
+}
 
-    // Our own exe is still locked: a detached cmd removes it once we exit.
+// Our own exe is still locked: a detached cmd removes it once we exit.
+static void RemoveSelf() {
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     std::wstring cmd = L"/c ping 127.0.0.1 -n 3 >nul & del /f /q \"" + std::wstring(self) + L"\" & rmdir \"" + g_un.dir + L"\"";
@@ -1391,37 +952,9 @@ static void DoUninstall(HWND dlg) {
     }
 }
 
-static INT_PTR CALLBACK UninstallProc(HWND dlg, UINT msg, WPARAM wp, LPARAM) {
-    switch (msg) {
-    case WM_INITDIALOG: {
-        SendMessageW(dlg, WM_SETICON, ICON_BIG, (LPARAM)LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_TTT2SETUP)));
-        std::wstring t = std::wstring(kAppName) + L" will be removed from:\n" + g_un.dir +
-                         L"\n\nYour saved games and profiles are kept unless you tick the box below.";
-        SetDlgItemTextW(dlg, IDC_UN_TEXT, t.c_str());
-        SendDlgItemMessageW(dlg, IDC_PROGRESS, PBM_SETRANGE32, 0, 100);
-        return TRUE;
-    }
-    case WM_COMMAND:
-        if (LOWORD(wp) == IDOK) {
-            g_un.alsoSaves = IsDlgButtonChecked(dlg, IDC_UN_KEEPSAVES) == BST_CHECKED;
-            if (g_un.alsoSaves &&
-                MessageBoxW(dlg, L"Your saved games, profiles and settings will be permanently deleted. Continue?",
-                            kAppName, MB_YESNO | MB_ICONWARNING) != IDYES)
-                return TRUE;
-            EnableWindow(GetDlgItem(dlg, IDOK), FALSE);
-            EnableWindow(GetDlgItem(dlg, IDCANCEL), FALSE);
-            DoUninstall(dlg);
-            EndDialog(dlg, 1);
-            return TRUE;
-        }
-        if (LOWORD(wp) == IDCANCEL) { EndDialog(dlg, 0); return TRUE; }
-        return FALSE;
-    case WM_CLOSE:
-        EndDialog(dlg, 0);
-        return TRUE;
-    }
-    return FALSE;
-}
+// ---------------------------------------------------------------- the window
+
+#include "setup/setup_ui.h"
 
 // ---------------------------------------------------------------- entry
 
@@ -1432,10 +965,23 @@ static bool HasArg(const wchar_t* cmdline, const wchar_t* flag) {
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
-    INITCOMMONCONTROLSEX icc = { sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES };
-    InitCommonControlsEx(&icc);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    SetProcessDPIAware();
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    // To try or picture the window (setup_ui.h); before the uninstaller test, so nothing real is behind either.
+    {
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        const bool demo = argc >= 2 && !wcscmp(argv[1], L"--demo"), shot = argc >= 4 && !wcscmp(argv[1], L"--shot");
+        if (demo || shot) {
+            SetupWindow w(argc >= 3 && demo && !wcscmp(argv[2], L"uninstall"), true);
+            if (shot) w.Pose(argv[3]);
+            const bool ok = shot ? w.Shot(argv[2], argc >= 5 ? float(_wtof(argv[4])) : 1.f) : w.Run(inst, L"Install Tekken Tag Tournament 2 (PC port)", IDI_TTT2SETUP);
+            LocalFree(argv);
+            return ok ? 0 : 1;
+        }
+        if (argv) LocalFree(argv);
+    }
 
     // The installer copies itself in as uninstall.exe: the file name decides which program we
     // are (a double-click passes no arguments), /uninstall too.
@@ -1489,8 +1035,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
         }
         if (prepare) {
             g_portable = true;
-            InitializeCriticalSection(&g_job.lock);
-            g_job.dlg = nullptr;
             g_job.iso = game;
             g_job.tu = tu;
             g_job.dest = data;
@@ -1551,8 +1095,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
             return 2;
         }
         const std::wstring logPath = std::wstring(selfPath) + L".log";
-        InitializeCriticalSection(&g_job.lock);
-        g_job.dlg = nullptr;
         g_job.iso = iso;
         g_job.tu = tu;
         g_job.dlc = dlc;
@@ -1593,8 +1135,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
         if (argv) LocalFree(argv);
         if (dest.empty()) dest = ExistingInstall();
         g_job.closeGame = HasArg(cmdline, L"/close");
-        InitializeCriticalSection(&g_job.lock);
-        g_job.dlg = nullptr;
         g_job.dest = dest;
         g_job.log = CreateFileW((std::wstring(selfPath) + L".log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -1632,77 +1172,30 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR cmdline, int) {
             return 1;
         }
         g_un.dir = dir;
-        if (HasArg(cmdline, L"/quiet")) { DoUninstall(nullptr); rc = 0; }
-        else rc = DialogBoxParamW(inst, MAKEINTRESOURCEW(IDD_UNINSTALL), nullptr, UninstallProc, 0) == 1 ? 0 : 1;
-    } else {
-        // Already installed, where the registry says or where the player says: offer to update just the port's files
-        // (no disc or title update needed).
-        InitializeCriticalSection(&g_job.lock);
-        for (bool again = true; again;) {
-            again = false;
-            const std::wstring existing = ExistingInstall();
-            enum { Update = 100, Choose, Full };
-            int choice = 0;
-            {
-                const std::wstring have = RegString(L"DisplayVersion");
-                const std::wstring text = existing.empty() ? std::wstring(L"No installed copy was found on this PC.")
-                    : (have.empty() ? std::wstring(L"The game") : L"Version " + have) + L" is installed in:\n" + existing;
-                const std::wstring update = L"Update to version " TTT2_VERSION_W L"\nNo disc image needed. Saved games, profiles and "
-                                            L"settings are kept.";
-                const std::wstring full = std::wstring(existing.empty() ? L"Install the game" : L"Full reinstall") +
-                                          L"\nNeeds your disc image and Title Update 3.";
-                std::vector<TASKDIALOG_BUTTON> buttons;
-                if (!existing.empty()) buttons.push_back({ Update, update.c_str() });
-                else buttons.push_back({ Full, full.c_str() });
-                buttons.push_back({ Choose, existing.empty()
-                    ? L"I already have the installed game files\nChoose their folder. No disc image needed."
-                    : L"Update a copy in another folder\nChoose the folder with your installed game files. No disc image needed." });
-                if (!existing.empty()) buttons.push_back({ Full, full.c_str() });
-                TASKDIALOGCONFIG c = { sizeof c };
-                c.hInstance = inst;
-                c.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-                c.dwCommonButtons = TDCBF_CANCEL_BUTTON;
-                c.pszWindowTitle = kAppName;
-                c.pszMainInstruction = L"What do you want to do?";
-                c.pszContent = text.c_str();
-                c.cButtons = (UINT)buttons.size();
-                c.pButtons = buttons.data();
-                c.nDefaultButton = buttons.front().nButtonID;
-                if (FAILED(TaskDialogIndirect(&c, &choice, nullptr, nullptr))) choice = existing.empty() ? Full : Update;
-            }
-            if (choice == Full) {
-                DeleteCriticalSection(&g_job.lock);       // the install window makes its own
-                rc = (int)DialogBoxParamW(inst, MAKEINTRESOURCEW(IDD_MAIN), nullptr, MainProc, 0);
-                break;
-            }
-            if (choice != Update && choice != Choose) break;
-            std::wstring dest = existing;
-            if (choice == Choose) {
-                dest = PickFolder(nullptr, L"Choose the folder with your installed game files");
-                if (dest.empty()) { again = true; continue; }
-            }
-            g_job.dlg = nullptr;
-            g_job.dest = dest;
-            g_job.error.clear();
-            g_job.askToClose = true;
-            HCURSOR old = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-            const bool ok = RunUpdate(&g_job);
-            SetCursor(old);
-            if (ok) {
-                dest = g_job.dest;
-                // registered at a new place: the shortcuts go there too
-                if (_wcsicmp(dest.c_str(), existing.c_str()) && !_wcsicmp(RegString(L"InstallLocation").c_str(), dest.c_str()))
-                    MakeShortcuts(&g_job);
-                const std::wstring msg = std::wstring(kAppName) + L" is updated to version " TTT2_VERSION_W L".\n\nPlay now?";
-                if (MessageBoxW(nullptr, msg.c_str(), kAppName, MB_YESNO | MB_ICONINFORMATION) == IDYES)
-                    ShellExecuteW(nullptr, L"open", (dest + L"\\" + kGameExeName).c_str(), nullptr, dest.c_str(), SW_SHOWNORMAL);
-                rc = 1;
-            } else {
-                MessageBoxW(nullptr, g_job.error.c_str(), kAppName, MB_ICONERROR);
-                rc = 0;
-                again = true;
-            }
+        bool removed = true;
+        if (HasArg(cmdline, L"/quiet")) DoUninstall();
+        else {
+            SetupWindow w(true, false);
+            w.Run(inst, L"Uninstall Tekken Tag Tournament 2 (PC port)", IDI_TTT2SETUP);
+            removed = w.Finished();
         }
+        if (removed) RemoveSelf();
+        rc = removed ? 0 : 1;
+    } else {
+        SetupWindow w(false, false);
+        std::vector<std::wstring> files;
+        std::wstring to;
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        for (int i = 1; i < argc; ++i)
+            if (!wcscmp(argv[i], L"--to") && i + 1 < argc) to = argv[++i];
+            else if (Exists(argv[i])) files.push_back(argv[i]);
+        if (argv) LocalFree(argv);
+        w.Given(files, to);
+        if (!w.Run(inst, L"Install Tekken Tag Tournament 2 (PC port)", IDI_TTT2SETUP))
+            MessageBoxW(nullptr, L"The installer's window could not be opened (Direct2D is missing).\n\nttt2_setup.exe /silent <disc.iso> "
+                                 L"<title update> <install folder> installs without one.", kAppName, MB_ICONERROR);
+        rc = w.Finished() ? 0 : 1;
     }
     CoUninitialize();
     return rc;

@@ -103,3 +103,12 @@ The start dialog also takes a folder the player chooses (`InstallFromChosen`): t
 A complete `game` folder is enough, but only when it is alone in its folder, because the uninstaller deletes an install whole.
 A copy of the game that still runs from that folder is named as such and closed if the player agrees (`/update <folder> /close` does not ask).
 A read-only file is made writable, and any other reason a file cannot be replaced is shown with its Windows error number.
+
+## The window (src/ui, src/setup/setup_ui.h)
+
+The installer and the launcher share one small window engine, `src/ui/stage_ui.cpp` (Direct2D, mouse, keyboard and controller).
+Its pictures in `src/ui/art` are made by `tools/make_ui_art.py` from full-size originals; none of them come from the game.
+
+- `ttt2_setup_probe.exe --demo` shows the whole flow without touching anything (`--demo uninstall` for the uninstaller).
+- `--shot <file.png> <page> [seconds]` draws a page into a file, in both programs. The pages are listed at the top of `setup_ui.h` and `launcher_main.cpp`.
+- Files dropped on the installer's icon fill their slots; `--to <folder>` sets the install location.

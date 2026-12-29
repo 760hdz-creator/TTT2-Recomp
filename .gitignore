@@ -95,6 +95,7 @@ out/
 # --- Test captures ---
 *.bmp
 *.png
+!/port/src/ui/art/*.png
 *.log
 capture_*
 re/captures/

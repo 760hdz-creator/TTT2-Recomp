@@ -1,26 +1,25 @@
 // TTT2 Launcher: starts the game and sets up what does not fit in its menus. For now that is the Wii U version's
-// costumes (wiiu_import.h). The game's own exe starts without it as before.
+// costumes (wiiu_import.h). The game's own exe starts without it as before. The window is ui/stage_ui.h, shared with the installer.
 //
 // The game folder is usually under Program Files, so the work is done by a second copy of this program
 // ("--worker <pid> import|remove [file]"), started as administrator only when the folder cannot be written. It always
 // works on the folder beside itself, and reports through a shared block of memory named after the window's process.
-//   --shot <file.bmp> [idle|installed|working|error]   draws the window off the screen into a file (tests)
+//   --shot <file.png> [play|hit|extras|installed|working|error|confirm] [seconds]   draws a page into a file (tests)
 //   TTT2_LAUNCHER_ROOT=<folder>                         instead of the launcher's own folder (tests; not as administrator)
 #include <windows.h>
-#include <windowsx.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <tlhelp32.h>
 #include <filesystem>
 #include <string>
+#include "ui/stage_ids.h"
+#include "ui/stage_ui.h"
 #include "wiiu_import.h"
 
 namespace {
 namespace fs = std::filesystem;
 constexpr wchar_t kGameExe[] = L"Tekken Tag Tournament 2.exe";
-constexpr COLORREF kBack = RGB(9, 11, 16), kPanel = RGB(18, 23, 32), kLine = RGB(46, 56, 72), kText = RGB(230, 235, 241), kDim = RGB(158, 167, 180),
-                   kRed = RGB(200, 24, 32), kRedHot = RGB(228, 44, 50), kGrey = RGB(40, 49, 64), kGreyHot = RGB(56, 68, 88);
-enum { IdPlay = 10, IdInstall, IdRemove, IdStop, TimerWork = 1 };
 
 struct Shared { volatile LONG percent, stop, done, ok, suits; char what[96], error[256]; };
 
@@ -87,118 +86,73 @@ int Worker(DWORD owner, const std::wstring& what, const std::wstring& file)
     return r.ok ? 0 : 1;
 }
 
-struct Window
+using namespace stage;
+constexpr wchar_t kProject[] = L"https://git.8gramlabs.com/8gramlabs/TTT2-Recomp", kRatings[] = L"https://ranked.8gramlabs.com";
+
+fs::path UserData()
 {
-    HWND wnd = nullptr, play = nullptr, install = nullptr, remove = nullptr, stop = nullptr, hot = nullptr;
-    HFONT title = nullptr, big = nullptr, head = nullptr, text = nullptr;
-    HANDLE block = nullptr, worker = nullptr;
-    Shared* s = nullptr;
-    int dpi = 96;
-    bool installed = false, there = false, removing = false, error = false, closing = false;
-    std::wstring message;
+    PWSTR p = nullptr;
+    fs::path out;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p)) && p) out = fs::path(p) / L"TTT2Recomp";
+    CoTaskMemFree(p);
+    return out;
+}
 
-    int Px(int v) const { return MulDiv(v, dpi, 96); }
-    RECT Box(int x, int y, int w, int h) const { return { Px(x), Px(y), Px(x + w), Px(y + h) }; }
+class Launcher final : public App
+{
+public:
+    explicit Launcher(Shared* s) : s_(s)
+    {
+        Mute(GetPrivateProfileIntW(L"Launcher", L"Mute", 0, Ini().c_str()) != 0);
+        muted_ = Muted();
+    }
+    void Pose(const std::wstring& p)                                          // --shot
+    {
+        posed_ = true;
+        there_ = true;
+        extras_ = p != L"play" && p != L"hit";
+        if (p == L"hit") { bag_.speed = 62; bag_.hits = 7; bag_.quiet = 0; }
+        installed_ = p == L"installed" || p == L"confirm";
+        asking_ = p == L"confirm";
+        if (p == L"working") { busy_ = true; s_->percent = 62; strcpy_s(s_->what, "Converting the costumes"); }
+        if (p == L"error") Say(L"This is not Tekken Tag Tournament 2: Wii U Edition.", true);
+    }
 
-    void Fonts()
+private:
+    static std::wstring Ini() { return (UserData() / L"launcher.ini").wstring(); }
+    void Say(const std::wstring& m, bool bad) { message_ = m; bad_ = bad; }
+    void Look()
     {
-        for (HFONT* f : { &title, &big, &head, &text }) if (*f) DeleteObject(*f);
-        const auto make = [&](int size, int weight, bool italic) {
-            return CreateFontW(-Px(size), 0, 0, 0, weight, italic, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-        };
-        title = make(26, FW_BLACK, true);
-        big = make(30, FW_BLACK, true);
-        head = make(15, FW_BOLD, false);
-        text = make(14, FW_NORMAL, false);
+        if (posed_) return;
+        there_ = GameThere();
+        installed_ = there_ && wiiu::Installed(Game());
     }
-    void Place()
+    void Started() override { Look(); Focus(1); }
+    bool MayClose() override
     {
-        const auto put = [&](HWND h, int x, int y, int w, int t) { SetWindowPos(h, nullptr, Px(x), Px(y), Px(w), Px(t), SWP_NOZORDER | SWP_NOACTIVATE); };
-        put(play, 24, 96, 240, 92);
-        put(install, 304, 312, installed ? 190 : 236, 40);
-        put(remove, 506, 312, 130, 40);
-        put(stop, 304, 312, 130, 40);
+        if (!worker_) return true;
+        InterlockedExchange(&s_->stop, 1);                                    // ends with the work
+        closing_ = true;
+        ShowWindow(Window(), SW_HIDE);
+        return false;
     }
-    void Refresh()
+    void Dropped(const std::vector<std::wstring>& f) override
     {
-        there = GameThere();
-        installed = there && wiiu::Installed(Game());
-        const bool busy = worker != nullptr;
-        SetWindowTextW(install, installed ? L"INSTALL AGAIN\x2026" : L"CHOOSE YOUR .WUA FILE\x2026");
-        EnableWindow(play, there && !busy);
-        EnableWindow(install, there);
-        ShowWindow(install, busy ? SW_HIDE : SW_SHOWNA);
-        ShowWindow(remove, !busy && installed ? SW_SHOWNA : SW_HIDE);
-        ShowWindow(stop, busy && !removing ? SW_SHOWNA : SW_HIDE);
-        Place();
-        InvalidateRect(wnd, nullptr, FALSE);
+        if (worker_ || !there_ || f.empty() || asking_) return;
+        extras_ = true;
+        if (fs::path(f[0]).extension() == L".wua") Start(L"import", f[0]);
+        else Say(L"Drop a .wua file here. A .wux file has to be converted to .wua in Cemu first (Title Manager).", true);
     }
-    void Write(HDC dc, HFONT f, COLORREF c, RECT r, const std::wstring& t, UINT how = DT_LEFT | DT_WORDBREAK) const
-    {
-        SelectObject(dc, f);
-        SetTextColor(dc, c);
-        SetBkMode(dc, TRANSPARENT);
-        DrawTextW(dc, t.c_str(), -1, &r, how | DT_NOPREFIX);
-    }
-    static void Fill(HDC dc, const RECT& r, COLORREF c) { SetDCBrushColor(dc, c); FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH))); }
-    void Paint(HDC dc) const
-    {
-        RECT all;
-        GetClientRect(wnd, &all);
-        Fill(dc, all, kBack);
-        Fill(dc, Box(24, 24, 6, 44), kRed);
-        Write(dc, title, kText, Box(42, 18, 620, 34), L"TEKKEN TAG TOURNAMENT 2");
-        Write(dc, text, kDim, Box(43, 50, 620, 20), L"TTT2 Recomp " TTT2_VERSION_STR);
-        const RECT panel = Box(288, 96, 364, 276);
-        Fill(dc, panel, kLine);
-        RECT in = panel;
-        InflateRect(&in, -1, -1);
-        Fill(dc, in, kPanel);
-        Write(dc, head, kText, Box(304, 108, 332, 22), L"WII U COSTUMES");
-        Write(dc, text, kDim, Box(304, 134, 332, 100),
-              L"Adds the Nintendo costumes from your own copy of Tekken Tag Tournament 2: Wii U Edition. 53 fighters get one. They are for "
-              L"offline play: online, everyone wears the normal costumes.");
-        if (worker)
-        {
-            const int percent = removing ? 0 : int(s->percent);
-            Write(dc, text, kText, Box(304, 244, 332, 22), removing ? L"Restoring the original files\x2026" : Utf16(s->what[0] ? s->what : "Waiting for permission") + L"\x2026");
-            Fill(dc, Box(304, 272, 332, 8), kGrey);
-            RECT bar = Box(304, 272, 332, 8);
-            bar.right = bar.left + (bar.right - bar.left) * percent / 100;
-            Fill(dc, bar, kRed);
-        }
-        else if (!there) Write(dc, text, RGB(255, 150, 140), Box(304, 232, 332, 76), L"The game was not found. Keep this launcher in the same folder as \"Tekken Tag Tournament 2.exe\".");
-        else if (!message.empty()) Write(dc, text, error ? RGB(255, 150, 140) : RGB(130, 220, 150), Box(304, 232, 332, 76), message);
-        else if (installed) Write(dc, text, RGB(130, 220, 150), Box(304, 232, 332, 76), L"Installed. Choose a fighter: the costume is the last one in their list.");
-        else Write(dc, text, kDim, Box(304, 232, 332, 76), L"A .wux file will not work: convert it to .wua in Cemu first (Title Manager).");
-        Write(dc, text, kDim, Box(24, 204, 240, 160), L"The game also starts without this launcher, from its own shortcut or from Steam.");
-    }
-    void Button(const DRAWITEMSTRUCT& d) const
-    {
-        const bool off = (d.itemState & ODS_DISABLED) != 0, down = (d.itemState & ODS_SELECTED) != 0, main = d.CtlID == IdPlay || (d.CtlID == IdInstall && !installed);
-        Fill(d.hDC, d.rcItem, off ? RGB(28, 33, 42) : main ? (hot == d.hwndItem && !down ? kRedHot : kRed) : hot == d.hwndItem && !down ? kGreyHot : kGrey);
-        wchar_t t[80];
-        GetWindowTextW(d.hwndItem, t, 80);
-        Write(d.hDC, d.CtlID == IdPlay ? big : head, off ? RGB(96, 104, 116) : RGB(255, 255, 255), d.rcItem, t, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        if (d.itemState & ODS_FOCUS && !(d.itemState & ODS_NOFOCUSRECT))
-        {
-            RECT r = d.rcItem;
-            InflateRect(&r, -Px(3), -Px(3));
-            SetDCBrushColor(d.hDC, RGB(255, 255, 255));
-            FrameRect(d.hDC, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-        }
-    }
-    void Say(const std::wstring& m, bool bad) { message = m; error = bad; Refresh(); }
 
     void Start(const std::wstring& what, const std::wstring& file)
     {
         if (GameRuns()) { Say(L"Close the game first.", true); return; }
-        *s = Shared{};
-        removing = what == L"remove";
+        *s_ = Shared{};
+        removing_ = what == L"remove";
         const std::wstring exe = Self().wstring(), args = L"--worker " + std::to_wstring(GetCurrentProcessId()) + L" " + what + (file.empty() ? L"" : L" \"" + file + L"\"");
         SHELLEXECUTEINFOW x{ sizeof(x) };
         x.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-        x.hwnd = wnd;
+        x.hwnd = Window();
         x.lpVerb = CanWrite() ? L"open" : L"runas";
         x.lpFile = exe.c_str();
         x.lpParameters = args.c_str();
@@ -208,23 +162,24 @@ struct Window
             Say(GetLastError() == ERROR_CANCELLED ? L"Windows needs your permission to change the game folder." : L"The work could not be started.", true);
             return;
         }
-        worker = x.hProcess;
-        message.clear();
-        SetTimer(wnd, TimerWork, 100, nullptr);
-        Refresh();
+        worker_ = x.hProcess;
+        busy_ = true;
+        message_.clear();
     }
-    void Tick()
+    void Watch()
     {
-        const bool gone = WaitForSingleObject(worker, 0) == WAIT_OBJECT_0;
-        if (!gone) { const RECT r = Box(289, 240, 362, 60); InvalidateRect(wnd, &r, FALSE); return; }     // files are closed once it ended
-        KillTimer(wnd, TimerWork);
-        CloseHandle(worker);
-        worker = nullptr;
-        if (closing) { DestroyWindow(wnd); return; }
-        if (!s->done) Say(L"The work ended unexpectedly. Try again.", true);
-        else if (!s->ok) Say(Utf16(s->error), true);
-        else if (removing) Say(L"Removed. The original files are back.", false);
-        else Say(std::to_wstring(s->suits) + L" costumes installed. Choose a fighter: the costume is the last one in their list.", false);
+        if (!worker_ || WaitForSingleObject(worker_, 0) != WAIT_OBJECT_0) return;                 // files are closed once it ended
+        CloseHandle(worker_);
+        worker_ = nullptr;
+        busy_ = false;
+        if (closing_) { Quit(); return; }
+        Look();
+        if (!s_->done) Say(L"The work ended unexpectedly. Try again.", true);
+        else if (!s_->ok) Say(Utf16(s_->error), true);
+        else if (removing_) Say(L"Removed. The original files are back.", false);
+        else Say(std::to_wstring(s_->suits) + L" costumes installed. Choose a fighter: the costume is the last one in their list.", false);
+        Play(bad_ ? Sound::Bad : Sound::Good);
+        if (!bad_) Sparks(424, 440, 40, kBlue, 700);
     }
     void Choose()
     {
@@ -235,7 +190,7 @@ struct Window
         d->SetTitle(L"Your copy of Tekken Tag Tournament 2: Wii U Edition");
         std::wstring file;
         IShellItem* item = nullptr;
-        if (SUCCEEDED(d->Show(wnd)) && SUCCEEDED(d->GetResult(&item)))
+        if (SUCCEEDED(d->Show(Window())) && SUCCEEDED(d->GetResult(&item)))
         {
             PWSTR p = nullptr;
             if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &p))) { file = p; CoTaskMemFree(p); }
@@ -244,160 +199,161 @@ struct Window
         d->Release();
         if (!file.empty()) Start(L"import", file);
     }
-    void Play()
+    void PlayGame()
     {
         STARTUPINFOW si{ sizeof(si) };
         PROCESS_INFORMATION pi{};
         const fs::path exe = Root() / kGameExe;
         std::wstring line = L"\"" + exe.wstring() + L"\"";
-        if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, Root().c_str(), &si, &pi)) { Say(L"The game did not start.", true); return; }
+        if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, Root().c_str(), &si, &pi)) { Say(L"The game did not start.", true); Play(Sound::Bad); return; }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
-        DestroyWindow(wnd);
+        Quit();
     }
-} g;
+    void Open(const std::wstring& what)
+    {
+        if (INT_PTR(ShellExecuteW(Window(), L"open", what.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32) { Say(L"It is not there yet. Start the game once first.", true); Play(Sound::Bad); }
+        else message_.clear();
+    }
 
-LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
-{
-    switch (m)
+    void Frame() override
     {
-    case WM_ERASEBKGND: return 1;
-    case WM_PAINT:
-    {
-        PAINTSTRUCT p;
-        HDC dc = BeginPaint(h, &p);
-        RECT r;
-        GetClientRect(h, &r);
-        HDC mem = CreateCompatibleDC(dc);
-        HBITMAP b = CreateCompatibleBitmap(dc, r.right, r.bottom);
-        const HGDIOBJ was = SelectObject(mem, b), font = GetCurrentObject(mem, OBJ_FONT);
-        g.Paint(mem);
-        BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
-        SelectObject(mem, font);
-        SelectObject(mem, was);
-        DeleteObject(b);
-        DeleteDC(mem);
-        EndPaint(h, &p);
-        return 0;
-    }
-    case WM_DRAWITEM: g.Button(*reinterpret_cast<DRAWITEMSTRUCT*>(l)); return TRUE;
-    case WM_TIMER: g.Tick(); return 0;
-    case WM_ACTIVATE: if (LOWORD(w) != WA_INACTIVE && !g.worker && g.play) g.Refresh(); break;
-    case WM_DPICHANGED:
-    {
-        g.dpi = LOWORD(w);
-        g.Fonts();
-        const RECT& r = *reinterpret_cast<RECT*>(l);
-        SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
-        g.Refresh();
-        return 0;
-    }
-    case WM_COMMAND:
-        if (HIWORD(w) != BN_CLICKED) break;
-        switch (LOWORD(w))
+        Watch();
+        if (Muted() != muted_)
         {
-        case IdPlay: g.Play(); break;
-        case IdInstall: g.Choose(); break;
-        case IdRemove: g.Start(L"remove", L""); break;
-        case IdStop: InterlockedExchange(&g.s->stop, 1); break;
-        case IDCANCEL: SendMessageW(h, WM_CLOSE, 0, 0); break;
+            muted_ = Muted();
+            std::error_code e;
+            fs::create_directories(UserData(), e);
+            WritePrivateProfileStringW(L"Launcher", L"Mute", muted_ ? L"1" : L"0", Ini().c_str());
         }
-        return 0;
-    case WM_CLOSE:
-        if (g.worker) { InterlockedExchange(&g.s->stop, 1); g.closing = true; ShowWindow(h, SW_HIDE); return 0; }     // ends with the work
-        break;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+        if ((look_ -= Dt()) <= 0) { look_ = 2; if (!busy_) Look(); }
+        const float side = Ease(-300, extras_ ? 1.f : -1.f, 9);
+        Backdrop(IDR_ART_ARENA, side);
+        Block(asking_);
+        const int tag = Tag();
+        if (tag && extras_ != (tag > 0)) Swap(tag > 0);
+        const float h = 760, w = h * Shape(IDR_ART_BAG), x = 940 + 80 * side;       // the bag makes room for the wider page
+        Bag(bag_, { x - w / 2, -66, w, h }, IDR_ART_BAG, IdBag);
+        Header(IDR_ART_LOGO, L"Version " TTT2_VERSION_STR);
+        if (Tab(2, 524, Pad() ? L"LB   PLAY" : L"Q   PLAY", !extras_, kRed)) Swap(false);
+        if (Tab(3, 684, Pad() ? L"EXTRAS   RB" : L"EXTRAS   E", extras_, kBlue)) Swap(true);
+        since_ += Dt();
+        const float in = Calm() || posed_ ? 1 : 1 - std::pow(1 - (std::min)(1.f, since_ / .2f), 3.f);
+        Shift((extras_ ? 24.f : -24.f) * (1 - in), 0, in);
+        if (extras_) Extras(); else Home();
+        Shift(0, 0, 1);
+        Block(false);
+        if (asking_) Ask();
     }
-    return DefWindowProcW(h, m, w, l);
-}
-WNDPROC g_button = nullptr;
-LRESULT CALLBACK HotProc(HWND h, UINT m, WPARAM w, LPARAM l)
-{
-    if (m == WM_MOUSEMOVE && g.hot != h)
+    void Swap(bool extras)
     {
-        g.hot = h;
-        TRACKMOUSEEVENT t{ sizeof(t), TME_LEAVE, h, 0 };
-        TrackMouseEvent(&t);
-        InvalidateRect(h, nullptr, FALSE);
+        if (extras == extras_) return;
+        extras_ = extras;
+        since_ = 0;
+        bag_.speed += extras ? -34.f : 34.f;
+        message_.clear();
+        Focus(extras ? 21 : 1);
+        Play(Sound::Tag);
+        Sparks(extras ? 760.f : 604.f, 40, 16, extras ? kBlue : kRed);
     }
-    if (m == WM_MOUSELEAVE) { g.hot = nullptr; InvalidateRect(h, nullptr, FALSE); }
-    return CallWindowProcW(g_button, h, m, w, l);
-}
-int Shot(const wchar_t* file)
-{
-    UpdateWindow(g.wnd);
-    RECT r;
-    GetClientRect(g.wnd, &r);
-    HDC dc = GetDC(g.wnd), mem = CreateCompatibleDC(dc);
-    BITMAPINFO i{};
-    i.bmiHeader = { sizeof(i.bmiHeader), r.right, r.bottom, 1, 32, BI_RGB };
-    void* bits = nullptr;
-    HBITMAP b = CreateDIBSection(dc, &i, DIB_RGB_COLORS, &bits, nullptr, 0);
-    SelectObject(mem, b);
-    PrintWindow(g.wnd, mem, PW_CLIENTONLY | 2);
-    GdiFlush();
-    const DWORD size = DWORD(r.right * r.bottom * 4);
-    BITMAPFILEHEADER h{ 0x4D42, DWORD(sizeof(h) + sizeof(i.bmiHeader) + size), 0, 0, DWORD(sizeof(h) + sizeof(i.bmiHeader)) };
-    FILE* f = _wfopen(file, L"wb");
-    if (!f) return 1;
-    fwrite(&h, sizeof(h), 1, f);
-    fwrite(&i.bmiHeader, sizeof(i.bmiHeader), 1, f);
-    fwrite(bits, size, 1, f);
-    fclose(f);
-    return 0;
-}
+    bool Tab(int id, float x, const std::wstring& t, bool on, uint32_t c)
+    {
+        const bool hit = Button(id, { x, 20, 148, 42 }, t, on ? c == kRed ? stage::Look::Red : stage::Look::Blue : stage::Look::Quiet);
+        return hit;
+    }
+
+    void Home()
+    {
+        Text(Face::Head, { 52, 104, 460, 44 }, L"GET READY", Rgb(kText), OneLine, 8);
+        const bool busy = busy_ || !there_;
+        if (!busy) Glow(268, 212, 300, 90, Rgb(kRed, Calm() ? .3f : .26f + .14f * std::sin(Time() * 3)));
+        if (Button(1, { 48, 160, 440, 104 }, L"PLAY", stage::Look::Red, !busy, Face::Play)) PlayGame();
+        static const struct { const wchar_t *title, *text; } rows[3] = { { L"GAME FOLDER", L"Where the game is installed" }, { L"SAVED GAMES", L"Saves, profiles and settings" }, { L"LOG", L"What the game wrote the last time it ran" } };
+        for (int i = 0; i < 3; ++i)
+        {
+            const Box b = { 48, 288 + 84.f * float(i), 440, 72 };
+            if (Row(11 + i, b, kRed)) Open(i == 0 ? Root().wstring() : i == 1 ? UserData().wstring() : (UserData() / L"log.txt").wstring());
+            Text(Face::Panel, { b.x + 26, b.y + 9, 390, 30 }, rows[i].title, Rgb(kText), OneLine, 6);
+            Text(Face::Small, { b.x + 26, b.y + 40, 390, 24 }, rows[i].text, Rgb(kDim), OneLine);
+        }
+        std::wstring t = !there_ ? L"The game was not found. Keep this launcher in the same folder as \"Tekken Tag Tournament 2.exe\"."
+                       : !message_.empty() ? message_ : busy_ ? L"The costumes are being installed. PLAY is back when that is done." : L"";
+        Text(Face::Body, { 52, 556, 440, 60 }, t, Rgb(!there_ || bad_ ? kBad : kWarn));
+        Text(Face::Small, { 52, 660, 700, 24 }, Pad() ? L"A  select     LB / RB  change page" : L"Enter  select     Q / E  change page", Rgb(kDim), OneLine);
+    }
+    void Extras()
+    {
+        const Box b = { 48, 112, 752, 470 };
+        Panel(b, kBlue);
+        Text(Face::Head, { 76, 130, 690, 42 }, L"WII U COSTUMES", Rgb(kText), OneLine, 8);
+        Text(Face::Body, { 76, 180, 690, 80 }, L"Adds the Nintendo costumes from your own copy of Tekken Tag Tournament 2: Wii U Edition. 53 fighters get one. They are for "
+             L"offline play: online, everyone wears the normal costumes.", Rgb(kDim));
+        const Box zone = { 76, 272, 696, 176 };
+        const Color fill = Rgb(0x0A0E16, .8f), line = Rgb(kBlue, .5f);
+        Cut(zone, 14, &fill, &line, 1.5f);
+        if (busy_)
+        {
+            const float p = removing_ ? -1.f : Ease(-310, float(s_->percent) / 100, 8);
+            Text(Face::Label, { 104, 296, 640, 32 }, removing_ ? L"Restoring the original files\x2026" : Utf16(s_->what[0] ? s_->what : "Waiting for permission") + L"\x2026", Rgb(kText), OneLine);
+            Meter({ 104, 346, 632, 28 }, p, kBlueDeep, kBlue);
+            if (!removing_) Text(Face::Panel, { 104, 390, 632, 32 }, std::to_wstring(int(p * 100 + .5f)) + L"%", Rgb(kText), stage::Right | OneLine, 6);
+        }
+        else
+        {
+            const bool say = !message_.empty() || !there_;
+            const std::wstring t = !there_ ? L"The game was not found. Keep this launcher in the same folder as \"Tekken Tag Tournament 2.exe\"." : say ? message_
+                : installed_ ? L"Installed. Choose a fighter: the costume is the last one in their list." : L"Drop your .wua file here";
+            const bool big = !say && !installed_;
+            Text(big ? Face::Panel : Face::Label, { 104, 290, 640, big ? 80.f : 130.f }, t, Rgb(!there_ || (say && bad_) ? kBad : installed_ || say ? kGood : kText), stage::Center | stage::Middle);
+            if (big) Text(Face::Small, { 104, 376, 640, 50 }, L"or choose it below. A .wux file will not work: convert it to .wua in Cemu first (Title Manager).", Rgb(kDim), stage::Center);
+        }
+        if (busy_) { if (!removing_ && Button(22, { 76, 508, 200, 52 }, L"STOP")) InterlockedExchange(&s_->stop, 1); }
+        else
+        {
+            if (Button(21, { 76, 508, 300, 52 }, installed_ ? L"INSTALL AGAIN\x2026" : L"CHOOSE YOUR .WUA FILE\x2026", installed_ ? stage::Look::Plain : stage::Look::Blue, there_)) Choose();
+            if (installed_ && Button(23, { 392, 508, 160, 52 }, L"REMOVE", stage::Look::Quiet)) { asking_ = true; Focus(901); }
+        }
+        if (Button(24, { 48, 606, 240, 50 }, L"ONLINE RATINGS", stage::Look::Plain)) Open(kRatings);
+        if (Button(25, { 304, 606, 240, 50 }, L"PROJECT PAGE", stage::Look::Plain)) Open(kProject);
+        if (Back()) Swap(false);
+    }
+    void Ask()
+    {
+        Fill({ 0, 0, 1280, 720 }, Rgb(0x000000, .72f));
+        const Box b = { 340, 240, 600, 230 };
+        Panel(b, kBlue, .98f);
+        Text(Face::Head, { b.x + 32, b.y + 24, b.w - 64, 40 }, L"REMOVE THE COSTUMES?", Rgb(kText), OneLine, 8);
+        Text(Face::Body, { b.x + 32, b.y + 78, b.w - 64, 60 }, L"The original game files are put back. Your .wua file and your saved games are not touched.", Rgb(kDim));
+        const bool no = Button(901, { b.x + 32, b.y + 158, 256, 50 }, L"KEEP THEM"), yes = Button(902, { b.x + 312, b.y + 158, 256, 50 }, L"REMOVE", stage::Look::Blue);
+        if (yes || no || Back()) { asking_ = false; Focus(21); }
+        if (yes) Start(L"remove", L"");
+    }
+
+    Shared* s_;
+    HANDLE worker_ = nullptr;
+    bool extras_ = false, there_ = false, installed_ = false, busy_ = false, removing_ = false, bad_ = false, closing_ = false, asking_ = false, posed_ = false, muted_ = false;
+    std::wstring message_;
+    Swing bag_;
+    float since_ = 0, look_ = 0;
+};
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
 {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argc >= 4 && !wcscmp(argv[1], L"--worker")) return Worker(wcstoul(argv[2], nullptr, 10), argv[3], argc > 4 ? argv[4] : L"");
-    const wchar_t* shot = argc >= 3 && !wcscmp(argv[1], L"--shot") ? argv[2] : nullptr;
-    const std::wstring state = shot && argc > 3 ? argv[3] : L"";
-
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    g.block = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Shared), BlockName(GetCurrentProcessId()).c_str());
-    g.s = g.block ? static_cast<Shared*>(MapViewOfFile(g.block, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Shared))) : nullptr;
-    if (!g.s) return 1;
-    WNDCLASSEXW c{ sizeof(c) };
-    c.lpfnWndProc = Proc;
-    c.hInstance = inst;
-    c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    c.hIcon = c.hIconSm = LoadIconW(inst, MAKEINTRESOURCEW(1));
-    c.lpszClassName = L"TTT2Launcher";
-    RegisterClassExW(&c);
-    constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-    g.wnd = CreateWindowExW(shot ? WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW : 0, c.lpszClassName, L"TTT2 Launcher", style, CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, nullptr, nullptr, inst, nullptr);
-    g.dpi = int(GetDpiForWindow(g.wnd));
-    g.Fonts();
-    const auto button = [&](const wchar_t* t, int id) {
-        HWND b = CreateWindowExW(0, L"BUTTON", t, WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 10, 10, g.wnd, reinterpret_cast<HMENU>(INT_PTR(id)), inst, nullptr);
-        g_button = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(b, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(HotProc)));
-        return b;
-    };
-    g.play = button(L"PLAY", IdPlay);
-    g.install = button(L"", IdInstall);
-    g.remove = button(L"REMOVE", IdRemove);
-    g.stop = button(L"STOP", IdStop);
-    ShowWindow(g.play, SW_SHOWNA);
-    RECT r = g.Box(0, 0, 676, 396);
-    AdjustWindowRectExForDpi(&r, style, FALSE, 0, UINT(g.dpi));
-    MONITORINFO mi{ sizeof(mi) };
-    GetMonitorInfoW(MonitorFromWindow(g.wnd, MONITOR_DEFAULTTOPRIMARY), &mi);
-    const int w = r.right - r.left, h = r.bottom - r.top;
-    int x = (mi.rcWork.left + mi.rcWork.right - w) / 2, y = (mi.rcWork.top + mi.rcWork.bottom - h) / 2;
-    if (const wchar_t* at = _wgetenv(L"TTT2_WINDOW_AT")) swscanf_s(at, L"%d,%d", &x, &y);     // tests, as in the game
-    if (shot) x = y = -32000;
-    SetWindowPos(g.wnd, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-    if (state == L"working") { g.worker = CreateEventW(nullptr, TRUE, FALSE, nullptr); g.s->percent = 62; strcpy_s(g.s->what, "Converting the costumes"); }
-    if (state == L"error") { g.message = L"This is not Tekken Tag Tournament 2: Wii U Edition."; g.error = true; }
-    g.Refresh();
-    ShowWindow(g.wnd, shot ? SW_SHOWNOACTIVATE : show);
-    if (shot) return Shot(shot);
-    SetFocus(IsWindowEnabled(g.play) ? g.play : g.install);
-    MSG m;
-    while (GetMessageW(&m, nullptr, 0, 0) > 0)
-        if (!IsDialogMessageW(g.wnd, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
-    return 0;
+    HANDLE block = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Shared), BlockName(GetCurrentProcessId()).c_str());
+    Shared* s = block ? static_cast<Shared*>(MapViewOfFile(block, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Shared))) : nullptr;
+    if (!s) return 1;
+    Launcher w(s);
+    if (argc >= 3 && !wcscmp(argv[1], L"--shot"))
+    {
+        w.Pose(argc > 3 ? argv[3] : L"play");
+        return w.Shot(argv[2], argc > 4 ? float(_wtof(argv[4])) : 1.f) ? 0 : 1;
+    }
+    if (w.Run(inst, L"TTT2 Launcher", 1)) return 0;
+    MessageBoxW(nullptr, L"The launcher's window could not be opened (Direct2D is missing). Start \"Tekken Tag Tournament 2.exe\" instead.", L"TTT2 Launcher", MB_ICONERROR);
+    return 1;
 }
