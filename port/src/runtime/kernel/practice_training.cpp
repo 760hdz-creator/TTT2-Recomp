@@ -17,7 +17,7 @@
 //   TTT2_FIGHT_REC=<file>   every battle tick: "FREC", tick, battle state, paused, then for each side the fighter in play: its
 //                           address, its move record's address, kFighterBytes of the fighter and kMoveBytes of the record.
 //                           Numbers little-endian, the copied memory as the game has it (big-endian). port/tools/fight_rec.py
-// Never while an online session exists.
+// Only in offline Practice (Allowed).
 #include "kernel_shared.h"
 #include "button_prompts.h"
 #include "coop_play.h"
@@ -27,6 +27,7 @@
 #include "input_history.h"
 #include "keyboard_keys.h"
 #include "menu_host.h"
+#include "online_2v2.h"
 #include "practice_training.h"
 #include "../../ui/wine.h"
 #include <windows.h>
@@ -49,6 +50,11 @@ constexpr uint32_t kFighterTable = 0x82E88878, kBattleState = 0x82EAC03C, kMoveR
 constexpr uint32_t kPracticeSettings = 0x82DD5F48;      // +24 BATTLE POSITION, +32 STATUS (CPU), +36 REVERSE
 constexpr uint32_t kInPlay = 10568, kPartner = 172, kPractice = 21;
 constexpr uint32_t kFighterBytes = 0x2A00, kMoveBytes = 0x80;
+
+// Offline Practice, and nobody else in the game. The fight an online search waits in is Practice to the battle state as
+// well, and has no session until the search has found or made one: the game's mode tells them apart (MEASURED 2026-12-29:
+// 9 a fight, 33 the search's).
+bool Allowed() { return online2v2::CurrentMode() == 9 && !XSessionAnyActive() && coop::Current() != coop::State::Host; }
 
 bool GuestData(uint32_t a) { return a >= 0x10000 && a < 0xFFF00000; }
 
@@ -122,7 +128,7 @@ void PracticeTrainingBefore(const PPCContext& ctx, uint8_t* base, bool paused)
 {
     static bool held = false;               // pressed under the pause menu: no reset when it closes
     if (paused) { held = true; return; }
-    if (XSessionAnyActive() || coop::Current() == coop::State::Host) return;
+    if (!Allowed()) return;
     if (PPC_LOAD_U32(kBattleState) != kPractice || PPC_LOAD_U32(kBattleState + 4) != kPractice) return;
     const bool chord = (HostControllerButtons() & 0x1020) == 0x1020;
     if (chord && !held) g_tracker.Reset();
@@ -153,7 +159,7 @@ std::atomic<ULONGLONG> g_slowAt{ 0 };   // the last tick of a slowed fight
 bool PracticeSlowHolds(uint8_t* base, bool paused)
 {
     const int every = g_slow.load();
-    if (every < 2 || paused || PPC_LOAD_U32(kBattleState) != kPractice || XSessionAnyActive() || coop::Current() == coop::State::Host)
+    if (every < 2 || paused || PPC_LOAD_U32(kBattleState) != kPractice || !Allowed())
     {
         g_slowTick = 0; g_slowAt = 0;
         return false;
@@ -166,7 +172,7 @@ bool PracticeSlowHolds(uint8_t* base, bool paused)
 }
 void PracticeHitboxes(uint8_t* base)
 {
-    HitboxTick(base, g_hitboxes && PPC_LOAD_U32(kBattleState) == kPractice && !XSessionAnyActive() && coop::Current() != coop::State::Host);
+    HitboxTick(base, g_hitboxes && PPC_LOAD_U32(kBattleState) == kPractice && Allowed());
 }
 void PracticeSlowTickDone(uint8_t* base)
 {
@@ -187,7 +193,7 @@ void PracticeSlowPad(uint32_t user, XINPUT_GAMEPAD& pad)
 // The battle tick is done (diag_hooks.cpp), on the game's main thread.
 void PracticeTrainingTick(uint8_t* base, bool paused)
 {
-    if (XSessionAnyActive() || coop::Current() == coop::State::Host) { Hide(); return; }
+    if (!Allowed()) { Hide(); return; }
     Record(base, paused);
     const uint32_t lead[2] = { PPC_LOAD_U32(kFighterTable), PPC_LOAD_U32(kFighterTable + 4) };
     if (PPC_LOAD_U32(kBattleState) != kPractice || !GuestData(lead[0]) || !GuestData(lead[1])) { StartOver(); Hide(); return; }
