@@ -12,6 +12,7 @@
 //   - an upload that failed (sub_8266C978) makes the close-game state cancel the rest (sub_826655C8)
 // Research switches: TTT2_GIN_FORCE_WINNER=<side> (the ghost step's winner), TTT2_GIN_FORCE_DAN=1 (the two rank checks
 // see 1st dan).
+#include "added_fighters.h"
 #include "kernel_shared.h"
 #include "lounge.h"
 
@@ -354,6 +355,7 @@ PPC_FUNC(sub_82653478)
 {
     const uint32_t side = ctx.r4.u32, lr = uint32_t(ctx.lr);
     __imp__sub_82653478(ctx, base);
+    added_fighters::SideIds(base, ctx.r3.u32, side);
     // the VS screen's character panel (sub_826357C8): PAIR PLAY's ranks, each its controller's (online_2v2_team.cpp)
     if (lr == 0x82635854u)
         if (const uint32_t record = online2v2::VsRankRecord(base, side, ctx.r3.u32)) ctx.r3.u64 = record;
