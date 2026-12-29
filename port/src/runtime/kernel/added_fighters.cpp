@@ -28,11 +28,15 @@
 // Offline only: other games do not know the ids (Active() is for the callers that must ask).
 #include "added_fighters.h"
 #include "kernel_shared.h"
+#include "online_2v2.h"
+#include "save_store.h"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -48,8 +52,11 @@ ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL
 ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930);
 ORIGINAL(sub_825A3318); ORIGINAL(sub_825A2F08); ORIGINAL(sub_825A2DF8); ORIGINAL(sub_82591360); ORIGINAL(sub_82591960);
 ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL(sub_825A0FD0); ORIGINAL(sub_825A3CD8);
+ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
+ORIGINAL(sub_8225D460); ORIGINAL(sub_82371D80); ORIGINAL(sub_8258CAE8); ORIGINAL(sub_8258CFE0);
 ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
 ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
+PPC_EXTERN_FUNC(sub_82276760);   // is a fighter selectable (classic_offline.cpp)
 PPC_EXTERN_FUNC(sub_82535D48);   // vector of 12-byte rows: append(vector, &row)
 PPC_EXTERN_FUNC(sub_82A827F8);   // resource by key: (list, &key) -> {data, ...}
 PPC_EXTERN_FUNC(sub_82429C58);   // CodeString(this, char*)
@@ -234,6 +241,18 @@ const Fighter* ById(uint8_t* base, uint32_t id)
 {
     const auto& all = All(base);
     return id - kFirstId < all.size() ? &all[id - kFirstId] : nullptr;
+}
+
+// Online, or on the way there. A search has no session until it has found or made one, so the kind of the match counts as
+// well (mode manager +448: 16, 17 and 24 are the online ones), and the game's mode (32 a room's, 33 a search's).
+bool Online(uint8_t* base)
+{
+    if (XSessionAnyActive()) return true;
+    const uint32_t now = online2v2::CurrentMode();
+    if (now == 32 || now == 33) return true;
+    const uint32_t match = GRead32(base, 0x82E6C5A8), modes = match ? GRead32(base, match + 240) : 0;
+    const uint32_t mode = modes ? GRead32(base, modes + 240) : 0, kind = mode ? GRead32(base, mode + 448) : 0;
+    return kind == 16 || kind == 17 || kind == 24;
 }
 
 // The address of an added fighter's record, 0 for the game's own.
@@ -586,7 +605,7 @@ PPC_FUNC(sub_8227DC40)
     const Fighter* f = ById(base, ctx.r7.u32);
     for (uint32_t i = 0; f && i < GRead32(base, side + 340) && i < 8; ++i)          // the side has it already: refused
         if (GRead32(base, side + 348 + 4 * i) - FirstRecord(*f) < kSlots) f = nullptr;
-    if (!f || t_pick || XSessionAnyActive()) { __imp__sub_8227DC40(ctx, base); return; }
+    if (!f || t_pick || Online(base)) { __imp__sub_8227DC40(ctx, base); return; }
     const uint32_t word = side + 328 + (f->donorId < 32 ? 4 : 0), bit = 1u << (f->donorId & 31);
     const uint32_t own = GRead32(base, word) & bit;
     GWrite32(base, word, GRead32(base, word) | bit);
@@ -596,6 +615,84 @@ PPC_FUNC(sub_8227DC40)
     t_pick = nullptr;
     GWrite32(base, word, (GRead32(base, word) & ~bit) | own);
     if (GRead32(base, side + 64) == f->donorId) GWrite32(base, side + 64, f->id);
+}
+
+// The added fighters a side can still be given at random. TTT2_FIGHTERS_DRAW=1 gives them before any other.
+static std::vector<uint32_t>* t_drawn = nullptr;          // the game's main thread
+static std::vector<const Fighter*> Drawable(uint8_t* base, uint32_t side)
+{
+    std::vector<const Fighter*> ours;
+    if (All(base).empty() || Online(base)) return ours;
+    for (const Fighter& f : g_fighters)
+    {
+        bool has = false;
+        for (uint32_t i = 0; i < GRead32(base, side + 340) && i < 8; ++i)
+            has |= GRead32(base, side + 348 + 4 * i) - FirstRecord(f) < kSlots;
+        if (t_drawn) for (const uint32_t id : *t_drawn) has |= id == f.id;
+        if (!has) ours.push_back(&f);
+    }
+    return ours;
+}
+static bool DrawFirst() { static const bool on = std::getenv("TTT2_FIGHTERS_DRAW") != nullptr; return on; }
+
+// "?" goes round the ids a side can have (+60, every third frame) and a press takes the one shown: added ones after 62.
+PPC_FUNC(sub_8227A800)                                    // (manager, now)
+{
+    const uint32_t manager = ctx.r3.u32, sides[2] = { GRead32(base, manager + 48), GRead32(base, manager + 56) };
+    uint32_t was[2] = {};
+    for (int i = 0; i < 2; ++i) if (sides[i]) was[i] = GRead32(base, sides[i] + 60);
+    __imp__sub_8227A800(ctx, base);
+    for (int i = 0; i < 2; ++i)
+    {
+        const uint32_t now = sides[i] ? GRead32(base, sides[i] + 60) : 0;
+        if (!sides[i] || now == was[i] || (now > was[i] && !DrawFirst())) continue;       // not moved, or not past the end
+        for (const Fighter* f : Drawable(base, sides[i]))
+        {
+            if (f->id <= was[i] && !DrawFirst()) continue;
+            GWrite32(base, sides[i] + 60, f->id);
+            break;
+        }
+    }
+}
+
+// When the time runs out the game draws one of the 63 ids until it is selectable and still in the side's set (+328). An
+// added fighter has the same chance as each of those, and none comes twice on a side. These draws are not all put in the
+// side's list (+348), so they are remembered.
+PPC_FUNC(sub_8227D5A0)                                    // (manager, side) -> record
+{
+    const uint32_t side = ctx.r4.u32;
+    const std::vector<const Fighter*> ours = Drawable(base, side);
+    if (!ours.empty())
+    {
+        static std::mt19937 random{ std::random_device{}() };
+        uint32_t theirs = 0;
+        for (uint32_t id = 0; id < 63 && !DrawFirst(); ++id)
+        {
+            if (!(GRead32(base, side + 328 + (id < 32 ? 4 : 0)) >> (id & 31) & 1)) continue;
+            PPCContext c = ctx;
+            c.r3.u64 = id;
+            sub_82276760(c, base);
+            theirs += c.r3.u32 != 0;
+        }
+        const uint32_t which = random() % (theirs + uint32_t(ours.size()));
+        if (which < ours.size())
+        {
+            const Fighter& f = *ours[which];
+            if (t_drawn) t_drawn->push_back(f.id);
+            std::fprintf(stderr, "[fighters] random: %s (%u of the game's own)\n", f.code.c_str(), theirs);
+            ctx.r3.u64 = FirstRecord(f);
+            return;
+        }
+    }
+    __imp__sub_8227D5A0(ctx, base);
+}
+
+PPC_FUNC(sub_8227D6A8)                                    // the time is up: the sides' missing fighters are drawn
+{
+    std::vector<uint32_t> drawn;
+    t_drawn = &drawn;
+    __imp__sub_8227D6A8(ctx, base);
+    t_drawn = nullptr;
 }
 
 // ---- the voice ---------------------------------------------------------------------------------
@@ -845,6 +942,148 @@ template <PPCFunc* original> static void Streams(PPCContext& ctx, uint8_t* base)
 PPC_FUNC(sub_825933B0) { Streams<__imp__sub_825933B0>(ctx, base); }
 PPC_FUNC(sub_825936C0) { Streams<__imp__sub_825936C0>(ctx, base); }
 
+// ---- its results: wins, losses, rank -----------------------------------------------------------
+// The profile has 63 rows of 76 bytes (+9216, by id) and other saved fields behind them. A match copies the rows of a
+// side's two members into the side, counts there and copies back. An added fighter's row is in a file of ours, one for
+// each profile: "TTT2ADF1", then {code, 16 bytes, row, 76 bytes, as the game has it}. By code: the ids follow the order
+// of the pack. Player 2 and the computer's sides are of other kinds (byte 0 of the side) and have no rows.
+namespace {
+struct Span { uint32_t row, member, size; };
+constexpr Span kShort[] = { { 0, 4740, 1 }, { 2, 4742, 2 }, { 4, 4744, 3 }, { 12, 4756, 8 } };         // what 82657DB0 copies
+constexpr Span kRest[] = { { 20, 4820, 1 }, { 24, 4824, 2 }, { 26, 4826, 3 }, { 32, 4832, 28 } };      // and the full copy
+constexpr uint32_t kRowBytes = 76, kCodeBytes = 16, kEntry = kRowBytes + kCodeBytes;
+constexpr char kMagic[] = "TTT2ADF1";
+using Row = std::array<uint8_t, kRowBytes>;
+std::mutex g_rowsLock;
+std::unordered_map<std::string, Row> g_rows;              // those of the profile g_rowsOf
+std::filesystem::path g_rowsOf;
+
+bool Rows()                                               // (g_rowsLock held) false: nobody signed in
+{
+    std::filesystem::path file;
+    if (SaveUserRoot(file)) return false;
+    file /= L"added-fighters.dat";
+    if (file == g_rowsOf) return true;
+    g_rowsOf = file;
+    g_rows.clear();
+    FILE* f = _wfopen(file.c_str(), L"rb");
+    if (!f) return true;
+    char entry[kEntry];
+    if (std::fread(entry, 1, 8, f) == 8 && !std::memcmp(entry, kMagic, 8))
+        while (std::fread(entry, 1, kEntry, f) == kEntry)
+        {
+            Row row;
+            std::memcpy(row.data(), entry + kCodeBytes, kRowBytes);
+            g_rows[std::string(entry, strnlen(entry, kCodeBytes))] = row;
+        }
+    std::fclose(f);
+    return true;
+}
+
+void StoreRows()                                          // (g_rowsLock held) a whole new file, then in the old one's place
+{
+    std::error_code ec;
+    std::filesystem::create_directories(g_rowsOf.parent_path(), ec);
+    std::filesystem::path part = g_rowsOf;
+    part += L".tmp";
+    FILE* f = _wfopen(part.c_str(), L"wb");
+    bool ok = f && std::fwrite(kMagic, 1, 8, f) == 8;
+    for (const auto& [code, row] : g_rows)
+    {
+        char entry[kEntry] = {};
+        std::memcpy(entry, code.data(), std::min<size_t>(code.size(), kCodeBytes));
+        std::memcpy(entry + kCodeBytes, row.data(), kRowBytes);
+        ok = ok && std::fwrite(entry, 1, kEntry, f) == kEntry;
+    }
+    if (f && std::fclose(f)) ok = false;
+    if (ok) std::filesystem::rename(part, g_rowsOf, ec);
+    if (!ok || ec) std::fprintf(stderr, "[fighters] the results could not be saved\n");
+}
+
+bool HasRows(uint8_t* base, uint32_t side) { return GRead8(base, side) == 1 || GRead8(base, side) == 3; }
+
+void CopyRow(uint8_t* base, uint32_t side, uint32_t m, Row& row, bool toSide, bool all)
+{
+    const auto copy = [&](uint8_t* theirs, uint32_t at, uint32_t size) {
+        if (toSide) std::memcpy(theirs, row.data() + at, size);
+        else std::memcpy(row.data() + at, theirs, size);
+    };
+    for (const Span& s : kShort) copy(base + side + 4288 * m + s.member, s.row, s.size);
+    if (!all) return;
+    for (const Span& s : kRest) copy(base + side + 4288 * m + s.member, s.row, s.size);
+    copy(base + side + 14948 + 16 * m, 60, 16);
+}
+
+// Member m of a side is this fighter: the game's copy has made it 62 and given it that row (a mob nobody plays, so a
+// fighter without results starts as every fighter does).
+void Fill(uint8_t* base, uint32_t side, uint32_t m, const Fighter& f, bool all)
+{
+    GWrite8(base, side + 640 + 4288 * m, uint8_t(f.id));
+    if (!HasRows(base, side)) return;
+    std::lock_guard lock(g_rowsLock);
+    if (!Rows()) return;
+    const auto row = g_rows.find(f.code);
+    if (row != g_rows.end()) CopyRow(base, side, m, row->second, true, all);
+    static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
+    if (trace) std::fprintf(stderr, "[fighters] results of %s to side %08X member %u%s: rank %u, %u W %u L\n", f.code.c_str(), side, m,
+                            row == g_rows.end() ? " (none yet)" : "", GRead8(base, side + 4288 * m + 4740),
+                            GRead32(base, side + 4288 * m + 4756), GRead32(base, side + 4288 * m + 4760));
+}
+
+void Keep(uint8_t* base, uint32_t side, uint32_t m, const Fighter& f, bool all)
+{
+    std::lock_guard lock(g_rowsLock);
+    if (!Rows()) return;
+    const auto old = g_rows.find(f.code);
+    Row row{};
+    if (old != g_rows.end()) row = old->second;
+    else std::memcpy(row.data(), base + side + 9216 + kRowBytes * 62, kRowBytes);
+    CopyRow(base, side, m, row, false, all);
+    static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
+    if (trace) std::fprintf(stderr, "[fighters] results of %s from side %08X member %u: rank %u, %u W %u L\n", f.code.c_str(), side, m,
+                            GRead8(base, side + 4288 * m + 4740), GRead32(base, side + 4288 * m + 4756), GRead32(base, side + 4288 * m + 4760));
+    if (old != g_rows.end() && old->second == row) return;
+    g_rows[f.code] = row;
+    StoreRows();
+}
+}
+
+PPC_FUNC(sub_8265A3B0)                                    // fills a side: (side, id, id)
+{
+    const uint32_t side = ctx.r3.u32, ids[2] = { ctx.r4.u32, ctx.r5.u32 };
+    __imp__sub_8265A3B0(ctx, base);
+    for (uint32_t m = 0; m < 2; ++m) if (const Fighter* f = ById(base, ids[m])) Fill(base, side, m, *f, true);
+}
+
+PPC_FUNC(sub_82658188)                                    // the short copy: (side, id, id)
+{
+    const uint32_t side = ctx.r3.u32, ids[2] = { ctx.r4.u32, ctx.r5.u32 };
+    __imp__sub_82658188(ctx, base);
+    for (uint32_t m = 0; m < 2; ++m) if (const Fighter* f = ById(base, ids[m])) Fill(base, side, m, *f, false);
+}
+
+// The select screen's slots (sub_82640D08: the side in r24, the screen in r28) ask for the row of a picture place, the
+// first member's from +172 and the second's from +180. It finds no record of an added fighter's place and asks for id 0.
+PPC_FUNC(sub_82371D80)                                    // (rows, id) -> row
+{
+    const uint32_t from = uint32_t(ctx.lr);
+    if (!g_fighters.empty() && from >= 0x82640D08 && from < 0x82641300 && ctx.r24.u32 < 2)
+    {
+        static const uint32_t own = xlive::GuestAlloc(kRowBytes);
+        const uint32_t rows = ctx.r3.u32, k = GRead32(base, ctx.r28.u32 + (from < 0x826410BC ? 172 : 180) + 4 * ctx.r24.u32) - kOwnPlace;
+        if (k < g_fighters.size() && own)
+        {
+            std::memcpy(base + own, base + rows + kRowBytes * 62, kRowBytes);
+            std::lock_guard lock(g_rowsLock);
+            if (HasRows(base, rows - 9216) && Rows())
+                if (const auto row = g_rows.find(g_fighters[k].code); row != g_rows.end()) std::memcpy(base + own, row->second.data(), kRowBytes);
+            ctx.r3.u64 = own;
+            return;
+        }
+    }
+    __imp__sub_82371D80(ctx, base);
+}
+
 // ---- the match set-up --------------------------------------------------------------------------
 // A side of the match (also the player's profile: two members of 4288 bytes, the id a byte at +640) gets the ids from
 // several places, each writing 62 for anything above. The mode manager has the records, so whoever asks for a side
@@ -859,13 +1098,14 @@ void added_fighters::SideIds(uint8_t* base, uint32_t at, uint32_t side)   // (fr
         const uint32_t byte = at + 640 + 4288 * m;
         if (GRead8(base, byte) != 62) continue;
         if (const uint32_t record = Record(base, GRead32(base, mode + 432 + 4 * (side + 2 * m))))
-            GWrite8(base, byte, uint8_t(GRead32(base, record + kId)));
+            if (const Fighter* f = ById(base, GRead32(base, record + kId))) Fill(base, at, m, *f, true);
     }
 }
 
 // After a fight each member's results go to the profile's row of its id, 76 bytes each from +9216. There are 63 rows and
-// other saved fields after them, so an added fighter's go to row 62 (a mob nobody plays), which is then put back.
-template <PPCFunc* original> static void WriteResults(PPCContext& ctx, uint8_t* base)
+// other saved fields after them, so the game puts an added fighter's in row 62 (a mob nobody plays), which is then put
+// back; they are kept in our own file.
+template <PPCFunc* original, bool all> static void WriteResults(PPCContext& ctx, uint8_t* base)
 {
     const uint32_t profile = ctx.r3.u32, spare = profile + 9216 + 76 * 62;
     uint8_t ids[2] = {}, row[76];
@@ -881,10 +1121,15 @@ template <PPCFunc* original> static void WriteResults(PPCContext& ctx, uint8_t* 
     original(ctx, base);
     if (!any) return;
     std::memcpy(base + spare, row, sizeof row);
-    for (uint32_t m = 0; m < 2; ++m) if (ids[m] >= 63) GWrite8(base, profile + 640 + 4288 * m, ids[m]);
+    for (uint32_t m = 0; m < 2; ++m)
+    {
+        if (ids[m] < 63) continue;
+        GWrite8(base, profile + 640 + 4288 * m, ids[m]);
+        if (const Fighter* f = HasRows(base, profile) && !(m && ids[0] == ids[1]) ? ById(base, ids[m]) : nullptr) Keep(base, profile, m, *f, all);
+    }
 }
-PPC_FUNC(sub_82657DB0) { WriteResults<__imp__sub_82657DB0>(ctx, base); }
-PPC_FUNC(sub_82659F48) { WriteResults<__imp__sub_82659F48>(ctx, base); }
+PPC_FUNC(sub_82657DB0) { WriteResults<__imp__sub_82657DB0, false>(ctx, base); }
+PPC_FUNC(sub_82659F48) { WriteResults<__imp__sub_82659F48, true>(ctx, base); }
 
 // The costume list (side, id): its pictures' container by id, asked for by sub_8227DB70 and taken by sub_8227ED80, which
 // also takes the costumes from {entries, count} rows by id. An added fighter has one costume: the donor's first.
@@ -935,6 +1180,26 @@ PPC_FUNC(sub_82555168)                                    // (store, ghost): kee
 {
     if (!g_fighters.empty() && ctx.r4.u32 && GRead32(base, ctx.r4.u32 + 20) >= 63) return;
     __imp__sub_82555168(ctx, base);
+}
+
+// How often each fighter was used: a table of 59 counters in the save data, with other fields behind it.
+PPC_FUNC(sub_8258CAE8)                                    // (counters, id, by how many)
+{
+    if (!ById(base, ctx.r4.u32)) __imp__sub_8258CAE8(ctx, base);
+}
+
+PPC_FUNC(sub_8258CFE0)                                    // and each pair: 59 x 59 (counters, id, id, by how many, which)
+{
+    if (!ById(base, ctx.r4.u32) && !ById(base, ctx.r5.u32)) __imp__sub_8258CFE0(ctx, base);
+}
+
+// The game's own complaint about an id past its tables (it goes on with it): research, to find readers of such a table.
+PPC_FUNC(sub_8225D460)
+{
+    static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
+    if (trace && !g_fighters.empty())
+        std::fprintf(stderr, "[fighters] the game complains: %s, line %u (lr %08X)\n", reinterpret_cast<const char*>(base + ctx.r3.u32), ctx.r6.u32, uint32_t(ctx.lr));
+    __imp__sub_8225D460(ctx, base);
 }
 
 // ---- its files ---------------------------------------------------------------------------------
