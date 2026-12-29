@@ -100,22 +100,17 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 
 **TTT2 Recomp** by 8gram Labs is a native PC static recompilation of *Tekken Tag Tournament 2* (Xbox 360), with online play, the Fighting Lounge and many quality-of-life improvements. It's not an emulator: the game's own code runs natively on your PC.
 
-<p align="center">
-  <img src=".github/assets/screens/00-hero-lei-china.jpg" alt="Lei in the China stage" width="100%">
-</p>
+![Steve as Fox against Bryan as Captain Falcon](.github/assets/costume-fox-falcon.jpg)
 
 <table>
   <tr>
-    <td><img src=".github/assets/screens/01-character-select.jpg" alt="Character select"></td>
-    <td><img src=".github/assets/screens/02-tag-vs-screen.jpg" alt="Tag versus screen"></td>
-    <td><img src=".github/assets/screens/03-jungle-jin-vs-jun.jpg" alt="Jin vs Jun in the jungle"></td>
-  </tr>
-  <tr>
-    <td><img src=".github/assets/screens/04-fight-china.jpg" alt="A fight in China"></td>
-    <td><img src=".github/assets/screens/05-tag-intro-alex-angel.jpg" alt="Alex and Angel tag intro"></td>
-    <td><img src=".github/assets/screens/06-fire-hit-china.jpg" alt="A fire hit"></td>
+    <td><img src=".github/assets/costume-link-mario.jpg" alt="Jin as Link against Paul as Mario"></td>
+    <td><img src=".github/assets/costume-zelda-sheik.jpg" alt="Asuka as Zelda against King as Sheik"></td>
+    <td><img src=".github/assets/costume-peach.jpg" alt="Xiaoyu and Lili as Peach"></td>
   </tr>
 </table>
+
+*Fighters in their [Nintendo costumes](#nintendo-costumes), added from your own Wii U copy.*
 
 ## Features
 
@@ -162,16 +157,6 @@ The icon on your desktop opens it. It is also in the Start menu and in the game'
 
 <a id="nintendo-costumes"></a>
 ## Nintendo costumes (Wii U)
-
-![Steve as Fox against Bryan as Captain Falcon](.github/assets/costume-fox-falcon.jpg)
-
-<table>
-  <tr>
-    <td><img src=".github/assets/costume-link-mario.jpg" alt="Jin as Link against Paul as Mario"></td>
-    <td><img src=".github/assets/costume-zelda-sheik.jpg" alt="Asuka as Zelda against King as Sheik"></td>
-    <td><img src=".github/assets/costume-peach.jpg" alt="Xiaoyu and Lili as Peach"></td>
-  </tr>
-</table>
 
 ![One online match on two PCs: the owner of the costumes sees Jin as Link, the other player sees his normal costume](.github/assets/wiiu-costume-online.jpg)
 
@@ -589,7 +574,7 @@ Xbox 360 are trademarks of Microsoft.
   Tournament 2*. Please don't ask for or share game files or disc images here. Those issues will be closed.
 - **No piracy.** This project doesn't help anyone get the game. To read the game's code, the tools unpack the program
   from your own disc on your own PC, the same way other Xbox 360 recompilation projects do.
-- **Screenshots** in `assets/screens/` were taken with this project running the author's own copy of the game.
+- **Screenshots** in `.github/assets/` were taken with this project running the author's own copy of the game.
   They're only here to show progress.
 - **Custom music** you add with TEKKEN TUNES is your own; don't share copyrighted music through this project.
 - **Rights holders:** if you have a concern, please open an issue or contact the maintainer, and it will be handled
