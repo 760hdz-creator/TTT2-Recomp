@@ -1520,37 +1520,55 @@ const char* RematchHelp(int choice, bool host)
 
 namespace
 {
-// ---- Practice's pause menu, ADVANCED SETTINGS -> HUD Information: the port's rows after its eight ON / OFF rows
-// (practice_training.h kMenuRows). Everything on this page goes by the row's number, taken from the focused row's name.
+// ---- Practice's pause menu: the port's rows (practice_training.h kMenuRows) at the end of ADVANCED SETTINGS (page 01-09, five
+// rows) and of its HUD Information (01-09-04, eight ON / OFF rows). Everything on these pages goes by the row's number, taken
+// from the focused row's name. A page shows ten rows and does not scroll.
 void AddPracticeRows(Doc& d)
 {
-    const std::string page = "PracticeMenu01-09-04-", desc = "StaticPracticeDesc01-09-04-";
     const auto after = [&](const std::string& last, Node copy) {
         size_t at = 0;
         std::vector<Node>& list = d.ListOf(last.c_str(), at);
         list.insert(list.begin() + std::ptrdiff_t(at) + 1, std::move(copy));
     };
-    std::string last = "08";
-    for (const practice_training::MenuRow& r : practice_training::kMenuRows)
+    const std::string hud = "PracticeMenu01-09-04-";
+    for (const char* pageName : { "01-09", "01-09-04" })
     {
-        const std::string number = r.number;
-        Node row = d.Find(("MenuItem" + page + "08").c_str());
-        d.Set(row, "name", ("MenuItem" + page + number).c_str());
-        d.Set(row, "text", r.title);
-        d.Set(row, "textid", nullptr);
-        d.Set(row, "value", ("SelectValue" + page + number).c_str());
-        after("MenuItem" + page + last, std::move(row));
-        Node value = d.Find(("SelectValue" + page + (r.on ? "02" : "01")).c_str());         // ON / OFF as its default
-        d.Set(value, "name", ("SelectValue" + page + number).c_str());
-        after("SelectValue" + page + last, std::move(value));
-        Node help = d.Find((desc + "08").c_str());
-        d.Set(help, "name", (desc + number).c_str());
-        d.Set(help, "text", r.help);
-        d.Set(help, "textid", nullptr);
-        after(desc + last, std::move(help));
-        last = number;
+        const std::string page = std::string("PracticeMenu") + pageName + "-", desc = std::string("StaticPracticeDesc") + pageName + "-";
+        std::string last = pageName == std::string("01-09") ? "05" : "08";
+        for (const practice_training::MenuRow& r : practice_training::kMenuRows)
+        {
+            if (std::string(r.page) != pageName) continue;
+            const std::string number = r.number;
+            Node row = d.Find(("MenuItem" + hud + "08").c_str());
+            d.Set(row, "name", ("MenuItem" + page + number).c_str());
+            d.Set(row, "text", r.title);
+            d.Set(row, "textid", nullptr);
+            d.Set(row, "value", ("SelectValue" + page + number).c_str());
+            after("MenuItem" + page + last, std::move(row));
+            Node value = d.Find(("SelectValue" + hud + (r.first ? "01" : "02")).c_str());    // ON / OFF, the second / first its default
+            d.Set(value, "name", ("SelectValue" + page + number).c_str());
+            if (r.values.size())                                                            // values of its own, the first its default
+            {
+                Node item;
+                item.index = value.children.at(0).index;
+                value.children.clear();
+                for (const char* v : r.values)
+                {
+                    value.children.push_back(item);
+                    value.children.back().text = std::string(v) + '\0';
+                    if (value.children.size() == 1) d.Set(value.children.back(), "default", "true");
+                }
+            }
+            after("SelectValue" + page + last, std::move(value));
+            Node help = d.Find((desc + last).c_str());
+            d.Set(help, "name", (desc + number).c_str());
+            d.Set(help, "text", r.help);
+            d.Set(help, "textid", nullptr);
+            after(desc + last, std::move(help));
+            last = number;
+        }
+        XtalExtendArrays(d.Event(d.Find((std::string("MenuPracticeMenu") + pageName).c_str()), "OnLoad").text, { 1 }, size_t(std::stoi(last)));
     }
-    XtalExtendArrays(d.Event(d.Find("MenuPracticeMenu01-09-04"), "OnLoad").text, { 1 }, 8 + std::size(practice_training::kMenuRows));
 }
 }
 

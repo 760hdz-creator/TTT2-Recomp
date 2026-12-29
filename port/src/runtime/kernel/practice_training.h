@@ -2,6 +2,7 @@
 #pragma once
 #include "kernel_shared.h"
 #include <cstdint>
+#include <initializer_list>
 #include <vector>
 
 namespace practice_training
@@ -16,9 +17,16 @@ bool Shown(int piece, uint32_t& generation);
 // It as premultiplied BGRA for a picture `outH` pixels high (made with GDI).
 bool Paint(int piece, int outH, std::vector<uint32_t>& pixels, int& width, int& height);
 
-// The port's rows in the pause menu, ADVANCED SETTINGS -> HUD Information (menu_doc.cpp AddPracticeRows).
-struct MenuRow { const char *number, *title, *help; bool on; bool (*get)(); void (*set)(bool); };
-extern const MenuRow kMenuRows[2];
+// The port's rows in the pause menu: page 01-09 is ADVANCED SETTINGS, 01-09-04 its HUD Information (menu_doc.cpp AddPracticeRows).
+struct MenuRow
+{
+    const char *page, *number, *title, *help;
+    std::initializer_list<const char*> values;  // none: ON, OFF
+    int first;                                  // the value it has at first
+    int (*get)();
+    void (*set)(int);
+};
+extern const MenuRow kMenuRows[3];
 // Their settings: once a frame, on the game's main thread.
 void MenuFrame(PPCContext& ctx, uint8_t* base);
 }

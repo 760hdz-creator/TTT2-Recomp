@@ -1649,6 +1649,7 @@ PPC_FUNC(__imp__XamInputGetCapabilities)
 }
 
 bool PhotoOwnsInput();                  // photo_camera.cpp: the free camera has the controllers
+void PracticeSlowPad(uint32_t user, XINPUT_GAMEPAD& pad);     // practice_training.cpp: slow motion holds the pad too
 PPC_FUNC(__imp__XamInputGetState)
 {
     KTrace("XamInputGetState");
@@ -1698,6 +1699,7 @@ PPC_FUNC(__imp__XamInputGetState)
         st.Gamepad.wButtons |= g_pulseButtons.load();
         st.dwPacketNumber += 0x80000;
     }
+    PracticeSlowPad(user, st.Gamepad);
     if (user == 0)
     {
         // Input latency tests: the first read that returns new buttons (same clock as [burst]).

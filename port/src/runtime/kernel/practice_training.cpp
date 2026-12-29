@@ -1,7 +1,8 @@
 // Practice's training pictures (offline Practice only), from the fighters' own state after each battle tick. Nothing is
-// written to the game. Each has a row in the pause menu, ADVANCED SETTINGS -> HUD Information (kMenuRows).
+// written to the fighters. Each has a row in the pause menu's ADVANCED SETTINGS or its HUD Information (kMenuRows).
 //   FRAME DATA     startup, active frames, hit level, damage, frame advantage, counter hits, punishes, distance (frame_data.h)
 //   INPUT HISTORY  each side's inputs with the frames they were held (input_history.h)
+//   SLOW MOTION    the fight at 1/2 or 1/4 of its speed (PracticeSlowHolds); not kept
 //
 // MEASURED 2026-12-29 on the 360 game (recordings below). A fighter: +0 / +8 position x, z; +152 the opponent in play; +212
 // the move's frame; +280 its record; +444 / +448 the attack's damage and hit level; +440 the hits of the combo it is in, 0 after it;
@@ -27,6 +28,7 @@
 #include "practice_training.h"
 #include "../../ui/wine.h"
 #include <windows.h>
+#include <xinput.h>
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -133,6 +135,46 @@ void PracticeTrainingBefore(const PPCContext& ctx, uint8_t* base, bool paused)
         std::fprintf(stderr, "[practice] position reset\n");
     }
     held = chord;
+}
+
+// Slow motion: the fight stands still on all but every 2nd or 4th tick, through the battle tick's own "paused" argument as
+// for the free camera (photo_camera.cpp), and the controllers with it: a change is shown on the reads before a tick that
+// runs only, with every button pressed since the last one, so no press is lost. True: hold this tick.
+namespace
+{
+std::atomic<int> g_slow{ 1 };           // every how many ticks the fight moves on
+std::atomic<int> g_slowTick{ 0 };       // ticks since it did
+std::atomic<uint32_t> g_slowRuns{ 0 };  // the ticks that ran
+std::atomic<ULONGLONG> g_slowAt{ 0 };   // the last tick of a slowed fight
+}
+bool PracticeSlowHolds(uint8_t* base, bool paused)
+{
+    const int every = g_slow.load();
+    if (every < 2 || paused || PPC_LOAD_U32(kBattleState) != kPractice || XSessionAnyActive() || coop::Current() == coop::State::Host)
+    {
+        g_slowTick = 0; g_slowAt = 0;
+        return false;
+    }
+    g_slowAt = GetTickCount64();
+    if (++g_slowTick < every) return true;
+    g_slowTick = 0;
+    ++g_slowRuns;
+    return false;
+}
+void PracticeSlowTickDone(uint8_t* base)
+{
+    PPC_STORE_U8(PPC_LOAD_U32(0x82E6B6F8) + 640, 0);        // the picture is drawn, not kept (photo_camera.cpp)
+}
+void PracticeSlowPad(uint32_t user, XINPUT_GAMEPAD& pad)
+{
+    static XINPUT_GAMEPAD shown[4] = {};
+    static uint16_t since[4] = {};
+    static uint32_t run[4] = {};
+    if (GetTickCount64() - g_slowAt.load() > 250) { shown[user] = pad; since[user] = 0; return; }
+    if (const uint32_t now = g_slowRuns.load(); now != run[user]) { run[user] = now; since[user] = 0; }
+    since[user] |= pad.wButtons;
+    if (g_slowTick.load() + 1 >= g_slow.load()) { shown[user] = pad; shown[user].wButtons = since[user]; }
+    pad = shown[user];
 }
 
 // The battle tick is done (diag_hooks.cpp), on the game's main thread.
@@ -391,30 +433,37 @@ bool Paint(int piece, int outH, std::vector<uint32_t>& pixels, int& width, int& 
     return true;
 }
 
-const MenuRow kMenuRows[2] = {
-    { "09", "FRAME DATA", "Show startup, active frames, damage and frame advantage.", true, display_settings::GetFrameData, display_settings::SetFrameData },
-    { "10", "INPUT HISTORY", "Show the inputs and how many frames each was held.", false, display_settings::GetInputHistory, display_settings::SetInputHistory },
+const MenuRow kMenuRows[3] = {
+    { "01-09-04", "09", "FRAME DATA", "Show startup, active frames, damage and frame advantage.", {}, 0,
+      [] { return display_settings::GetFrameData() ? 0 : 1; }, [](int v) { display_settings::SetFrameData(v == 0); } },
+    { "01-09-04", "10", "INPUT HISTORY", "Show the inputs and how many frames each was held.", {}, 1,
+      [] { return display_settings::GetInputHistory() ? 0 : 1; }, [](int v) { display_settings::SetInputHistory(v == 0); } },
+    { "01-09", "06", "Slow Motion", "Left / right: the fight at half or a quarter of its speed.", { "<  OFF  >", "<  1/2  >", "<  1/4  >" }, 0,
+      [] { return g_slow.load() / 2; }, [](int v) { g_slow = v == 2 ? 4 : v + 1; } },
 };
 
-// The rows' value lists (0 ON, 1 OFF) take the settings as the page opens and give them back while it is up.
+// The rows' value lists (LEFT / RIGHT; A goes back, as on the game's own HUD Information rows) take the settings as their page opens and give them back while it is up.
 void MenuFrame(PPCContext& ctx, uint8_t* base)
 {
-    static bool open = false;
-    if (PPC_LOAD_U32(kBattleState) != kPractice || menu_host::CurrentFrame(ctx, base) != "FramePracticeMenu01-09-04") { open = false; return; }
-    const auto value = [](const MenuRow& r) { return std::string("SelectValuePracticeMenu01-09-04-") + r.number; };
-    if (!open)
+    static std::string open;                    // the page whose rows have their settings
+    const std::string frame = PPC_LOAD_U32(kBattleState) == kPractice ? menu_host::CurrentFrame(ctx, base) : std::string();
+    const std::string page = frame == "FramePracticeMenu01-09" ? "01-09" : frame == "FramePracticeMenu01-09-04" ? "01-09-04" : "";
+    if (page.empty()) { open.clear(); return; }
+    const auto name = [&](const char* kind, const MenuRow& r) { return std::string(kind) + page + "-" + r.number; };
+    if (open != page)
     {
         for (const MenuRow& r : kMenuRows)
-            if (!menu_host::SetValueCursor(ctx, base, value(r).c_str(), r.get() ? 0 : 1)) return;
-        open = true;
+            if (page == r.page && !menu_host::SetValueCursor(ctx, base, name("SelectValuePracticeMenu", r).c_str(), r.get())) return;
+        open = page;
     }
-    const int cursor = menu_host::Cursor(ctx, base, "MenuPracticeMenu01-09-04");     // the page's title is entry 0
+    const int cursor = menu_host::Cursor(ctx, base, ("MenuPracticeMenu" + page).c_str());     // the page's title is entry 0
     for (const MenuRow& r : kMenuRows)
     {
-        const int at = menu_host::ValueCursor(ctx, base, value(r).c_str());
-        if (at == 0 || at == 1) r.set(at == 0);
-        // The page's own scripts hide the help lines of its first eight rows only.
-        menu_host::TextHide(ctx, base, (std::string("StaticPracticeDesc01-09-04-") + r.number).c_str(), cursor != std::atoi(r.number));
+        if (page != r.page) continue;
+        const int at = menu_host::ValueCursor(ctx, base, name("SelectValuePracticeMenu", r).c_str());
+        if (at >= 0 && at < (r.values.size() ? int(r.values.size()) : 2) && at != r.get()) r.set(at);
+        // The pages' own scripts hide the help lines of their own rows only.
+        menu_host::TextHide(ctx, base, name("StaticPracticeDesc", r).c_str(), cursor != std::atoi(r.number));
     }
 }
 }

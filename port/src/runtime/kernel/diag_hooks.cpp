@@ -1777,16 +1777,21 @@ void PhotoTickDone(uint8_t* base);
 void MushroomTick(uint8_t* base, bool paused);          // mushroom.cpp
 void PracticeTrainingTick(uint8_t* base, bool paused);  // practice_training.cpp
 void PracticeTrainingBefore(const PPCContext& ctx, uint8_t* base, bool paused);
+bool PracticeSlowHolds(uint8_t* base, bool paused);
+void PracticeSlowTickDone(uint8_t* base);
 PPC_FUNC(sub_822D36C8)
 {
     if (PhotoHoldsFight(ctx.r3.u32 != 0)) ctx.r3.u64 = 1;   // the free camera: paused, as under the pause menu
+    const bool slow = PracticeSlowHolds(base, ctx.r3.u32 != 0);
+    if (slow) ctx.r3.u64 = 1;                               // Practice's slow motion: a tick between two of the fight's
     const bool paused = ctx.r3.u32 != 0;
-    PracticeTrainingBefore(ctx, base, paused);
+    if (!slow) PracticeTrainingBefore(ctx, base, paused);
     RollbackBattleTick(true);
     TimeCall("sub_822D36C8", ctx, base, __imp__sub_822D36C8);
     PhotoTickDone(base);
     MushroomTick(base, paused);
-    PracticeTrainingTick(base, paused);
+    if (slow) PracticeSlowTickDone(base);
+    else PracticeTrainingTick(base, paused);
     RollbackBattleTick(false);
 }
 
