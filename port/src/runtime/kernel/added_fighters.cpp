@@ -57,7 +57,7 @@ ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL
 ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
 ORIGINAL(sub_8225D460); ORIGINAL(sub_82371D80); ORIGINAL(sub_8258CAE8); ORIGINAL(sub_8258CFE0);
 ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
-ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
+ORIGINAL(sub_8263C598); ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
 ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
 PPC_EXTERN_FUNC(sub_82276760);   // is a fighter selectable (classic_offline.cpp)
 PPC_EXTERN_FUNC(sub_82535D48);   // vector of 12-byte rows: append(vector, &row)
@@ -1205,6 +1205,52 @@ template <PPCFunc* original, bool all> static void WriteResults(PPCContext& ctx,
         if (const Fighter* f = HasRows(base, profile) && !(m && ids[0] == ids[1]) ? ById(base, ids[m]) : nullptr) Keep(base, profile, m, *f, all);
     }
 }
+// The result screens of Survival, Time Attack and Team Battle (+40: 0, 1, 2) name their fighters' faces from tables of 59
+// by id. While one runs, an added fighter on it goes by the number of a fighter who is not, whose row has its labels.
+PPC_FUNC(sub_8263C598)
+{
+    constexpr uint32_t kFaces[2] = { 0x82E0C480, 0x82E0C5A8 }, kFacesLost = 0x82E0CB58, kNames = 0x82E0CD30, kCount = 59;
+    const uint32_t screen = ctx.r3.u32, kind = GRead32(base, screen + 40);
+    const uint32_t rows = kind == 0 ? 1 : kind == 1 ? 12 : kind == 2 ? 15 : 0, size = kind == 2 ? 20 : 24, ids = kind == 2 ? 4 : 2;
+    std::vector<std::pair<uint32_t, uint32_t>> before;    // what is put back: {address, word}
+    std::vector<uint32_t> added;                          // where added fighters are
+    uint64_t taken = 0;
+    for (uint32_t r = 0; r < rows; ++r)
+        for (uint32_t i = 0; i < ids; ++i)
+        {
+            const uint32_t at = screen + 44 + size * r + 4 * i, id = GRead32(base, at);
+            if (id < kCount) taken |= uint64_t(1) << id;
+            else if (ById(base, id)) added.push_back(at);
+        }
+    std::unordered_map<uint32_t, uint32_t> number;        // the added fighter's id -> the one it goes by
+    const auto put = [&](uint32_t at, uint32_t word) { before.push_back({ at, GRead32(base, at) }); GWrite32(base, at, word); };
+    for (const uint32_t at : added)
+    {
+        const Fighter* f = ById(base, GRead32(base, at));
+        const auto [n, first] = number.try_emplace(f->id, 0);
+        if (first)
+        {
+            uint32_t free = 0;
+            while (free < kCount - 1 && (taken >> free & 1)) ++free;
+            taken |= uint64_t(1) << free;
+            n->second = free;
+            static std::unordered_map<std::string, uint32_t> labels;        // made once each
+            const auto label = [&](const std::string& text) {
+                uint32_t& made = labels[text];
+                if (!made) made = String(base, text);
+                return made;
+            };
+            for (const uint32_t table : kFaces) put(table + 4 * free, label("face_" + f->code));
+            put(kFacesLost + 8 * free, label("face_" + f->code));
+            put(kFacesLost + 8 * free + 4, label("face_" + f->code + "_lose"));
+            put(kNames + 4 * free, label("chara_name_s_" + f->code));
+        }
+        put(at, n->second);
+    }
+    __imp__sub_8263C598(ctx, base);
+    for (auto b = before.rbegin(); b != before.rend(); ++b) GWrite32(base, b->first, b->second);
+}
+
 PPC_FUNC(sub_82657DB0) { WriteResults<__imp__sub_82657DB0, false>(ctx, base); }
 PPC_FUNC(sub_82659F48) { WriteResults<__imp__sub_82659F48, true>(ctx, base); }
 
