@@ -140,6 +140,7 @@ public:
         if (p == L"toast") card_ = 12;
         notes_ = { { "0.2.28", "- **Example of a new feature.** What it does, and how to use it.\n- **Fixed: an example.** What was wrong before.\n- A line without a heading." },
                    { "0.2.27", "- **New installer and launcher.** Mouse, keyboard and controller, with a [punching bag](x).\n- `TTT2 Launcher.exe` adds the game to Steam.\n\n**Linux (beta):** this release is for Windows only." } };
+        if (up_.state == updater::State::Idle) notes_.erase(notes_.begin());
     }
 
 private:
@@ -545,7 +546,7 @@ private:
         const Box b = { 48, 112, 752, 470 };
         Panel(b, kBlue);
         Text(Face::Head, { 76, 130, 690, 42 }, L"WII U COSTUMES", Rgb(kText), OneLine, 8);
-        Text(Face::Body, { 76, 180, 690, 80 }, L"Adds the Nintendo costumes from your own copy of Tekken Tag Tournament 2: Wii U Edition. 53 fighters get one.", Rgb(kDim));
+        Text(Face::Body, { 76, 180, 690, 80 }, L"Adds the Nintendo costumes from your own copy of Tekken Tag Tournament 2: Wii U Edition. 53 fighters get one. Online, players without them see the normal costume.", Rgb(kDim));
         const Box zone = { 76, 272, 696, 176 };
         const Color fill = Rgb(0x0A0E16, .8f), line = Rgb(kBlue, .5f);
         Cut(zone, 14, &fill, &line, 1.5f);

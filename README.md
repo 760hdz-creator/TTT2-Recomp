@@ -29,6 +29,10 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [What is this?](#what-is-this)
 - [Features](#features)
 - [Install](#install)
+- [Launcher](#launcher)
+- [Nintendo costumes (Wii U)](#nintendo-costumes)
+- [Free camera](#free-camera)
+- [PAIR PLAY with a friend (beta)](#pair-play-with-a-friend)
 - [RecompLauncher](#recomplauncher)
 - [Linux (beta)](#linux-beta)
 - [Controllers](#controllers)
@@ -121,6 +125,9 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 | 🎙️ **Voice and text chat** | Open mic or push-to-talk, per-player mute, text chat in lobbies |
 | 🏯 **Fighting Lounge (beta)** | A 3D courtyard you walk around in with other players: your fighter as your avatar, 20 arcade cabinets, emotes, chat |
 | 🕹️ **Classic Offline** | An arcade-style mode where you unlock 37 fighters one ARCADE clear at a time |
+| 🥊 **Launcher** | Starts the game, updates it, shows the patch notes, adds it to Steam and adds the [Nintendo costumes](#nintendo-costumes); mouse, keyboard or controller |
+| 📷 **Free camera** | Stop an offline fight and look at it from anywhere |
+| 👥 **PAIR PLAY with a friend (beta)** | You and a Steam friend on one team against the CPU |
 | 🚀 **RecompLauncher** | Each release has a zip that [RecompLauncher](#recomplauncher) can set up and start |
 | 🔄 **Built-in updates** | The game tells you when a new version is out and installs it for you |
 
@@ -135,6 +142,57 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
+
+![The installer](.github/assets/installer.jpg)
+
+<a id="launcher"></a>
+## Launcher
+
+![The launcher](.github/assets/launcher.jpg)
+
+`TTT2 Launcher` is in the Start menu and in the game's folder. You can still start the game directly.
+
+- **Updates:** it looks for a new version when it starts, tells you, and installs it with one button. The patch notes are on their own page.
+- **Add to Steam:** puts the game and its pictures in your Steam library. Restart Steam to see it.
+- **Extras:** adds or removes the [Nintendo costumes](#nintendo-costumes).
+- Use a mouse, the keyboard or a controller. The buttons on screen follow what you use.
+
+<a id="nintendo-costumes"></a>
+## Nintendo costumes (Wii U)
+
+![One online match on two PCs: the owner of the costumes sees Jin as Link, the other player sees his normal costume](.github/assets/wiiu-costume-online.jpg)
+
+*The same online match on two screens. Left: a player with the costumes. Right: a player without them.*
+
+The Wii U version has Nintendo costumes. The launcher can add them from **your own copy** of *Tekken Tag Tournament 2: Wii U Edition*. No game files come with this project.
+
+1. Make a `.wua` file of your copy with Cemu's Title Manager. A `.wux` file has to be converted to `.wua` first.
+2. Open **Extras** in the launcher and choose the file.
+3. In character select, press CHANGE COSTUME: the Nintendo costume comes after the normal ones.
+
+- 53 fighters get one. The other six already have a guest costume in that place.
+- They work offline and online. Each player sees what their own game has: someone without the costumes, or on an older version, sees the normal costume.
+- **Remove** in the launcher puts the original files back.
+
+<a id="free-camera"></a>
+## Free camera
+
+In an offline fight, press **F8** or press **both sticks in**. The fight stops and you move the camera. The same buttons give the fight back. It is off in online matches.
+
+| | Controller | Keyboard |
+|---|---|---|
+| Move | Left stick, LT / RT for down / up | W A S D, Q / E |
+| Look | Right stick | Arrow keys |
+| Zoom | LB / RB | Page Up / Page Down |
+| Fight goes on or stops | A | Space |
+| One frame forward | X | F |
+| Hide the HUD | Y | H |
+| Leave | B | F8 |
+
+<a id="pair-play-with-a-friend"></a>
+## PAIR PLAY with a friend (beta)
+
+In OFFLINE MODE, press **Y** (PLAY WITH A FRIEND) and invite a friend from your Steam friends list. When they have joined, choose PAIR PLAY and stand on the same side: you play as one team against the CPU. Your PC runs the fight, and your friend sees and hears it as a stream, so they feel some extra delay. Both of you need 0.2.27. It has not been tested between two homes yet, so please report how it goes.
 
 ## RecompLauncher
 
@@ -214,6 +272,19 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.27
+
+- **New launcher.** `TTT2 Launcher` starts the game, tells you when an update is out and installs it, shows the patch notes, and adds the game to your Steam library with its pictures. It works with mouse, keyboard and controller, and shows the buttons of the controller you are using.
+- **New installer** in the same style. It still needs your own disc image and Title Update 3, or updates the copy you already have. It can now also update a copy in a folder you choose, and it closes a game that is still running before it updates.
+- **Nintendo costumes from the Wii U version, offline and online.** Give the launcher your own Wii U copy (a `.wua` file) and 53 fighters get their Nintendo costume as one more choice in the costume list. The other six already have a guest costume in that place. A player who doesn't have the costumes, or plays an older version, sees the fighter in the normal costume. (forge #20)
+- **Free camera in offline fights.** Press F8, or both sticks in, to stop the fight and move the camera: zoom, go forward one frame at a time, hide the HUD. (forge #18)
+- **PAIR PLAY with a friend (beta).** In OFFLINE MODE, press Y to invite a Steam friend to your team against the CPU. Your PC runs the fight, and your friend gets the picture and sound as a stream, so they feel some extra delay. (forge #15)
+- **Fixed: victory and defeat scenes looked interlaced.** They are now drawn at full height, like a fight. (forge #16)
+- **Fixed: a costume texture could be lost** when its shader was still being prepared.
+- **Fixed for Wine and Proton:** some shaders did not compile there.
+- **Not tested yet:** PAIR PLAY with a friend between two homes over Steam (only two copies on one PC), the free camera with the keyboard and in every cutscene, the launcher with every controller model, and the Wine / Proton fix on a real Proton install. The costumes were checked online between copies on one PC, not over Steam. Please report what you see.
+- Online play stays compatible: 0.2.27 meets 0.2.12 to 0.2.26 players. Linux keeps the 0.2.17.1 build.
 
 ## What's new in 0.2.26
 

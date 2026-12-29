@@ -11,7 +11,9 @@
 //   name}) and its text: field 9 = what to wear, "<position>_<item>_<colour>" (position 7 = full body), field 10 = the
 //   positions to clear. Kind 1 = the guest artist's costume. A fighter without such a row borrows row 9 (Jin's B, kind 0)
 //   for the length of the call.
-// While an online session exists the suits are neither listed nor worn: the opponent may not have them.
+// Online the outfit travels as its list of items, not as "costume C", so the other game only looks the item up. The
+// lookup (sub_82726D88) searches the fighter's item table and says when there is none; the item is then left out and the
+// fighter stands in A. A player without the suits, on any version, sees that. Checked for all 53 fighters.
 // Without the file nothing changes.
 #include "kernel_shared.h"
 #include <cstdio>
@@ -37,7 +39,7 @@ constexpr uint32_t kDonorText = 0x820F2180;
 constexpr char kDonor[] =
     ",9,8,,,,,-3,0,12_119_-1|13_112_-1,14,8_0_0_1349_1|9_0_0_321_0|9_1_0_1921_0,2_236,";
 
-struct Extra { uint32_t item, list, count, original; };       // list = our copy of the fighter's entries, the suit last
+struct Extra { uint32_t item, list, count; };       // list = our copy of the fighter's entries, the suit last
 
 std::map<uint32_t, Extra>& Extras(uint8_t* base)
 {
@@ -61,7 +63,7 @@ std::map<uint32_t, Extra>& Extras(uint8_t* base)
             std::memcpy(base + list, base + from, 8 * count);
             GWrite32(base, list + 8 * count, kGuestArtistType);
             GWrite16(base, list + 8 * count + 4, uint16_t(kUnlockBase + fighter));
-            m[fighter] = { item, list, count, from };
+            m[fighter] = { item, list, count };
         }
         std::fclose(f);
         std::fprintf(stderr, "[costumes] %zu extra costume(s)%s\n", m.size(), known ? "" : ": unknown game version");
@@ -70,14 +72,6 @@ std::map<uint32_t, Extra>& Extras(uint8_t* base)
     return extras;
 }
 
-// Debug: TTT2_COSTUMES_ONLINE names a file; while it exists the game behaves as in an online session.
-bool Online()
-{
-    static const char* file = std::getenv("TTT2_COSTUMES_ONLINE");
-    if (file)
-        if (FILE* f = std::fopen(file, "r")) { std::fclose(f); return true; }
-    return XSessionAnyActive();
-}
 } // namespace
 
 PPC_FUNC(sub_82413AC0)
@@ -87,10 +81,9 @@ PPC_FUNC(sub_82413AC0)
     if (it != extras.end())
     {
         const Extra& e = it->second;
-        const bool offline = !Online();
         const uint32_t row = kCostumeTable + 8 * it->first;
-        GWrite32(base, row, offline ? e.list : e.original);
-        GWrite32(base, row + 4, offline ? e.count + 1 : e.count);
+        GWrite32(base, row, e.list);
+        GWrite32(base, row + 4, e.count + 1);
     }
     __imp__sub_82413AC0(ctx, base);
 }
@@ -111,7 +104,9 @@ PPC_FUNC(sub_8271AE48)
 {
     const auto& extras = Extras(base);
     const auto it = extras.find(ctx.r4.u32);
-    if (it == extras.end() || ctx.r5.u32 != 1 || Online()) { __imp__sub_8271AE48(ctx, base); return; }
+    if (ctx.r5.u32 == 1 && XSessionAnyActive())
+        std::fprintf(stderr, "[costumes] online: fighter %u, extra costume %s\n", ctx.r4.u32, it == extras.end() ? "not here: A" : "worn");
+    if (it == extras.end() || ctx.r5.u32 != 1) { __imp__sub_8271AE48(ctx, base); return; }
     char text[sizeof kDonor] = {};
     std::snprintf(text, sizeof text, ",%u,6,,,,,-3,0,7_%u_-1,0|1|2|3|4|5|6|8|9|10|11|12|13|14,,,", it->first,
         it->second.item);

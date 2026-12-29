@@ -880,11 +880,11 @@ static XINPUT_CAPABILITIES SdlPadCaps()
 //   C:/ttt2/port/pad_inject.txt  lines "BUTTONS hold_ms [gap_ms]", consumed then deleted
 //                                (pad_inject<tag>.txt with TTT2_INSTANCE=<tag>)
 // BUTTONS is one or more names joined by '+': START BACK UP DOWN LEFT RIGHT A B X Y LB RB, and LSL LSR LSU LSD
-// (the left stick pushed fully left / right / up / down).
+// (the left stick pushed fully left / right / up / down), RSL .. RSD (the right one), LT and RT (pulled fully).
 // Presses go to player 1 (user 0); a P2 name sends them to player 2 (user 1), e.g.
 // "60000:P2+START:150" or "P2+DOWN+A 150" - user 1 then stays connected as a virtual pad. P3 / P4: users 2 / 3 the same
 // way (offline PAIR PLAY tests).
-struct ScriptedPress { uint64_t at = 0, until = 0; uint16_t buttons = 0; int player = 0; uint8_t stick = 0; };
+struct ScriptedPress { uint64_t at = 0, until = 0; uint16_t buttons = 0; int player = 0; uint16_t stick = 0; };
 struct PadScript
 {
     std::vector<ScriptedPress> presses;
@@ -893,10 +893,10 @@ struct PadScript
     uint64_t injectBusyUntil = 0, nextInjectPoll = 0;
 };
 
-static uint16_t ParseButtons(const std::string& names, int* player = nullptr, uint8_t* stick = nullptr)
+static uint16_t ParseButtons(const std::string& names, int* player = nullptr, uint16_t* stick = nullptr)
 {
-    static const std::pair<const char*, uint8_t> sticks[] = { { "LSL", 1 }, { "LSR", 2 }, { "LSU", 4 }, { "LSD", 8 },
-                                                                     { "RSL", 16 }, { "RSR", 32 }, { "RSU", 64 }, { "RSD", 128 } };
+    static const std::pair<const char*, uint16_t> sticks[] = { { "LSL", 1 }, { "LSR", 2 }, { "LSU", 4 }, { "LSD", 8 },
+                                                                     { "RSL", 16 }, { "RSR", 32 }, { "RSU", 64 }, { "RSD", 128 }, { "LT", 256 }, { "RT", 512 } };
     static const std::pair<const char*, uint16_t> map[] = {
         { "START", 0x0010 }, { "BACK", 0x0020 }, { "UP", 0x0001 }, { "DOWN", 0x0002 },
         { "LEFT", 0x0004 }, { "RIGHT", 0x0008 }, { "A", 0x1000 }, { "B", 0x2000 },
@@ -970,7 +970,7 @@ static void PollInjectFile(PadScript& s, uint64_t now)
         // "&BUTTONS ..." starts together with the line before (both players at once).
         const bool together = names[0] == '&';
         int player = 0;
-        uint8_t stick = 0;
+        uint16_t stick = 0;
         const uint16_t b = ParseButtons(names + together, &player, &stick);
         if (!b && !stick) continue;
         const uint64_t start = together ? previous : at;
@@ -989,7 +989,7 @@ static void PollInjectFile(PadScript& s, uint64_t now)
     s.active = true;
 }
 
-static uint16_t ScriptButtons(PadScript& s, uint64_t now, int player = 0, uint8_t* stick = nullptr)
+static uint16_t ScriptButtons(PadScript& s, uint64_t now, int player = 0, uint16_t* stick = nullptr)
 {
     if (player == 0) PollInjectFile(s, now);
     uint16_t b = 0;
@@ -1002,7 +1002,7 @@ static uint16_t ScriptButtons(PadScript& s, uint64_t now, int player = 0, uint8_
     return b;
 }
 // Scripted sticks (LSL / LSR / LSU / LSD and RSL / RSR / RSU / RSD bits) on a player's pad state.
-static void ApplyScriptStick(XINPUT_STATE& state, uint8_t stick)
+static void ApplyScriptStick(XINPUT_STATE& state, uint16_t stick)
 {
     if (stick & 1) state.Gamepad.sThumbLX = -32768;
     if (stick & 2) state.Gamepad.sThumbLX = 32767;
@@ -1012,6 +1012,8 @@ static void ApplyScriptStick(XINPUT_STATE& state, uint8_t stick)
     if (stick & 32) state.Gamepad.sThumbRX = 32767;
     if (stick & 64) state.Gamepad.sThumbRY = 32767;
     if (stick & 128) state.Gamepad.sThumbRY = -32768;
+    if (stick & 256) state.Gamepad.bLeftTrigger = 255;
+    if (stick & 512) state.Gamepad.bRightTrigger = 255;
 }
 
 void PublishPad(DWORD index, bool connected, bool physical,
@@ -1112,7 +1114,7 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     const bool keyboardSeparate = display_settings::GetKeyboardPlayer();
     const KeyboardPad keys = ReadKeyboardPad();
     const KeyboardPad keyboard = keyboardSeparate ? KeyboardPad{} : keys;
-    uint8_t stick1 = 0, stick2 = 0;
+    uint16_t stick1 = 0, stick2 = 0;
     const uint16_t scriptButtons = script ? ScriptButtons(*script, elapsedMs, 0, &stick1) : 0;
     const uint16_t keyboardButtons = keyboard.buttons | scriptButtons;
     {
@@ -1124,7 +1126,7 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
         shown = keyboardButtons;
     }
     const uint16_t player2Buttons = script ? ScriptButtons(*script, elapsedMs, 1, &stick2) : 0;
-    uint8_t stickN[4] = {};
+    uint16_t stickN[4] = {};
     const uint16_t playerNButtons[4] = { 0, 0, script ? ScriptButtons(*script, elapsedMs, 2, &stickN[2]) : uint16_t(0),
                                           script ? ScriptButtons(*script, elapsedMs, 3, &stickN[3]) : uint16_t(0) };
     if (script && script->active) autoStart = true;        // keep pad 0 connected for the script
@@ -1210,6 +1212,8 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
         XINPUT_STATE pushed{};
         ApplyScriptStick(pushed, stick1);
         if (stick1 & 15) { physicalX = pushed.Gamepad.sThumbLX; physicalY = pushed.Gamepad.sThumbLY; }
+        if (stick1 & 256) physicalLeft = 255;
+        if (stick1 & 512) physicalRight = 255;
         if (stick1 & 240) { physicalRX = pushed.Gamepad.sThumbRX; physicalRY = pushed.Gamepad.sThumbRY; }
     }
     if (coop::Playing()) { physicalButtons = 0; physicalX = physicalY = physicalRX = physicalRY = physicalLeft = physicalRight = 0; }

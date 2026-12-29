@@ -15,8 +15,8 @@ Start "Tekken Tag Tournament 2" from the desktop or the Start menu.
 
 "TTT2 Launcher" (Start menu, or in this folder) also starts the game, and can add the Nintendo
 costumes from your own copy of Tekken Tag Tournament 2: Wii U Edition (a .wua file, as made by
-Cemu's Title Manager). REMOVE in the launcher puts the original
-files back. It also opens the game folder, your saved games and the log.
+Cemu's Title Manager). They work offline and online; a player without them sees the normal
+costume. REMOVE in the launcher puts the original files back. It also opens the game folder, your saved games and the log.
 It looks for updates when it starts, installs them, shows the patch notes, and can add the game
 to your Steam library. Mouse, keyboard and controllers (Xbox, PlayStation, others) all work.
 
