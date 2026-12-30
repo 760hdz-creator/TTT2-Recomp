@@ -42,7 +42,8 @@ bool GaugeTest(uint8_t* base, uint32_t player, uint32_t kind, uint32_t value, bo
 void GaugeSituation(uint8_t* base, uint32_t which);
 // Damage rules of Tekken 7's (added_fighters_damage.cpp).
 void ThrowDamage(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
-void DamageFrame(uint8_t* base);
+int32_t BlockedDamage(uint8_t* base, uint32_t player);      // of the attacks it blocked in this update
+void DamageFrame(uint8_t* base);                            // an update is over
 // A fighter's warps (added_fighters_warp.cpp).
 void WarpProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
 void WarpSituation(uint8_t* base);

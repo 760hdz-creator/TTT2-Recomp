@@ -42,8 +42,7 @@ extern "C" PPC_FUNC(__imp__sub_822E2B40);
 namespace {
 using added_fighters::GaugeRule;
 constexpr uint32_t kFighterTable = 0x82E88878, kPlayers = 4, kInPlay = 10568;
-constexpr uint32_t kId = 84, kHealth = 96, kEvents = 1148, kHitDamage = 1176, kMove = 280, kRound = 2060, kColour = 7824;
-constexpr uint32_t kBlocked = 0x10000000;
+constexpr uint32_t kId = 84, kHealth = 96, kMove = 280, kRound = 2060, kColour = 7824;
 constexpr uint32_t kAtLeast = 190, kBelow = 191, kMaxOn = 192;
 constexpr uint32_t kAdd = 0x8220, kNoGain = 0x8222, kFlash = 0x8223, kMaxAdd = 0x8224, kStop = 0x8225;
 constexpr uint32_t kSoundProperty = 0x82F9, kItemSound = 12u << 24 | 1u << 12;
@@ -122,8 +121,9 @@ void Frame(const PPCContext& ctx, uint8_t* base)
         const int32_t lost = GRead32(base, At(i, WKnown)) ? int32_t(GRead32(base, At(i, WHealth))) - health : 0;
         GWrite32(base, At(i, WHealth), uint32_t(health));
         GWrite32(base, At(i, WKnown), 1);
-        const bool blocked = GRead32(base, fighter[s] + kEvents) & kBlocked;
-        const int32_t damage = blocked ? int32_t(GRead32(base, fighter[s] + kHitDamage)) : lost;
+        const int32_t held = added_fighters::BlockedDamage(base, fighter[s]);
+        const bool blocked = held > 0;
+        const int32_t damage = blocked ? held : lost;
         if (damage <= 0 || damage > 1000) continue;
         if (rule[s] && !GRead32(base, At(i, WMax))) gains[s] += damage * rule[s]->gain[blocked ? 0 : 2] / 100;
         const uint32_t none = GRead32(base, At(j, WNoGain));
@@ -239,10 +239,12 @@ PPC_FUNC(sub_822D3580)                                    // an update of the fo
     if (!caller.r3.u32 || !added_fighters::Active()) return;
     added_fighters::WarpFrame(base);
     added_fighters::HoldFrame(base);
+    if (added_fighters::AnyGauges() && State())
+    {
+        Frame(caller, base);
+        g_updated = Now();
+    }
     added_fighters::DamageFrame(base);
-    if (!added_fighters::AnyGauges() || !State()) return;
-    Frame(caller, base);
-    g_updated = Now();
 }
 
 // One fighter's own colours for this frame: (fighter). The light on it comes on top.
