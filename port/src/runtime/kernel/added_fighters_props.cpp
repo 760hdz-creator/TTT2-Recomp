@@ -21,15 +21,21 @@ constexpr uint32_t kFighterTable = 0x82E88878, kId = 84, kFloor = 72, kFrame = 2
 float GetF(uint8_t* base, uint32_t at) { const uint32_t v = GRead32(base, at); float f; std::memcpy(&f, &v, 4); return f; }
 void PutF(uint8_t* base, uint32_t at, float f) { uint32_t v; std::memcpy(&v, &f, 4); GWrite32(base, at, v); }
 
-// The object's bone all of a mesh's vertices hang on (its first and last tell); ~0: no object.
-uint32_t OnlyBone(uint8_t* base, uint32_t vertices, uint32_t count)
+// The object a mesh is (its first and last vertex tell) and the bone it hangs on now; ~0: no object. The number a line of
+// added-fighters.txt gives is the bone in the fighter's own file, but the game numbers the bones anew when it dresses a
+// fighter in pieces (Noctis's phone is made on 176 and drawn with 183, where 176 is a dagger). So the number is in the
+// weights: all four bones of a vertex are the same one, and the second weight is the number / 1024, the first the rest.
+uint32_t ObjectOf(uint8_t* base, uint32_t vertices, uint32_t count, uint32_t& bone)
 {
-    const uint32_t bone = GRead32(base, vertices + 64);
-    if (!added_fighters::IsPropBone(bone)) return ~0u;
+    const float mark = GetF(base, vertices + 84) * 1024;
+    if (!(mark >= 1 && mark < 512)) return ~0u;
+    const uint32_t object = uint32_t(mark);
+    if (float(object) != mark || !added_fighters::IsPropBone(object)) return ~0u;
+    bone = GRead32(base, vertices + 64);
     for (const uint32_t v : { vertices, vertices + (count - 1) * kVertex })
         for (uint32_t i = 0; i < 4; ++i)
-            if (GRead32(base, v + 64 + 4 * i) != bone || GetF(base, v + 80 + 4 * i) != (i ? 0.f : 1.f)) return ~0u;
-    return bone;
+            if (GRead32(base, v + 64 + 4 * i) != bone || GetF(base, v + 80 + 4 * i) != (i == 0 ? 1 - mark / 1024 : i == 1 ? mark / 1024 : 0.f)) return ~0u;
+    return object;
 }
 
 struct Bones { uint32_t palette, first, count; };
@@ -38,9 +44,9 @@ struct Bones { uint32_t palette, first, count; };
 bool Find(uint8_t* base, const Bones& b, uint32_t vertices, uint32_t count, uint32_t& bone, uint32_t& player, const added_fighters::Prop*& prop)
 {
     if (!vertices || !count || !b.palette) return false;
-    bone = OnlyBone(base, vertices, count);
+    const uint32_t object = ObjectOf(base, vertices, count, bone);
     constexpr uint32_t kHips = 3;
-    if (bone < b.first || bone - b.first >= b.count || b.first > kHips) return false;
+    if (object == ~0u || bone < b.first || bone - b.first >= b.count || b.first > kHips) return false;
     // Whose: a fighter whose move shows an object, near these hips (two of them may be in the match, and a tag partner
     // waits out of sight beside the pose). The pose plays where the fighter's place is, unturned: the game puts both
     // the intros and the win poses in the middle of their set.
@@ -51,7 +57,7 @@ bool Find(uint8_t* base, const Bones& b, uint32_t vertices, uint32_t count, uint
     for (uint32_t i = 0; i < 4; ++i)
     {
         const uint32_t p = GRead32(base, kFighterTable + 4 * i), move = p ? GRead32(base, p + kMove) : 0, name = move ? GRead32(base, move) : 0;
-        const added_fighters::Prop* shown = name ? added_fighters::PropOf(GRead32(base, p + kId), reinterpret_cast<const char*>(base + name), bone) : nullptr;
+        const added_fighters::Prop* shown = name ? added_fighters::PropOf(GRead32(base, p + kId), reinterpret_cast<const char*>(base + name), object) : nullptr;
         if (!shown) continue;
         const float d = std::hypot(GetF(base, p) + shown->x - hx, GetF(base, p + 8) + shown->z - hz);
         if (d < best) { player = p; prop = shown; best = d; }

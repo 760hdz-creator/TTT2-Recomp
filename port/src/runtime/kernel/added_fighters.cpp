@@ -3,6 +3,7 @@
 //     colour <n> <r g b> <r g b>        # of the fighter above: palette number n for player 1 and player 2, 0..1
 //     prop <bone> <move> <x> <z>        # an object of its model, shown while the move of that name plays, x to the
 //                                       # left and z ahead of the place the fighter stands in, mm (added_fighters_props.cpp)
+//                                       # (<bone>: the one in its file; the object's vertices carry the number / 1024 as second weight)
 //     held <bone> <move> <hand bone>    # one the fighter holds, and how it lies in the hand from a frame of the move on:
 //     key <frame> <12 numbers>          # the object's space to the model's bind pose, four rows of three; between keys mixed
 // and their files are in the archives under names of their own code (<code>.xml .nud .nut .bon .mop .havok.xml .motion
