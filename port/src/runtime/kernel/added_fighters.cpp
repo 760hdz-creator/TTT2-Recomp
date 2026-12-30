@@ -10,6 +10,10 @@
 //
 // The game's select ids are 0..62 (59..62: dummy, empty cell, two mobs), 63 = random / none, so fighter k gets id
 // 64 + k, records 140 + 2k and 141 + 2k (139 = none), a motion row no fighter has, and a cell after grid 1's 62.
+// - Motion rows: five are free (kRows). The next fighters get rows from 69 on, past the table's end: while the game reads
+//   the keys of such a row (sub_82590690, sub_825907F8) they are in the spare row 63 and it is told that number.
+// - Cells: the top row's free ends, then new columns left and right of the grid (a cursor's place is reckoned from the
+//   column and row, both signed).
 // - Records {id, slot, picture place, motion row, sex, init, ..., in use}, 84 bytes: 139 rows at 0x82DC21B8, read only
 //   through the getters below. The added ones live in our own memory.
 // - sub_82331B50 loads a record's files by the code at 0x82DD1CC8 (63 names, anything past them is refused): it is told
@@ -52,7 +56,7 @@
 #define ORIGINAL(f) extern "C" PPC_FUNC(__imp__##f)
 ORIGINAL(sub_822761A0); ORIGINAL(sub_822761D0); ORIGINAL(sub_82276200); ORIGINAL(sub_82276218); ORIGINAL(sub_82276270);
 ORIGINAL(sub_822762A8); ORIGINAL(sub_822762E0); ORIGINAL(sub_82276310); ORIGINAL(sub_82276348); ORIGINAL(sub_82276380);
-ORIGINAL(sub_82276408); ORIGINAL(sub_82276440); ORIGINAL(sub_82276628); ORIGINAL(sub_82331B50);
+ORIGINAL(sub_82276408); ORIGINAL(sub_82276440); ORIGINAL(sub_82276628); ORIGINAL(sub_82331B50); ORIGINAL(sub_82590690); ORIGINAL(sub_825907F8); ORIGINAL(sub_822C9538);
 ORIGINAL(sub_8227DC40); ORIGINAL(sub_8227DB70);
 ORIGINAL(sub_82555070); ORIGINAL(sub_82555168); ORIGINAL(sub_82554F08); ORIGINAL(sub_82657DB0); ORIGINAL(sub_82659F48);
 ORIGINAL(sub_8245F628); ORIGINAL(sub_8247C480);
@@ -91,13 +95,16 @@ constexpr uint32_t kCodes = 0x82DD1CC8, kRecords = 0x82DC21B8, kRecordSize = 84,
 constexpr uint32_t kMotionRows = 0x820A24B0, kGrid1 = 0x8200C8C4, kGridCells = 62, kRegistry = 0x82EE0B5C;
 constexpr uint32_t kFirstId = 64, kFirstRecord = 140, kSlots = 2;
 constexpr uint32_t kRows[] = { 58, 64, 61, 62, 65 };                     // motion rows no fighter has
-constexpr struct { int column, row; } kPlaces[] = { { 19, 0 }, { 2, 0 }, { 20, 0 }, { 1, 0 }, { 21, 0 } };   // top row's ends
+constexpr uint32_t kSpareRow = 63, kFirstFarRow = 69;
+constexpr struct { int column, row; } kPlaces[] = { { 19, 0 }, { 2, 0 }, { 20, 0 }, { 1, 0 }, { 21, 0 }, { 0, 0 }, { 22, 0 },   // top row's ends
+                                                     { 23, 0 }, { -1, 0 }, { 23, 1 }, { -1, 1 }, { 23, 2 }, { -1, 2 }, { 24, 1 },
+                                                     { -2, 1 }, { 24, 2 }, { -2, 2 }, { 24, 0 }, { -2, 0 } };                      // new columns
 enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit = 20, kInUse = 80 };
 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; uint32_t donorRow = 0; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 bool g_registered = false;
@@ -195,7 +202,7 @@ void Load(uint8_t* base)
             continue;
         }
         added = false;
-        if (g_fighters.size() == std::size(kRows)) break;
+        if (g_fighters.size() == std::size(kPlaces)) break;
         char code[8] = {}, donor[8] = {};
         unsigned sex = 0;
         if (line[0] == '#' || std::sscanf(line, "%7s %7s %u", code, donor, &sex) < 2) continue;
@@ -208,7 +215,8 @@ void Load(uint8_t* base)
             if (GRead32(base, kRecords + kRecordSize * r) == uint32_t(from) && GRead32(base, kRecords + kRecordSize * r + kInUse) == 1)
                 record = r;
         const uint32_t k = uint32_t(g_fighters.size());
-        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), sex, {}, {}, {}, {}, 0 };
+        const uint32_t row = k < std::size(kRows) ? kRows[k] : kFirstFarRow + k - uint32_t(std::size(kRows));
+        Fighter n{ code, donor, kFirstId + k, row, uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), sex, {}, {}, {}, {}, 0 };
         if (record == kRecordCount || !n.records || !n.codeString) continue;
         for (uint32_t s = 0; s < kSlots; ++s)
         {
@@ -219,6 +227,7 @@ void Load(uint8_t* base)
             GWrite32(base, at + kRow, n.row);
             if (sex == 1 || sex == 2) GWrite32(base, at + kSex, sex);
         }
+        n.donorRow = GRead32(base, kRecords + kRecordSize * record + kRow);
         g_fighters.push_back(n);
         added = true;
     }
@@ -275,6 +284,13 @@ void BuildGrid(uint8_t* base)
     std::fprintf(stderr, "[fighters] select grid: %zu cells, %d links of the game's own cells changed\n", linked.size(), changed);
 }
 
+// The keys of a fighter's motion pack, moveset and command list, in a row of the game's table.
+void MotionKeys(uint8_t* base, const Fighter& f, uint32_t row)
+{
+    const char* names[] = { ".motion", ".moveset", ".mvl" };
+    for (uint32_t i = 0; i < 3; ++i) GWrite32(base, kMotionRows + 12 * row + 4 * i, Key(f.code + names[i]));
+}
+
 const std::vector<Fighter>& All(uint8_t* base)
 {
     static std::once_flag once;
@@ -283,8 +299,7 @@ const std::vector<Fighter>& All(uint8_t* base)
         if (g_fighters.empty()) return;
         for (const Fighter& f : g_fighters)
         {
-            const char* names[] = { ".motion", ".moveset", ".mvl" };
-            for (uint32_t i = 0; i < 3; ++i) GWrite32(base, kMotionRows + 12 * f.row + 4 * i, Key(f.code + names[i]));
+            if (f.row < kFirstFarRow) MotionKeys(base, f, f.row);
             std::fprintf(stderr, "[fighters] %s: id %u, motion row %u, donor %s\n", f.code.c_str(), f.id, f.row, f.donor.c_str());
         }
         BuildGrid(base);
@@ -782,6 +797,18 @@ PPC_FUNC(sub_82276440)                                    // the record by motio
     __imp__sub_82276440(ctx, base);
 }
 
+// The readers of a motion row's keys, (holder, row): all three files, and the command list alone. A row past the table
+// is read from the spare one.
+void ReadFarRow(PPCContext& ctx, uint8_t* base, void (*original)(PPCContext&, uint8_t*))
+{
+    if (ctx.r4.u32 >= kFirstFarRow)
+        for (const Fighter& f : All(base))
+            if (f.row == ctx.r4.u32) { MotionKeys(base, f, kSpareRow); ctx.r4.u64 = kSpareRow; break; }
+    original(ctx, base);
+}
+PPC_FUNC(sub_82590690) { ReadFarRow(ctx, base, __imp__sub_82590690); }
+PPC_FUNC(sub_825907F8) { ReadFarRow(ctx, base, __imp__sub_825907F8); }
+
 PPC_FUNC(sub_82276628)                                    // a fighter in a fight takes its record's values
 {
     const uint32_t player = ctx.r3.u32, at = Record(base, GRead32(base, player + 88));
@@ -860,6 +887,19 @@ PPC_FUNC(sub_822BD040)                                    // the CPU's distances
     for (uint32_t i = 0; i < 4; ++i)
         if (const uint32_t p = GRead32(base, kPlayers + 4 * i)) { lent.Add(p); lent.Add(GRead32(base, p + 152)); }
     __imp__sub_822BD040(ctx, base);
+}
+
+// The CPU's play of a fighter: tables of moves by its motion row (68 rows, some asked with no bound). An added
+// fighter's moveset keeps the donor's moves at the donor's numbers, so the donor's row is asked meanwhile.
+PPC_FUNC(sub_822C9538)
+{
+    const uint32_t player = ctx.r3.u32;
+    const Fighter* f = ById(base, GRead32(base, player + 84));
+    if (!f || GRead32(base, player + 80) != f->row) { __imp__sub_822C9538(ctx, base); return; }
+    const uint32_t row = f->donorRow;
+    GWrite32(base, player + 80, row);
+    __imp__sub_822C9538(ctx, base);
+    if (GRead32(base, player + 80) == row) GWrite32(base, player + 80, f->row);
 }
 
 PPC_FUNC(sub_8231EC80)                                    // where two fighters stand for a pose: (one, .., other, ..)
