@@ -66,7 +66,7 @@ ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL
 ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930);
 ORIGINAL(sub_825A3318); ORIGINAL(sub_825A2F08); ORIGINAL(sub_825A2DF8); ORIGINAL(sub_82591360); ORIGINAL(sub_82591960);
 ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL(sub_825A0FD0); ORIGINAL(sub_825A3CD8);
-ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_825BF5A8); ORIGINAL(sub_8265AA28); ORIGINAL(sub_8265ACA0); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
+ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_825BF5A8); ORIGINAL(sub_8265AA28); ORIGINAL(sub_8265ACA0); ORIGINAL(sub_8256E210); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
 ORIGINAL(sub_8225D460); ORIGINAL(sub_82371D80); ORIGINAL(sub_8258CAE8); ORIGINAL(sub_8258CFE0);
 ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
 ORIGINAL(sub_8227CFC0); ORIGINAL(sub_8235E660); ORIGINAL(sub_8263C598); ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
@@ -1606,6 +1606,19 @@ static void DonorIds(PPCContext& ctx, uint8_t* base)      // (data, result, id, 
 }
 PPC_FUNC(sub_8265AA28) { DonorIds(ctx, base); __imp__sub_8265AA28(ctx, base); }
 PPC_FUNC(sub_8265ACA0) { DonorIds(ctx, base); __imp__sub_8265ACA0(ctx, base); }
+
+// The Replay Theater's list asks for a fighter's record by (list, line, side, member) and has no face for an added one: Armor
+// King stood there. It gets the donor's. The replay itself keeps and plays the added fighter.
+PPC_FUNC(sub_8256E210)
+{
+    __imp__sub_8256E210(ctx, base);
+    const uint32_t at = Record(base, ctx.r3.u32);
+    const Fighter* f = at ? ById(base, GRead32(base, at + kId)) : nullptr;
+    if (!f) return;
+    ctx.r3.u64 = f->donorId;
+    ctx.r4.u64 = 0;
+    __imp__sub_82276218(ctx, base);
+}
 
 // Customised costumes: set 12 of the save data, one file per id, 63 of them. An added fighter has none: it loads the file
 // of 62, a mob nobody can customise, and what is made of it (sub_82718930) goes by the donor.
