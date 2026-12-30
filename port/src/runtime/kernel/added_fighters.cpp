@@ -97,7 +97,7 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 bool g_registered = false;
@@ -149,6 +149,12 @@ void Load(uint8_t* base)
             if (added && v.quotes && (v.quotes | v.shout | v.shouts | v.effect | v.effects | v.name) < 1024) g_fighters.back().voice = v;
             continue;
         }
+        added_fighters::Giant g;
+        if (std::sscanf(line, " giant %f %f", &g.body, &g.height) == 2)
+        {
+            if (added && g.body > 1 && g.body <= 4 && g.height > 1900 && g.height <= 8000) g_fighters.back().giant = g;
+            continue;
+        }
         added_fighters::Prop p{};
         if (std::sscanf(line, " prop %u %31s %f %f", &p.bone, p.move, &p.x, &p.z) == 4)
         {
@@ -178,7 +184,7 @@ void Load(uint8_t* base)
         {
             added_fighters::Weapon::Point at;
             for (int n = 0; std::sscanf(line + used, " %u>%u%n", &at.number, &at.slot, &n) == 2; used += n) w.points.push_back(at);
-            if (added && w.bone < 50 && w.parent < 128 && g_fighters.back().weapons.size() < added_fighters::kMostWeapons) g_fighters.back().weapons.push_back(w);
+            if (added && w.bone < 50 && w.parent < 256 && g_fighters.back().weapons.size() < added_fighters::kMostWeapons) g_fighters.back().weapons.push_back(w);
             continue;
         }
         if (!std::strncmp(line, "rest ", 5))
@@ -520,6 +526,7 @@ static uint32_t Compute()
             for (const Weapon::Point& p : w.points) line += "," + std::to_string(p.number) + ">" + std::to_string(p.slot);
         }
         line += " " + std::to_string(f.rest);
+        if (f.giant.height > 0) line += " giant " + std::to_string(f.giant.body) + " " + std::to_string(f.giant.height);
         add(line.c_str(), line.size() + 1);
         for (const char* name : { ".moveset", ".motion", ".mvl", ".bon", ".mop", ".xml", ".havok.xml" })
             if (!file(Key(f.code + name))) std::fprintf(stderr, "[fighters] %s%s is not in the update archive\n", f.code.c_str(), name);
@@ -562,6 +569,19 @@ const std::vector<Weapon>* WeaponsOf(uint32_t id)
 {
     for (const Fighter& f : g_fighters)
         if (f.id == id) return &f.weapons;
+    return nullptr;
+}
+
+bool AnyGiants()
+{
+    static const bool any = std::any_of(g_fighters.begin(), g_fighters.end(), [](const Fighter& f) { return f.giant.height > 0; });
+    return any;
+}
+
+const Giant* GiantOf(uint32_t id)
+{
+    for (const Fighter& f : g_fighters)
+        if (f.id == id) return f.giant.height > 0 ? &f.giant : nullptr;
     return nullptr;
 }
 
@@ -802,8 +822,12 @@ private:
 
 PPC_FUNC(sub_822FAF50)                                    // the 8 bodies the fighters push each other apart with
 {
-    const Lent lent(base, { ctx.r3.u32 });
-    __imp__sub_822FAF50(ctx, base);
+    const uint32_t player = ctx.r3.u32;
+    {
+        const Lent lent(base, { player });
+        __imp__sub_822FAF50(ctx, base);
+    }
+    added_fighters::GrowBodies(base, player, true);
 }
 
 // The 14 bodies an attack has to meet, for a fighter and those chained to it (+168): from one table on its feet, from
@@ -816,6 +840,8 @@ PPC_FUNC(sub_822FB4F8)
         for (uint32_t p = player, n = 0; p && n < 4; p = GRead32(base, p + 168), ++n) lent.Add(p);
         __imp__sub_822FB4F8(ctx, base);
     }
+    for (uint32_t p = player, n = 0; p && n < 4; p = GRead32(base, p + 176) & 0x40000000 ? GRead32(base, p + 168) : 0, ++n)
+        added_fighters::GrowBodies(base, p, false);
     static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
     if (!trace) return;
     const Fighter* f = ById(base, GRead32(base, player + 84));

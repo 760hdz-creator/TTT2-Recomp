@@ -15,7 +15,7 @@
 // What both remember from frame to frame is in the game's own memory, on a page that every update writes, so a rewind
 // (rollback.cpp) puts it back. It was the program's own: after a rewind in an intro the shot eased on from another place,
 // and the game keeps for the fighters which of them the camera sees (MEASURED 2026-12-29, the rewind self-test in Arcade).
-#include "added_fighters.h"
+#include "added_fighters_space.h"
 #include "kernel_shared.h"
 #include <algorithm>
 #include <cmath>
@@ -31,13 +31,14 @@ extern "C" PPC_FUNC(__imp__sub_822EB118);
 extern "C" PPC_FUNC(__imp__sub_8230DAB8);
 extern "C" PPC_FUNC(__imp__sub_82545458);
 
+using namespace added_fighters;
+
 namespace {
 
 constexpr uint32_t kId = 84, kFloor = 72, kOutOfPlay = 132, kPartner = 172, kFrame = 212, kMove = 280, kSignal = 500, kAlone = 1012;
 constexpr uint32_t kHead = 2176 + 24 * 8;                 // of the 14 bodies an attack has to meet (hitboxes.cpp)
 constexpr uint32_t kEye = 304, kTarget = 320, kFov = 360, kPlaying = 400, kCameraFrame = 404, kCameraPlayer = 444;
 constexpr float kManHead = 1620;                          // mm over the floor: where the game's shots expect a head
-constexpr float kWide = 16.f / 9;
 
 bool Trace()
 {
@@ -51,9 +52,6 @@ int Shots()                                               // test switch: 1 the 
     return bits;
 }
 
-float GetF(uint8_t* base, uint32_t at) { const uint32_t v = GRead32(base, at); float f; std::memcpy(&f, &v, 4); return f; }
-void PutF(uint8_t* base, uint32_t at, float f) { uint32_t v; std::memcpy(&v, &f, 4); GWrite32(base, at, v); }
-
 std::string_view MoveName(uint8_t* base, uint32_t player)
 {
     const uint32_t move = GRead32(base, player + kMove), name = move ? GRead32(base, move) : 0;
@@ -62,19 +60,6 @@ std::string_view MoveName(uint8_t* base, uint32_t player)
     return { s, strnlen(s, 64) };
 }
 bool Contains(std::string_view name, std::string_view part) { return name.find(part) != std::string_view::npos; }
-
-struct V
-{
-    float x, y, z;
-    V operator+(const V& o) const { return { x + o.x, y + o.y, z + o.z }; }
-    V operator-(const V& o) const { return { x - o.x, y - o.y, z - o.z }; }
-    V operator*(float k) const { return { x * k, y * k, z * k }; }
-    float Dot(const V& o) const { return x * o.x + y * o.y + z * o.z; }
-    float Size() const { return std::sqrt(Dot(*this)); }
-    bool Finite() const { return std::isfinite(x) && std::isfinite(y) && std::isfinite(z); }
-};
-V Get(uint8_t* base, uint32_t at) { return { GetF(base, at), GetF(base, at + 4), GetF(base, at + 8) }; }
-void Put(uint8_t* base, uint32_t at, const V& v) { PutF(base, at, v.x); PutF(base, at + 4, v.y); PutF(base, at + 8, v.z); }
 
 // ---- what is remembered ------------------------------------------------------------------------
 enum Scene : uint32_t { kNone, kWin, kIntro };
@@ -150,30 +135,6 @@ Scene Films(std::string_view name, bool alone)
     return kNone;
 }
 
-// The shot turned until `head` is at most `away` radians from its middle, and inside the middle of the picture.
-void Keep(const V& eye, V& target, const V& head, float fov)
-{
-    constexpr float away = .2f, across = .45f, up = .5f;  // of half the width and half the height
-    const V to = head - eye;
-    const float reach = (target - eye).Size(), far = to.Size();
-    if (!(reach > 1) || !(far > 1)) return;
-    V look = (target - eye) * (1 / reach);
-    const float angle = std::acos(std::clamp(look.Dot(to) / far, -1.f, 1.f));
-    if (angle > away && angle < 3.1f)
-        look = look * (std::sin(away) / std::sin(angle)) + to * (std::sin(angle - away) / std::sin(angle) / far);
-    const float flat = std::hypot(look.x, look.z), z = to.Dot(look);
-    if (fov > 1 && fov < 170 && flat > .2f && z > 1)
-    {
-        const V right{ -look.z / flat, 0, look.x / flat };
-        const V above{ right.y * look.z - right.z * look.y, right.z * look.x - right.x * look.z, right.x * look.y - right.y * look.x };
-        const float w = z * std::tan(fov * 3.14159265f / 360), h = w / kWide;
-        const float x = to.Dot(right) / w, y = to.Dot(above) / h;
-        const V along = to - right * (std::clamp(x, -across, across) * w) - above * (std::clamp(y, -up, up) * h);
-        if ((std::fabs(x) > across || std::fabs(y) > up) && along.Size() > 1) look = along * (1 / along.Size());
-    }
-    target = eye + look * reach;
-}
-
 void Follow(uint8_t* base, uint32_t camera)
 {
     Memory* const m = Remembered(base);
@@ -226,7 +187,7 @@ void Follow(uint8_t* base, uint32_t camera)
     const float fov = GetF(base, camera + kFov);
     V eye = s.eye + (s.head - place), target = s.target + (s.head - place);
     if (!s.eye.Finite() || !s.target.Finite()) return;
-    Keep(eye, target, head, fov);
+    Keep(eye, target, head, fov, .5f);
     if (Trace() && (starts || frame % 20 == 0))
         std::fprintf(stderr, "[fighters] shot %.*s frame %u fov %.0f: place %.0f %.0f %.0f head %.0f %.0f %.0f eye %.0f %.0f %.0f target %.0f %.0f %.0f -> eye %.0f %.0f %.0f target %.0f %.0f %.0f\n",
                      int(name.size()), name.data(), frame, fov, place.x, place.y, place.z, head.x, head.y, head.z, s.eye.x, s.eye.y, s.eye.z,
@@ -235,6 +196,33 @@ void Follow(uint8_t* base, uint32_t camera)
     Put(base, camera + kEye, eye);
     Put(base, camera + kTarget, target);
     s.moved = 1;
+}
+}
+
+namespace added_fighters {
+
+// The shot turned until `head` is at most `away` radians from its middle, and inside the middle of the picture.
+void Keep(const V& eye, V& target, const V& head, float fov, float up)
+{
+    constexpr float away = .2f, across = .45f;             // of half the width; `up`: of half the height
+    const V to = head - eye;
+    const float reach = (target - eye).Size(), far = to.Size();
+    if (!(reach > 1) || !(far > 1)) return;
+    V look = (target - eye) * (1 / reach);
+    const float angle = std::acos(std::clamp(look.Dot(to) / far, -1.f, 1.f));
+    if (angle > away && angle < 3.1f)
+        look = look * (std::sin(away) / std::sin(angle)) + to * (std::sin(angle - away) / std::sin(angle) / far);
+    const float flat = std::hypot(look.x, look.z), z = to.Dot(look);
+    if (fov > 1 && fov < 170 && flat > .2f && z > 1)
+    {
+        const V right{ -look.z / flat, 0, look.x / flat };
+        const V above{ right.y * look.z - right.z * look.y, right.z * look.x - right.x * look.z, right.x * look.y - right.y * look.x };
+        const float w = z * std::tan(fov * 3.14159265f / 360), h = w / (16.f / 9);
+        const float x = to.Dot(right) / w, y = to.Dot(above) / h;
+        const V along = to - right * (std::clamp(x, -across, across) * w) - above * (std::clamp(y, -up, up) * h);
+        if ((std::fabs(x) > across || std::fabs(y) > up) && along.Size() > 1) look = along * (1 / along.Size());
+    }
+    target = eye + look * reach;
 }
 }
 
@@ -254,6 +242,7 @@ PPC_FUNC(sub_8230DAB8)                                    // a requirement: ({id
 PPC_FUNC(sub_82545458)
 {
     const uint32_t camera = ctx.r3.u32;
+    if (GiantShot(base, camera, false)) { __imp__sub_82545458(ctx, base); GiantShot(base, camera, true); return; }
     Memory* const m = added_fighters::Active() ? Remembered(base) : nullptr;
     if (Shot* const s = m ? ShotOf(*m, camera) : nullptr; s && s->moved)
     {

@@ -24,4 +24,11 @@ bool AnyWeapons();                                          // some fighter has 
 const std::vector<Weapon>* WeaponsOf(uint32_t id);
 uint32_t RestSummons(uint32_t id);                          // the summons that stay out, a bit each
 void MoveProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
+// One much taller than the game's fighters (added_fighters_giant.cpp): how many times a man's size, and how high the
+// camera has to see over its feet (mm).
+struct Giant { float body = 1, height = 0; };
+const Giant* GiantOf(uint32_t id);                          // null: none
+bool AnyGiants();
+void GrowBodies(uint8_t* base, uint32_t player, bool push); // after the game sized them: the 14 hit ones, or the 8 that push
+bool GiantShot(uint8_t* base, uint32_t camera, bool ran);   // around a camera animation's frame; false: not a giant's
 }
