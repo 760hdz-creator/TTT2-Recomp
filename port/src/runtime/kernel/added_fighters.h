@@ -24,6 +24,7 @@ bool AnyWeapons();                                          // some fighter has 
 const std::vector<Weapon>* WeaponsOf(uint32_t id);
 uint32_t RestSummons(uint32_t id);                          // the summons that stay out, a bit each
 void MoveProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
+void ArcProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);   // added_fighters_arcs.cpp
 // One much taller than the game's fighters (added_fighters_giant.cpp): how many times a man's size, and how high the
 // camera has to see over its feet (mm).
 struct Giant { float body = 1, height = 0; };

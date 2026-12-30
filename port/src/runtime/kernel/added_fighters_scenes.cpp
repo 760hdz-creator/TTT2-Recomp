@@ -228,7 +228,12 @@ void Keep(const V& eye, V& target, const V& head, float fov, float up)
 
 PPC_FUNC(sub_822EB118)                                    // a move property: (player, {id, value}, pass)
 {
-    if (added_fighters::Active()) added_fighters::MoveProperty(base, ctx.r3.u32, GRead32(base, ctx.r4.u32), GRead32(base, ctx.r4.u32 + 4), ctx.r5.u32);
+    if (added_fighters::Active())
+    {
+        const uint32_t id = GRead32(base, ctx.r4.u32), value = GRead32(base, ctx.r4.u32 + 4);
+        added_fighters::MoveProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);
+        added_fighters::ArcProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);
+    }
     if (GRead32(base, ctx.r4.u32) == 0x80A2 && Hold(base, ctx.r3.u32, GRead32(base, ctx.r4.u32 + 4))) return;
     __imp__sub_822EB118(ctx, base);
 }
