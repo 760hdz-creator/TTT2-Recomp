@@ -40,6 +40,7 @@
 #include "save_store.h"
 #include "ultimate_online.h"
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -104,10 +105,11 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; uint32_t donorRow = 0; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 bool g_registered = false;
+std::atomic<bool> g_gauges{ false };                      // some fighter has a gauge (asked by the renderer too)
 
 // A file's key: CRC-32 with the register starting at zero.
 uint32_t Key(const std::string& name)
@@ -160,6 +162,12 @@ void Load(uint8_t* base)
         if (std::sscanf(line, " giant %f %f", &g.body, &g.height) == 2)
         {
             if (added && g.body > 1 && g.body <= 4 && g.height > 1900 && g.height <= 8000) g_fighters.back().giant = g;
+            continue;
+        }
+        added_fighters::GaugeRule r;
+        if (std::sscanf(line, " gauge %d %d %d %d %d %d %d", &r.most, &r.stock, &r.gain[0], &r.gain[1], &r.gain[2], &r.gain[3], &r.sound) >= 6)
+        {
+            if (added && r.stock > 0 && r.most >= r.stock && r.most <= 100000) g_fighters.back().gauge = r;
             continue;
         }
         added_fighters::Prop p{};
@@ -303,6 +311,7 @@ const std::vector<Fighter>& All(uint8_t* base)
             std::fprintf(stderr, "[fighters] %s: id %u, motion row %u, donor %s\n", f.code.c_str(), f.id, f.row, f.donor.c_str());
         }
         BuildGrid(base);
+        g_gauges = std::any_of(g_fighters.begin(), g_fighters.end(), [](const Fighter& f) { return f.gauge.most > 0; });
     });
     return g_fighters;
 }
@@ -542,6 +551,8 @@ static uint32_t Compute()
         }
         line += " " + std::to_string(f.rest);
         if (f.giant.height > 0) line += " giant " + std::to_string(f.giant.body) + " " + std::to_string(f.giant.height);
+        if (f.gauge.most)
+            for (const int v : { f.gauge.most, f.gauge.stock, f.gauge.gain[0], f.gauge.gain[1], f.gauge.gain[2], f.gauge.gain[3] }) line += " " + std::to_string(v);
         add(line.c_str(), line.size() + 1);
         for (const char* name : { ".moveset", ".motion", ".mvl", ".bon", ".mop", ".xml", ".havok.xml" })
             if (!file(Key(f.code + name))) std::fprintf(stderr, "[fighters] %s%s is not in the update archive\n", f.code.c_str(), name);
@@ -598,6 +609,29 @@ const Giant* GiantOf(uint32_t id)
     for (const Fighter& f : g_fighters)
         if (f.id == id) return f.giant.height > 0 ? &f.giant : nullptr;
     return nullptr;
+}
+
+bool AnyGauges() { return g_gauges; }
+
+const GaugeRule* GaugeOf(uint32_t id)
+{
+    for (const Fighter& f : g_fighters)
+        if (f.id == id) return f.gauge.most ? &f.gauge : nullptr;
+    return nullptr;
+}
+
+const GaugeRule* GaugeOf(const std::string& code)
+{
+    for (const Fighter& f : g_fighters)
+        if (f.code == code) return f.gauge.most ? &f.gauge : nullptr;
+    return nullptr;
+}
+
+std::string CodeOf(uint32_t id)
+{
+    for (const Fighter& f : g_fighters)
+        if (f.id == id) return f.code;
+    return {};
 }
 
 uint32_t RestSummons(uint32_t id)

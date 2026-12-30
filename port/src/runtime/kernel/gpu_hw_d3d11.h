@@ -24,6 +24,7 @@
 #include "button_prompts.h"
 #include "voice_chat.h"
 #include "toast.h"
+#include "added_fighters_gauge.h"
 #include "practice_training.h"
 #include "lounge_view.h"
 #include "lounge_native.h"
@@ -2065,7 +2066,7 @@ public:
             Check(dxgi->GetAdapter(&adapter), "GetAdapter");
             Check(adapter->GetParent(IID_PPV_ARGS(&factory)), "GetFactory2");
             RECT rc{};
-            GetClientRect(w, &rc);
+            BufferRect(w, rc);
             DXGI_SWAP_CHAIN_DESC1 d{};
             d.Width = std::max<LONG>(1, rc.right - rc.left); d.Height = std::max<LONG>(1, rc.bottom - rc.top);
             d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1;
@@ -2924,13 +2925,21 @@ private:
         }
         exclusive_ = fs != FALSE;
         RECT rc{};
-        GetClientRect(w, &rc);
+        BufferRect(w, rc);
         const UINT cw = std::max<LONG>(1, rc.right - rc.left), ch = std::max<LONG>(1, rc.bottom - rc.top);
         if (cw != bufW_ || ch != bufH_ || resizeNeeded_)
         {
             resizeNeeded_ = false;
             ResizeSwapBuffers(cw, ch);
         }
+    }
+    // The window's inside. TEST ONLY: TTT2_TEST_BUFFER=1 gives a minimized window, which has none, 1280 x 720,
+    // so that TTT2_LOUNGE_SHOT has a picture to write.
+    static void BufferRect(HWND w, RECT& rc)
+    {
+        static const bool test = [] { const char* e = std::getenv("TTT2_TEST_BUFFER"); return e && *e == '1'; }();
+        GetClientRect(w, &rc);
+        if (test && IsIconic(w)) rc = { 0, 0, 1280, 720 };
     }
     void ResizeSwapBuffers(UINT cw, UINT ch)
     {
@@ -3799,7 +3808,17 @@ private:
             cb.params[2] = float(std::min(fpsShown_, 999u));
             PostPass(fpsPs_.Get(), nullptr, rtv, D3D11_VIEWPORT{ vp.TopLeftX + cell * 2, vp.TopLeftY + cell * 2, cell * 13, cell * 7, 0, 1 }, cb);
         }
+        const bool gauge = fighter_gauge::Draw(device_.Get(), context_.Get(), rtv, vp);
+        if (gauge)                                      // back to this function's own passes
+        {
+            context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+            context_->RSSetState(raster_.Get());
+            context_->IASetInputLayout(nullptr);
+            context_->VSSetShader(presentVs_.Get(), nullptr, 0);
+            context_->PSSetSamplers(0, 2, smp);
+        }
         DrawPracticePanels(rtv, vp, cb);
+        if (gauge) lounge_native::ShotOf(device_.Get(), context_.Get(), rtv, vp);
         DrawLounge(rtv, vp, cb);
         DrawFriendsGame(rtv, vp, cb);
         DrawToast(rtv, vp, cb);

@@ -242,6 +242,7 @@ PPC_FUNC(sub_822CDD98)                                    // sets a round, a mat
 {
     if (added_fighters::Active() && added_fighters::AnyWeapons() && State() && ctx.r3.u32 != kSituationReplay)
         for (uint32_t i = 0; i < kPlayers; ++i) GWrite32(base, State() + 8 * i, 0);
+    if (added_fighters::Active()) added_fighters::GaugeSituation(base, ctx.r3.u32);
     __imp__sub_822CDD98(ctx, base);
 }
 

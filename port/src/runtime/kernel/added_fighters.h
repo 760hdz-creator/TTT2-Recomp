@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 // Fighters past the game's own roster (added_fighters.cpp).
 namespace added_fighters {
@@ -30,6 +31,15 @@ void ArcProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, ui
 struct Giant { float body = 1, height = 0; };
 const Giant* GiantOf(uint32_t id);                          // null: none
 bool AnyGiants();
+// One with a gauge (added_fighters_gauge.cpp): the most it holds, a stock, what damage gives in percent, a full one's sound (-1: none).
+struct GaugeRule { int most = 0, stock = 0, gain[4] = {}, sound = -1; };
+bool AnyGauges();
+const GaugeRule* GaugeOf(uint32_t id);                      // null: none
+const GaugeRule* GaugeOf(const std::string& code);
+std::string CodeOf(uint32_t id);
+void GaugeProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
+bool GaugeTest(uint8_t* base, uint32_t player, uint32_t kind, uint32_t value, bool& holds);
+void GaugeSituation(uint8_t* base, uint32_t which);
 void GrowBodies(uint8_t* base, uint32_t player, bool push); // after the game sized them: the 14 hit ones, or the 8 that push
 bool GiantShot(uint8_t* base, uint32_t camera, bool ran);   // around a camera animation's frame; false: not a giant's
 }

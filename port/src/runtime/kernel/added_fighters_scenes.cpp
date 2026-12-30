@@ -233,6 +233,7 @@ PPC_FUNC(sub_822EB118)                                    // a move property: (p
         const uint32_t id = GRead32(base, ctx.r4.u32), value = GRead32(base, ctx.r4.u32 + 4);
         added_fighters::MoveProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);
         added_fighters::ArcProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);
+        added_fighters::GaugeProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);
     }
     if (GRead32(base, ctx.r4.u32) == 0x80A2 && Hold(base, ctx.r3.u32, GRead32(base, ctx.r4.u32 + 4))) return;
     __imp__sub_822EB118(ctx, base);
@@ -240,7 +241,12 @@ PPC_FUNC(sub_822EB118)                                    // a move property: (p
 
 PPC_FUNC(sub_8230DAB8)                                    // a requirement: ({id, value}, player, ..)
 {
-    if (added_fighters::Active()) GiveOwed(base, GRead32(base, ctx.r3.u32) == 313);
+    if (added_fighters::Active())
+    {
+        GiveOwed(base, GRead32(base, ctx.r3.u32) == 313);
+        bool holds = false;
+        if (added_fighters::GaugeTest(base, ctx.r4.u32, GRead32(base, ctx.r3.u32), GRead32(base, ctx.r3.u32 + 4), holds)) { ctx.r3.u64 = holds; return; }
+    }
     __imp__sub_8230DAB8(ctx, base);
 }
 
