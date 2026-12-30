@@ -1,4 +1,5 @@
 // Memory-management kernel imports (real implementations).
+#include "added_fighters.h"
 #include "kernel_shared.h"
 #include <windows.h>
 #include "guest_heap.h"
@@ -129,6 +130,30 @@ PPC_FUNC(sub_82A68C60)
         std::fprintf(stderr, "[heap] the game's medium heap: %.2f MB (the console's 15.50 MB)\n", medium / 1048576.0);
     }
     __imp__sub_82A68C60(ctx, base);
+}
+
+// The vertices the CPU skins (diag_hooks.cpp) come from one block of 18 MB for every model of a match, fighters and stage
+// alike (sub_82566348 -> here, r3 = its size, r4 = how many entries), cut from a pool of 68.6 MB (sub_82AD4488, r3).
+// Added fighters have two to four times the vertices of the game's own. MEASURED 2026-12-29: at 7 MB a fighter the models
+// loaded last were not drawn, with no error anywhere - the second fighter, or the stage's floor and houses. 48 MB is
+// room for four such fighters and a stage. The physical addresses past the console's use are free. Only with added
+// fighters.
+constexpr uint32_t kSkinSource = 0x01200000u, kSkinSourceMore = 30u << 20;
+extern "C" PPC_FUNC(__imp__sub_82AC3C38);
+PPC_FUNC(sub_82AC3C38)
+{
+    if (ctx.r3.u32 == kSkinSource && added_fighters::Installed())
+    {
+        ctx.r3.u32 += kSkinSourceMore;
+        std::fprintf(stderr, "[heap] room for the models' vertices: %u MB (the console's 18 MB), for the added fighters\n", ctx.r3.u32 >> 20);
+    }
+    __imp__sub_82AC3C38(ctx, base);
+}
+extern "C" PPC_FUNC(__imp__sub_82AD4488);
+PPC_FUNC(sub_82AD4488)
+{
+    if (added_fighters::Installed()) ctx.r3.u32 += kSkinSourceMore;
+    __imp__sub_82AD4488(ctx, base);
 }
 
 // NtFreeVirtualMemory(r3=PVOID* BaseAddress, r4=PSIZE_T RegionSize, r5=FreeType) -> honor best-effort.

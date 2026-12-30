@@ -1,6 +1,8 @@
 // Added fighters: roster places past the game's own 59. <game>\added-fighters.txt names them, one a line:
 //     <code> <donor code> [<sex>]       # three letters each; sex 1 = female, 2 = male (none: the donor's)
 //     colour <n> <r g b> <r g b>        # of the fighter above: palette number n for player 1 and player 2, 0..1
+//     prop <bone> <move> <x> <z>        # an object of its model, shown while the move of that name plays, x to the
+//                                       # left and z ahead of the place the fighter stands in, mm (added_fighters_props.cpp)
 // and their files are in the archives under names of their own code (<code>.xml .nud .nut .bon .mop .havok.xml .motion
 // .moveset .mvl, costume parts as members of <code>/parts/<kind>). Without the file nothing changes.
 //
@@ -93,7 +95,7 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 bool g_registered = false;
@@ -145,6 +147,12 @@ void Load(uint8_t* base)
             if (added && v.quotes && (v.quotes | v.shout | v.shouts | v.effect | v.effects | v.name) < 1024) g_fighters.back().voice = v;
             continue;
         }
+        added_fighters::Prop p{};
+        if (std::sscanf(line, " prop %u %31s %f %f", &p.bone, p.move, &p.x, &p.z) == 4)
+        {
+            if (added && p.bone < 512 && g_fighters.back().props.size() < 64) g_fighters.back().props.push_back(p);
+            continue;
+        }
         added = false;
         if (g_fighters.size() == std::size(kRows)) break;
         char code[8] = {}, donor[8] = {};
@@ -159,7 +167,7 @@ void Load(uint8_t* base)
             if (GRead32(base, kRecords + kRecordSize * r) == uint32_t(from) && GRead32(base, kRecords + kRecordSize * r + kInUse) == 1)
                 record = r;
         const uint32_t k = uint32_t(g_fighters.size());
-        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), sex, {}, {} };
+        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), sex, {}, {}, {} };
         if (record == kRecordCount || !n.records || !n.codeString) continue;
         for (uint32_t s = 0; s < kSlots; ++s)
         {
@@ -415,6 +423,13 @@ void Answer(PPCContext& ctx, uint8_t* base, const Fighter* f, PPCFunc* original)
 
 bool Active() { return !g_fighters.empty(); }
 
+bool Installed()
+{
+    FILE* f = std::fopen((std::string(GameFilesRoot()) + "/added-fighters.txt").c_str(), "r");
+    if (f) std::fclose(f);
+    return f != nullptr;
+}
+
 // Two PCs compute the same fight only with the same fighters under the same ids, the same files behind them and the same
 // rules here (kRules: one more whenever a change in this file changes what happens in a fight). Looks, voices and pictures
 // do not count. The files are read as they are stored in the update archive: data100.ofs is chunks {size, tag, ..}, "ofsi"
@@ -478,6 +493,28 @@ uint32_t Fingerprint()
 }
 
 bool Has(uint8_t* base, uint32_t id) { return ById(base, id) || (t_pick && id == t_pick->donorId); }
+
+bool Props()
+{
+    static const bool any = std::any_of(g_fighters.begin(), g_fighters.end(), [](const Fighter& f) { return !f.props.empty(); });
+    return any;
+}
+
+bool IsPropBone(uint32_t bone)
+{
+    for (const Fighter& f : g_fighters)
+        for (const Prop& p : f.props)
+            if (p.bone == bone) return true;
+    return false;
+}
+
+const Prop* PropOf(uint32_t id, const char* move)
+{
+    for (const Fighter& f : g_fighters)
+        for (const Prop& p : f.props)
+            if (f.id == id && !std::strcmp(p.move, move)) return &p;
+    return nullptr;
+}
 
 } // namespace added_fighters
 

@@ -1,0 +1,108 @@
+// Objects of the added fighters' intros and win poses: a throne to sit on. They stand still, so they are part of the
+// fighter's own model, all of an object on one bone that nothing else is drawn with. A line of added-fighters.txt says
+// where it stands while a move plays (added_fighters.cpp: prop); in every other move it is not drawn.
+//
+// The game skins on the CPU: a job (diag_hooks.cpp) has two palettes of 64-byte matrices (+4, +8), the first bone in
+// them and how many (+12, +14 half words), its vertices (+20) and their number (+24). A vertex is 96 bytes, its four
+// bones at +64 and weights at +80. Here the object's bone gets its matrix just before the vertices are made. Nothing in
+// the fight's own memory changes, so replays and online matches do not see it.
+#include "added_fighters.h"
+#include "kernel_shared.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+
+namespace {
+constexpr uint32_t kFighterTable = 0x82E88878, kId = 84, kFloor = 72, kMove = 280, kVertex = 96;
+
+float GetF(uint8_t* base, uint32_t at) { const uint32_t v = GRead32(base, at); float f; std::memcpy(&f, &v, 4); return f; }
+void PutF(uint8_t* base, uint32_t at, float f) { uint32_t v; std::memcpy(&v, &f, 4); GWrite32(base, at, v); }
+
+// The object's bone all of a mesh's vertices hang on (its first and last tell); ~0: no object.
+uint32_t OnlyBone(uint8_t* base, uint32_t vertices, uint32_t count)
+{
+    const uint32_t bone = GRead32(base, vertices + 64);
+    if (!added_fighters::IsPropBone(bone)) return ~0u;
+    for (const uint32_t v : { vertices, vertices + (count - 1) * kVertex })
+        for (uint32_t i = 0; i < 4; ++i)
+            if (GRead32(base, v + 64 + 4 * i) != bone || GetF(base, v + 80 + 4 * i) != (i ? 0.f : 1.f)) return ~0u;
+    return bone;
+}
+
+struct Bones { uint32_t palette, first, count; };
+
+// The object a mesh is, and the fighter showing it now; false if the mesh is no object. `prop` null: not to be seen.
+bool Find(uint8_t* base, const Bones& b, uint32_t vertices, uint32_t count, uint32_t& bone, uint32_t& player, const added_fighters::Prop*& prop)
+{
+    if (!vertices || !count || !b.palette) return false;
+    bone = OnlyBone(base, vertices, count);
+    constexpr uint32_t kHips = 3;
+    if (bone < b.first || bone - b.first >= b.count || b.first > kHips) return false;
+    // Whose: a fighter whose move shows an object, near these hips (two of them may be in the match, and a tag partner
+    // waits out of sight beside the pose). The pose plays where the fighter's place is, unturned: the game puts both
+    // the intros and the win poses in the middle of their set.
+    const uint32_t hips = b.palette + 64 * (kHips - b.first);
+    const float hx = GetF(base, hips + 16) * 1000 + GetF(base, hips + 48), hz = GetF(base, hips + 24) * 1000 + GetF(base, hips + 56);
+    player = 0; prop = nullptr;
+    float best = 3000;
+    for (uint32_t i = 0; i < 4; ++i)
+    {
+        const uint32_t p = GRead32(base, kFighterTable + 4 * i), move = p ? GRead32(base, p + kMove) : 0, name = move ? GRead32(base, move) : 0;
+        const added_fighters::Prop* shown = name ? added_fighters::PropOf(GRead32(base, p + kId), reinterpret_cast<const char*>(base + name)) : nullptr;
+        if (!shown) continue;
+        const float d = std::hypot(GetF(base, p) + shown->x - hx, GetF(base, p + 8) + shown->z - hz);
+        if (d < best) { player = p; prop = shown; best = d; }
+    }
+    static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
+    static uint32_t last = 0;
+    const uint32_t move = prop ? GRead32(base, player + kMove) : 0;
+    if (trace && prop && last != move)
+    {
+        last = move;
+        std::fprintf(stderr, "[fighters] object for %08X in %s: place %.0f %.0f %.0f, hips %.0f %.0f, %.0f off\n", player, prop->move, GetF(base, player), GetF(base, player + kFloor),
+                     GetF(base, player + 8), hx, hz, best);
+    }
+    return true;
+}
+}
+
+void added_fighters::PlaceProp(uint8_t* base, uint32_t job)
+{
+    if (!Active() || !Props()) return;
+    const Bones b{ GRead32(base, job + 8), GRead16(base, job + 12), GRead16(base, job + 14) };
+    uint32_t bone, player;
+    const Prop* prop;
+    if (!Find(base, b, GRead32(base, job + 20), GRead32(base, job + 24), bone, player, prop)) return;
+    float m[16] = {};
+    if (prop)
+    {
+        m[0] = m[5] = m[10] = m[15] = 1;
+        m[12] = GetF(base, player) + prop->x;
+        m[13] = GetF(base, player + kFloor);
+        m[14] = GetF(base, player + 8) + prop->z;
+    }
+    for (const uint32_t at : { GRead32(base, job + 4), b.palette })
+        for (uint32_t i = 0; at && i < 16; ++i) PutF(base, at + 64 * (bone - b.first) + 4 * i, m[i]);
+}
+
+// Draws one mesh of a model (r3; +8 its vertices from the model's +132, +12 their number, r5 +32 the palette, +36 and
+// +38 its first bone and count) and returns the next one, 48 bytes on. A mesh it does not draw takes no room in the
+// skinned vertices' memory: an object nobody shows is left out here, in every pass.
+extern "C" PPC_FUNC(__imp__sub_82B038D8);
+PPC_FUNC(sub_82B038D8)
+{
+    if (added_fighters::Active() && added_fighters::Props() && ctx.r5.u32)
+    {
+        const uint32_t mesh = ctx.r3.u32, model = ctx.r4.u32, from = GRead32(base, model + 132), pose = ctx.r5.u32;
+        uint32_t bone, player;
+        const added_fighters::Prop* prop;
+        if (from && Find(base, { GRead32(base, pose + 32), GRead16(base, pose + 36), GRead16(base, pose + 38) }, from + GRead32(base, mesh + 8), GRead16(base, mesh + 12), bone, player, prop) && !prop)
+        {
+            ctx.r3.u64 = mesh + 48;
+            return;
+        }
+    }
+    __imp__sub_82B038D8(ctx, base);
+}

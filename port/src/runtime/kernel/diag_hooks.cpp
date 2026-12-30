@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 void DiagNameThread(const wchar_t* name);   // kernel_thread.cpp (TEST ONLY)
+#include "added_fighters.h"
 #include "kernel_shared.h"
 #include "guest_heap.h"
 #include "timeline.h"
@@ -237,6 +238,7 @@ void SkinCapture(PPCContext& ctx, uint8_t* base, uint32_t job, uint32_t kernelAd
         if (timeline::On()) timeline::Mark(timeline::SkinOut, '.', GRead32(base, ctx.r3.u32 + 16));   /* TEST ONLY */ \
         if (DiagSkin()) NoteSkinJob(ctx, base, #addr, stride, 0x##addr);                 \
         const uint32_t capJob = ctx.r3.u32;                                    \
+        added_fighters::PlaceProp(base, capJob);                               \
         __imp__sub_##addr(ctx, base);                                          \
         if (SkinCapturePath()) SkinCapture(ctx, base, capJob, 0x##addr, stride);        \
     }
@@ -306,6 +308,7 @@ PPC_FUNC(sub_82AD4780)                                // TEST ONLY (timeline.h: 
 }
 PPC_FUNC(sub_82AD46F0)
 {
+
     if (ctx.r3.u32 == 0x82E40580u) timeline::Mark(timeline::RingAlloc, '.', uint32_t(ctx.lr));   // TEST ONLY
     if (!DiagSkin()) { __imp__sub_82AD46F0(ctx, base); return; }
     const uint32_t tid = GetCurrentThreadId(), lr = uint32_t(ctx.lr);
