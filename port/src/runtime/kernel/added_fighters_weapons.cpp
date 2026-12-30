@@ -11,6 +11,10 @@
 //
 // The game functions used: sub_822AA998 (bones, number) -> a bone's record, sub_82397F60 (player) -> its bones.
 //
+// A thrown weapon that hits stays where it hit (Noctis's sword, which his warp takes back): the move a hit leads to asks with 0x822B
+// to hold every weapon farther than kThrown from its parent where it was drawn last, seen though put away, until the animation has
+// it nearer than that, everything is put away or kHoldFrames passed.
+//
 // Also here: 0x822A, "the move goes on from this frame of its animation" (the converter's own number).
 #include "added_fighters.h"
 #include "kernel_shared.h"
@@ -33,12 +37,13 @@ constexpr uint32_t kFrame = 212, kFrame2 = 240, kFrameF = 248, kFrameF2 = 252, k
 constexpr uint32_t kModelBones = 96, kPairsSampled = 15280, kPairsCount = 15284, kPairs = 16048, kMostChannels = 64;
 constexpr uint32_t kBoneRecords = 32, kRecordSize = 144, kWorld = 64;
 constexpr uint32_t kFirstBone = 800, kStill = 20, kFirstPoint = 850, kPoints = 4;       // from 800 + kStill on: never in an animation
-constexpr uint32_t kContinue = 0x822A, kSummon = 0x822E, kDismiss = 0x822F, kDismissAll = 16;
+constexpr uint32_t kContinue = 0x822A, kHold = 0x822B, kSummon = 0x822E, kDismiss = 0x822F, kDismissAll = 16;
 constexpr uint32_t kSituationReplay = 26;
 
-// The remembered state: per player {known, summons out}, per model {its address, weapons {record, bind, last}}.
-constexpr uint32_t kPage = 4096, kModels = 8, kWeaponSize = 4 + 64 + 64, kModelSize = 8 + added_fighters::kMostWeapons * kWeaponSize;
-constexpr uint32_t kModelsAt = 64, kNext = 32, kStateSize = kModelsAt + kModels * kModelSize;
+// The remembered state: per player {known, summons out} and {0x822B asked for}, {let go}, per model {its address, seen, weapons {record,
+// bind, last, frames held, where it is held in the world, its parent the frame before}}.
+constexpr uint32_t kPage = 4096, kModels = 8, kWeaponSize = 4 + 64 + 64 + 4 + 64 + 64, kModelSize = 8 + added_fighters::kMostWeapons * kWeaponSize;
+constexpr uint32_t kModelsAt = 96, kNext = 32, kHoldAsked = 40, kLetGo = 56, kStateSize = kModelsAt + kModels * kModelSize;
 
 uint32_t State()
 {
@@ -51,12 +56,30 @@ uint32_t State()
     return at;
 }
 
+constexpr float kThrown = 400;                          // mm
+constexpr uint32_t kHoldFrames = 120;
 struct Matrix { float m[16]; };
 float GetF(uint8_t* base, uint32_t at) { const uint32_t v = GRead32(base, at); float f; std::memcpy(&f, &v, 4); return f; }
 void PutF(uint8_t* base, uint32_t at, float f) { uint32_t v; std::memcpy(&v, &f, 4); GWrite32(base, at, v); }
 Matrix Get(uint8_t* base, uint32_t at) { Matrix r; for (uint32_t i = 0; i < 16; ++i) r.m[i] = GetF(base, at + 4 * i); return r; }
 void Put(uint8_t* base, uint32_t at, const Matrix& v) { for (uint32_t i = 0; i < 16; ++i) PutF(base, at + 4 * i, v.m[i]); }
 bool Trace() { static const bool on = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr; return on; }
+
+Matrix Times(const Matrix& a, const Matrix& b)
+{
+    Matrix r{};
+    for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) for (int k = 0; k < 4; ++k) r.m[4 * i + j] += a.m[4 * i + k] * b.m[4 * k + j];
+    return r;
+}
+Matrix Back(const Matrix& a)                              // of a turn and a move
+{
+    Matrix r{};
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) r.m[4 * i + j] = a.m[4 * j + i];
+    for (int j = 0; j < 3; ++j) for (int k = 0; k < 3; ++k) r.m[12 + j] -= a.m[12 + k] * r.m[4 * k + j];
+    r.m[15] = 1;
+    return r;
+}
+float Reach(const Matrix& a) { return std::sqrt(a.m[12] * a.m[12] + a.m[13] * a.m[13] + a.m[14] * a.m[14]); }
 
 uint32_t Ask(PPCFunc* f, const PPCContext& ctx, uint8_t* base, uint32_t a, uint32_t b = 0)
 {
@@ -113,18 +136,27 @@ void Pose(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t player,
     const uint32_t shown = out ? GRead32(base, out) : rest;
     const uint32_t pairs = GRead32(base, model + kPairsSampled) ? (std::min)(GRead32(base, model + kPairsCount), kMostChannels) / 2 : 0;
     const uint32_t bones = GRead32(base, model + kModelBones);
+    uint32_t asked = 0, letGo = 0;
+    for (uint32_t i = 0; i < kPlayers; ++i)
+        if (GRead32(base, kFighterTable + 4 * i) == player)
+        {
+            asked = GRead32(base, State() + kHoldAsked + 4 * i);
+            letGo = GRead32(base, State() + kLetGo + 4 * i);
+        }
+    const uint32_t before = GRead32(base, at + 4), records = GRead32(base, bones + kBoneRecords);
     uint32_t seen = 0;
     for (size_t w = 0; w < weapons.size(); ++w)
     {
         const Weapon& weapon = weapons[w];
         const uint32_t record = Ask(sub_822AA998, ctx, base, bones, kFirstBone + weapon.bone), mine = at + 8 + uint32_t(w) * kWeaponSize;
         if (!record) continue;
-        const uint32_t bind = mine + 4, last = mine + 68;
+        const uint32_t bind = mine + 4, last = mine + 68, held = mine + 132, world = held + 4, was = world + 64;
         // A record that is not as it was left belongs to a new model: how it was made is its bind.
         if (GRead32(base, mine) != record || std::memcmp(base + record, base + last, 64))
         {
             GWrite32(base, mine, record);
             std::memcpy(base + bind, base + record, 64);
+            GWrite32(base, held, 0);
         }
         Matrix local = Get(base, bind);
         if (weapon.bone < kStill && weapon.bone < pairs && !(rest && foreign))
@@ -136,7 +168,29 @@ void Pose(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t player,
                         2 * (x * y + z * q), 1 - 2 * (x * x + z * z), 2 * (y * z - x * q), 0,
                         2 * (x * z - y * q), 2 * (y * z + x * q), 1 - 2 * (x * x + y * y), 0, t[0], t[1], t[2], 1 } };
         }
-        const bool visible = weapon.summon < 0 || (weapon.summon < 32 && shown >> weapon.summon & 1);
+        bool visible = weapon.summon < 0 || (weapon.summon < 32 && shown >> weapon.summon & 1);
+        if (weapon.summon >= 0 && (visible || GRead32(base, held)))
+        {
+            Matrix parent = Get(base, records + kRecordSize * weapon.parent + kWorld);     // the frame before's
+            parent.m[3] = parent.m[7] = parent.m[11] = 0;
+            parent.m[15] = 1;
+            const Matrix drawn = Get(base, last);
+            if (letGo) GWrite32(base, held, 0);
+            else if (asked && before >> w & 1 && !GRead32(base, held) && Reach(drawn) > kThrown)
+            {
+                GWrite32(base, held, 1);
+                Put(base, world, Times(drawn, parent));
+                if (Trace()) std::fprintf(stderr, "[fighters] weapon %u of %08X stays where it hit, %.0f mm away\n", unsigned(w), player, Reach(drawn));
+            }
+            if (const uint32_t frames = GRead32(base, held))
+            {
+                const Matrix now = before >> w & 1 ? Times(Times(parent, Back(Get(base, was))), parent) : parent;    // moved on as it did
+                const Matrix there = Times(Get(base, world), Back(now));
+                if ((visible && Reach(local) < Reach(there)) || frames > kHoldFrames) GWrite32(base, held, 0);
+                else { GWrite32(base, held, frames + 1); local = there; visible = true; }
+            }
+            Put(base, was, parent);
+        }
         if (visible) seen |= 1u << w;
         else for (const int i : { 0, 1, 2, 4, 5, 6, 8, 9, 10 }) local.m[i] = 0;
         Put(base, record, local);
@@ -218,10 +272,19 @@ const std::vector<Weapon>* WeaponsFor(const PPCContext& ctx, uint8_t* base, uint
 }
 }
 
+// After an update of the fighters: what asked for a hold has been posed with.
+void added_fighters::HoldFrame(uint8_t* base)
+{
+    if (!AnyWeapons() || !State()) return;
+    for (uint32_t i = 0; i < kPlayers; ++i)
+        for (const uint32_t at : { State() + kHoldAsked + 4 * i, State() + kLetGo + 4 * i })
+            if (const uint32_t n = GRead32(base, at)) GWrite32(base, at, n - 1);
+}
+
 // A move property of an added fighter (sub_822EB118, added_fighters_scenes.cpp); each comes twice, pass 1 and pass 0.
 void added_fighters::MoveProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass)
 {
-    if (pass || (id != kContinue && id != kSummon && id != kDismiss) || !Has(base, GRead32(base, player + kId))) return;
+    if (pass || (id != kContinue && id != kSummon && id != kDismiss && id != kHold) || !Has(base, GRead32(base, player + kId))) return;
     if (id == kContinue)
     {
         if (int32_t(GRead32(base, player + kFrame)) >= int32_t(value)) return;
@@ -234,6 +297,8 @@ void added_fighters::MoveProperty(uint8_t* base, uint32_t player, uint32_t id, u
     }
     const uint32_t out = AnyWeapons() && State() ? OutAt(base, player) : 0;
     if (!out) return;
+    if (id == kHold) { GWrite32(base, State() + kHoldAsked + (out - 4 - State()) / 2, 2); return; }
+    if (id == kDismiss && value == kDismissAll) GWrite32(base, State() + kLetGo + (out - 4 - State()) / 2, 2);
     if (id == kDismiss && value == kDismissAll) GWrite32(base, out, RestSummons(GRead32(base, player + kId)));
     else if (value < 32) GWrite32(base, out, id == kSummon ? GRead32(base, out) | 1u << value : GRead32(base, out) & ~(1u << value));
 }
@@ -242,7 +307,7 @@ PPC_FUNC(sub_822CDD98)                                    // sets a round, a mat
 {
     if (added_fighters::Active() && added_fighters::AnyWeapons() && State() && ctx.r3.u32 != kSituationReplay)
         for (uint32_t i = 0; i < kPlayers; ++i) GWrite32(base, State() + 8 * i, 0);
-    if (added_fighters::Active()) added_fighters::GaugeSituation(base, ctx.r3.u32);
+    if (added_fighters::Active()) { added_fighters::GaugeSituation(base, ctx.r3.u32); added_fighters::WarpSituation(base); }
     __imp__sub_822CDD98(ctx, base);
 }
 

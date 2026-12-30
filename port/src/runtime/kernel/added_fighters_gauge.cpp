@@ -236,7 +236,10 @@ PPC_FUNC(sub_822D3580)                                    // an update of the fo
 {
     const PPCContext caller = ctx;
     __imp__sub_822D3580(ctx, base);
-    if (!caller.r3.u32 || !added_fighters::Active() || !added_fighters::AnyGauges() || !State()) return;
+    if (!caller.r3.u32 || !added_fighters::Active()) return;
+    added_fighters::WarpFrame(base);
+    added_fighters::HoldFrame(base);
+    if (!added_fighters::AnyGauges() || !State()) return;
     Frame(caller, base);
     g_updated = Now();
 }
@@ -246,6 +249,7 @@ PPC_FUNC(sub_822E2B40)
 {
     const uint32_t player = ctx.r3.u32;
     __imp__sub_822E2B40(ctx, base);
+    if (added_fighters::Active()) added_fighters::WarpColour(base, player);
     if (!added_fighters::Active() || !added_fighters::AnyGauges() || !State() || !RuleOf(base, player)) return;
     const int i = IndexOf(base, player);
     if (i < 0) return;

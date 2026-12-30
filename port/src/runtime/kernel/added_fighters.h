@@ -40,6 +40,12 @@ std::string CodeOf(uint32_t id);
 void GaugeProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
 bool GaugeTest(uint8_t* base, uint32_t player, uint32_t kind, uint32_t value, bool& holds);
 void GaugeSituation(uint8_t* base, uint32_t which);
+// A fighter's warps (added_fighters_warp.cpp).
+void WarpProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
+void WarpSituation(uint8_t* base);
+void WarpFrame(uint8_t* base);
+void WarpColour(uint8_t* base, uint32_t player);
+void HoldFrame(uint8_t* base);                              // thrown weapons (added_fighters_weapons.cpp)
 void GrowBodies(uint8_t* base, uint32_t player, bool push); // after the game sized them: the 14 hit ones, or the 8 that push
 bool GiantShot(uint8_t* base, uint32_t camera, bool ran);   // around a camera animation's frame; false: not a giant's
 }

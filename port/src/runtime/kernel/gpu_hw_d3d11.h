@@ -25,6 +25,7 @@
 #include "voice_chat.h"
 #include "toast.h"
 #include "added_fighters_gauge.h"
+#include "fighter_look.h"
 #include "practice_training.h"
 #include "lounge_view.h"
 #include "lounge_native.h"
@@ -60,6 +61,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <bitset>
 #include <set>     // TEST ONLY (p_diag35b)
 
 extern void (*g_gpuFrameNote)(const char*);   // gpu_render.cpp: the frame log (framelog.trigger)
@@ -1436,6 +1438,73 @@ public:
                           std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity());
         return GpuVsResult::Drawn;
     }
+    // A fighter in a warp (fighter_look.h): its draws carry the look in the colour the game draws it with. They get a variant
+    // of their pixel shader: an ordered dither of the game's pixels, the warp's light, lit edges (where the distance changes fast
+    // from pixel to pixel). False: nothing of it is drawn.
+    bool WarpLook(const uint32_t* regs, const std::vector<uint32_t>& psCode, ID3D11PixelShader*& ps)
+    {
+        const uint64_t key = Fnv(psCode.data(), psCode.size() * 4);
+        const auto known = warpPs_.find(key);
+        WarpPs& own = known != warpPs_.end() ? known->second : warpPs_[key];
+        if (known == warpPs_.end())                       // the constants its text reads: another's are left over from earlier draws
+        {
+            const std::string text = TranslatePixelShader(psCode).function;
+            for (size_t c = 0; (c = text.find("c[", c)) != std::string::npos; c += 2)
+                if (const int n = std::atoi(text.c_str() + c + 2); (c == 0 || !std::isalnum((unsigned char)text[c - 1])) && n >= 0 && n < 256) own.reads.set(size_t(n));
+        }
+        fighter_look::Look look;
+        int at = -1;
+        for (int i = 0; i < 256 && at < 0; ++i) if (own.reads[size_t(i)] && fighter_look::Marked(regs + 0x4400 + 4 * i, look)) at = i;
+        if (at < 0) return true;
+        if (fighter_look::Hidden(look)) return false;
+        if (!own.ps)
+        {
+            const PsTranslation t = TranslatePixelShader(psCode);
+            std::string hlsl = PixelShaderHlsl(t);
+            const size_t entry = hlsl.find("float4 main(PSIn input");
+            if (!t.unsupported.empty() || entry == std::string::npos) return true;
+            hlsl.replace(entry, 11, "float4 Own");
+            hlsl += std::string(R"(
+cbuffer WarpLook : register(b2) { float4 look; float4 lookScale; };
+)") + (t.writesDepth ? "float4 main(PSIn input, out float oDepth : SV_Depth) : SV_Target" : "float4 main(PSIn input) : SV_Target") + R"(
+{
+    float w = input.pos.w, slope = length(float2(ddx(w), ddy(w))) * lookScale.x / max(w, 1e-6);
+    float edge = smoothstep(0.002, 0.007, slope), lit = smoothstep(0.0003, 0.004, slope);
+    float4 c = Own(input)" + (t.writesDepth ? ", oDepth" : "") + R"();
+    static const float bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    uint2 p = uint2(input.pos.xy / lookScale.x) & 3;
+    if ((bayer[p.y * 4 + p.x] + 0.5) / 16 >= look.x && edge * look.z <= 0.5) discard;
+    float glow = look.y, l = saturate(dot(c.rgb, float3(0.299, 0.587, 0.114)) * 4);
+    float shade = 0.72 + 0.3 * sqrt(l) + 0.35 * lit;
+    float3 blue = float3(0.11, 0.17, 0.3) * shade + float3(0.09, 0.09, 0.07) * smoothstep(0.7, 1.0, l);
+    float3 dim = (look.w > 0 ? float3(0.08, 0.066, 0.2) : float3(0.105, 0.115, 0.155)) * shade, rgb;
+    if (look.w > 0 && glow < 0.5) rgb = lerp(c.rgb, c.rgb * float3(0.9, 0.8, 1.2) + float3(0.01, 0, 0.03), min(1, glow * 2.5));
+    else rgb = lerp(dim, blue, look.w > 0 ? glow * 2 - 1 : glow);
+    return float4(lerp(rgb, float3(0.22, 0.28, 0.36), edge * look.z), c.a);
+}
+)";
+            try
+            {
+                const auto code = Compile(hlsl, "ps_5_0", "ttt2 warp ps", D3DCOMPILE_SKIP_OPTIMIZATION);
+                Check(device_->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &own.ps), "CreateWarpPs");
+            }
+            catch (const std::exception& e) { std::fprintf(stderr, "[fighters] warp shader: %s\n", e.what()); fighter_look::g_active = false; return true; }
+        }
+        const float values[8] = { look.there / 255.f, look.glow / 255.f, look.rim / 255.f, look.appearing ? 1.f : 0.f, scale_, 0, 0, 0 };
+        if (!warpCb_)
+        {
+            const CD3D11_BUFFER_DESC d(sizeof(values), D3D11_BIND_CONSTANT_BUFFER, D3D11_USAGE_DYNAMIC, D3D11_CPU_ACCESS_WRITE);
+            Check(device_->CreateBuffer(&d, nullptr, &warpCb_), "CreateWarpCb");
+        }
+        Upload(warpCb_.Get(), values, sizeof(values));
+        context_->PSSetConstantBuffers(2, 1, warpCb_.GetAddressOf());
+        ps = own.ps.Get();
+        return true;
+    }
+    struct WarpPs { ComPtr<ID3D11PixelShader> ps; std::bitset<256> reads; };
+    std::unordered_map<uint64_t, WarpPs> warpPs_;        // by the hash of the game's own
+    ComPtr<ID3D11Buffer> warpCb_;
+
 
     // Shared tail of both vertex paths (vertex input already bound): pixel-shader constants,
     // textures and samplers, output merger, viewport, scissor, rasterizer state, the draw.
@@ -1444,6 +1513,7 @@ public:
                            uint32_t textureSlots, ColorSurface& color, const DrawState& st,
                            UINT indexCount, UINT firstIndex, INT baseVertex, float reachX, float reachY)
     {
+        if (fighter_look::g_active.load(std::memory_order_relaxed) && st.zEnable && !WarpLook(regs, psCode, ps)) return;     // vanished
         // The mushroom and the hitboxes: a draw into the fight's scene brings the frame's own view matrix.
         if ((mushroom::On() || hitboxes::On()) && st.colorBase == kSceneColor && st.depthBase == kSceneDepth && st.zEnable && st.writeMask && !sceneDue_)
             if ((sceneDue_ = scene_view::Match(regs + 0x4000, sceneView_)))
