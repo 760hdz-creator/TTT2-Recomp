@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 // Fighters past the game's own roster (added_fighters.cpp).
@@ -13,11 +14,19 @@ void SideIds(uint8_t* base, uint32_t at, uint32_t side);    // the ids of a side
 // One that stands (hand 0) at x z, or one held: at each key's frame of the move, the object's space to the model's bind pose
 // (rows x y z and place, a row vector times them), from where the hand bone carries it.
 struct PropKey { int32_t frame; float m[12]; };
-struct Prop { uint32_t bone; char move[32]; float x, z; uint32_t hand; std::vector<PropKey> keys; };
+// One that moves by itself (a dog): for each frame of the move, each of its own joints' matrix, in the same form, from its
+// bind pose to the place the fighter stands in.
+struct PropClip { uint32_t joints = 0, frames = 0; std::vector<float> m; };
+struct Prop { uint32_t bone; char move[32]; float x, z; uint32_t hand; std::vector<PropKey> keys; std::shared_ptr<const PropClip> clip; };
 bool Props();                                               // some fighter has one
 bool IsPropBone(uint32_t bone);
+bool IsPuppetBone(uint32_t bone);                           // an object that moves by itself
 const Prop* PropOf(uint32_t id, const char* move, uint32_t bone);   // on that bone, if a fighter shows it in the move
-void PlaceProp(uint8_t* base, uint32_t job);                // before a skinning job runs
+// Around a skinning job: before it an object gets its matrices; one that moves by itself also gets vertices and matrices of
+// its own, given back after it.
+struct PropJob { uint32_t job = 0, was[5] = {}, room = 0; };
+PropJob PlaceProp(uint8_t* base, uint32_t job);
+void PropDone(uint8_t* base, const PropJob& kept);
 // Weapons and what moves say of them (added_fighters_weapons.cpp).
 constexpr uint32_t kMostWeapons = 32;
 struct Weapon { struct Point { uint32_t number, slot; }; uint32_t bone, parent; int summon; std::vector<Point> points; };

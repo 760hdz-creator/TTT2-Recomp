@@ -4,6 +4,7 @@
 //     prop <bone> <move> <x> <z>        # an object of its model, shown while the move of that name plays, x to the
 //                                       # left and z ahead of the place the fighter stands in, mm (added_fighters_props.cpp)
 //                                       # (<bone>: the one in its file; the object's vertices carry the number / 1024 as second weight)
+//     puppet <bone> <move> <file>       # one that moves by itself, by a clip of fighters/<code>/ (ReadClip below)
 //     held <bone> <move> <hand bone>    # one the fighter holds, and how it lies in the hand from a frame of the move on:
 //     key <frame> <12 numbers>          # the object's space to the model's bind pose, four rows of three; between keys mixed
 // and their files are in the archives under names of their own code (<code>.xml .nud .nut .bon .mop .havok.xml .motion
@@ -47,6 +48,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <random>
 #include <initializer_list>
@@ -147,6 +149,33 @@ int FighterOf(const uint8_t* base, const std::string& code)
     return -1;
 }
 
+constexpr size_t kMostProps = 128;
+
+// A puppet's clip: "PUP1", how many joints, how many frames, then for each frame each joint's 12 numbers (added_fighters.h:
+// PropClip), little-endian. Its joints are numbered as the object's vertices name them, at most 64.
+std::shared_ptr<const added_fighters::PropClip> ReadClip(const std::string& code, const char* name)
+{
+    static std::map<std::string, std::shared_ptr<const added_fighters::PropClip>> read;       // (several moves play one)
+    const std::string path = std::string(GameFilesRoot()) + "/fighters/" + code + "/" + name;
+    const auto known = read.find(path);
+    if (known != read.end()) return known->second;
+    std::shared_ptr<added_fighters::PropClip> clip;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb"))
+    {
+        uint32_t head[3] = {};
+        if (std::fread(head, 4, 3, f) == 3 && head[0] == 0x31505550u && head[1] && head[1] <= 64 && head[2] && head[2] <= 3600)
+        {
+            clip = std::make_shared<added_fighters::PropClip>();
+            clip->joints = head[1];
+            clip->frames = head[2];
+            clip->m.resize(size_t(12) * head[1] * head[2]);
+            if (std::fread(clip->m.data(), 4, clip->m.size(), f) != clip->m.size()) clip = nullptr;
+        }
+        std::fclose(f);
+    }
+    return read[path] = clip;
+}
+
 void Load(uint8_t* base)
 {
     FILE* f = std::fopen((std::string(GameFilesRoot()) + "/added-fighters.txt").c_str(), "r");
@@ -183,12 +212,21 @@ void Load(uint8_t* base)
         added_fighters::Prop p{};
         if (std::sscanf(line, " prop %u %31s %f %f", &p.bone, p.move, &p.x, &p.z) == 4)
         {
-            if (added && p.bone < 512 && g_fighters.back().props.size() < 64) g_fighters.back().props.push_back(p);
+            if (added && p.bone < 512 && g_fighters.back().props.size() < kMostProps) g_fighters.back().props.push_back(p);
             continue;
         }
         if (std::sscanf(line, " held %u %31s %u", &p.bone, p.move, &p.hand) == 3)
         {
-            if (added && p.bone < 512 && p.hand && p.hand < 128 && g_fighters.back().props.size() < 64) g_fighters.back().props.push_back(p);
+            if (added && p.bone < 512 && p.hand && p.hand < 128 && g_fighters.back().props.size() < kMostProps) g_fighters.back().props.push_back(p);
+            continue;
+        }
+        char clip[64] = {};
+        if (std::sscanf(line, " puppet %u %31s %63s", &p.bone, p.move, clip) == 3)
+        {
+            if (!added || p.bone >= 512 || g_fighters.back().props.size() >= kMostProps || std::strpbrk(clip, "/\\:")) continue;
+            p.clip = ReadClip(g_fighters.back().code, clip);
+            if (p.clip) g_fighters.back().props.push_back(p);
+            else std::fprintf(stderr, "[fighters] clip not read: %s\n", clip);
             continue;
         }
         added_fighters::PropKey key;
@@ -598,6 +636,14 @@ bool IsPropBone(uint32_t bone)
     for (const Fighter& f : g_fighters)
         for (const Prop& p : f.props)
             if (p.bone == bone) return true;
+    return false;
+}
+
+bool IsPuppetBone(uint32_t bone)
+{
+    for (const Fighter& f : g_fighters)
+        for (const Prop& p : f.props)
+            if (p.bone == bone && p.clip) return true;
     return false;
 }
 

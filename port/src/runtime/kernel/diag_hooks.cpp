@@ -238,8 +238,9 @@ void SkinCapture(PPCContext& ctx, uint8_t* base, uint32_t job, uint32_t kernelAd
         if (timeline::On()) timeline::Mark(timeline::SkinOut, '.', GRead32(base, ctx.r3.u32 + 16));   /* TEST ONLY */ \
         if (DiagSkin()) NoteSkinJob(ctx, base, #addr, stride, 0x##addr);                 \
         const uint32_t capJob = ctx.r3.u32;                                    \
-        added_fighters::PlaceProp(base, capJob);                               \
+        const added_fighters::PropJob object = added_fighters::PlaceProp(base, capJob);  \
         __imp__sub_##addr(ctx, base);                                          \
+        if (object.job) added_fighters::PropDone(base, object);                \
         if (SkinCapturePath()) SkinCapture(ctx, base, capJob, 0x##addr, stride);        \
     }
 TTT2_SKIN_HOOK(82B10800, 64)
