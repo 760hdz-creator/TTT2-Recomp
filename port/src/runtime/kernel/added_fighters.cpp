@@ -202,14 +202,14 @@ void Load(uint8_t* base)
             }
             continue;
         }
-        // weapon <bone> <parent> <summon, -1: always seen> <point>slot> ..
+        // weapon <bone> <parent> <summon, -1: always seen> <point>slot> ..   (a bone counts from 800; below 0: one of the model's own, such as wings)
         added_fighters::Weapon w{};
         int used = 0;
-        if (std::sscanf(line, " weapon %u %u %d%n", &w.bone, &w.parent, &w.summon, &used) == 3)
+        if (std::sscanf(line, " weapon %d %u %d%n", reinterpret_cast<int*>(&w.bone), &w.parent, &w.summon, &used) == 3)
         {
             added_fighters::Weapon::Point at;
             for (int n = 0; std::sscanf(line + used, " %u>%u%n", &at.number, &at.slot, &n) == 2; used += n) w.points.push_back(at);
-            if (added && w.bone < 50 && w.parent < 256 && g_fighters.back().weapons.size() < added_fighters::kMostWeapons) g_fighters.back().weapons.push_back(w);
+            if (added && (w.bone < 50 || int(w.bone) >= -300 && int(w.bone) < 0) && w.parent < 256 && g_fighters.back().weapons.size() < added_fighters::kMostWeapons) g_fighters.back().weapons.push_back(w);
             continue;
         }
         if (!std::strncmp(line, "rest ", 5))
