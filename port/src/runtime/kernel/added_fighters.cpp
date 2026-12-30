@@ -66,7 +66,7 @@ ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL
 ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930);
 ORIGINAL(sub_825A3318); ORIGINAL(sub_825A2F08); ORIGINAL(sub_825A2DF8); ORIGINAL(sub_82591360); ORIGINAL(sub_82591960);
 ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL(sub_825A0FD0); ORIGINAL(sub_825A3CD8);
-ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
+ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_825BF5A8); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
 ORIGINAL(sub_8225D460); ORIGINAL(sub_82371D80); ORIGINAL(sub_8258CAE8); ORIGINAL(sub_8258CFE0);
 ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
 ORIGINAL(sub_8227CFC0); ORIGINAL(sub_8235E660); ORIGINAL(sub_8263C598); ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
@@ -109,6 +109,7 @@ struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
 struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
+thread_local const Fighter* t_next = nullptr;     // the one who gets a place in Team Battle's next fight (sub_825BF5A8)
 bool g_registered = false;
 std::atomic<bool> g_gauges{ false };                      // some fighter has a gauge (asked by the renderer too)
 
@@ -681,6 +682,7 @@ namespace { thread_local bool t_loading = false; }
 PPC_FUNC(sub_822762E0)
 {
     const uint32_t at = Record(base, ctx.r3.u32);
+    if (uint32_t(ctx.lr) == 0x825BF7F0) t_next = at ? ById(base, GRead32(base, at + kId)) : nullptr;
     if (!at) { __imp__sub_822762E0(ctx, base); return; }
     ctx.r3.u64 = t_loading && uint32_t(ctx.lr) == 0x82331B78 ? 0 : GRead32(base, at + kId);
 }
@@ -701,6 +703,7 @@ PPC_FUNC(sub_82276200)
 PPC_FUNC(sub_82276218)
 {
     if (t_pick && uint32_t(ctx.lr) == 0x8227DE5C && ctx.r3.u32 == t_pick->donorId) ctx.r3.u64 = t_pick->id;
+    if (t_next && uint32_t(ctx.lr) == 0x825BFDB8 && ctx.r3.u32 == 62) ctx.r3.u64 = t_next->id;
     if (const Fighter* f = ById(base, ctx.r3.u32)) ctx.r3.u64 = FirstRecord(*f) + (ctx.r4.u32 < kSlots ? ctx.r4.u32 : 0);
     else __imp__sub_82276218(ctx, base);
 }
@@ -1405,6 +1408,25 @@ PPC_FUNC(sub_82658188)                                    // the short copy: (si
     const uint32_t side = ctx.r3.u32, ids[2] = { ctx.r4.u32, ctx.r5.u32 };
     __imp__sub_82658188(ctx, base);
     for (uint32_t m = 0; m < 2; ++m) if (const Fighter* f = ById(base, ids[m])) Fill(base, side, m, *f, false);
+}
+
+// Team Battle's next fight: (match, side) gives the side's places to the next of its team, the last one left both. A new
+// one goes from record to id, ids above 62 become 62 in the side, and back to a record: without the hooks above an added
+// fighter came in as that mob (Paul's picture, no intro) and the fight never began.
+PPC_FUNC(sub_825BF5A8)
+{
+    const uint32_t match = ctx.r3.u32, s = ctx.r4.u32;
+    __imp__sub_825BF5A8(ctx, base);
+    t_next = nullptr;
+    const uint32_t game = s < 2 ? GRead32(base, 0x82E6C5A8) : 0, sides = game ? GRead32(base, game + 256) : 0;
+    const uint32_t side = sides ? GRead32(base, sides + 60 + 4 * s) : 0;
+    if (!side) return;
+    for (uint32_t m = 0; m < 2; ++m)
+    {
+        const uint32_t at = Record(base, GRead32(base, match + 432 + 4 * (s + 2 * m)));
+        const Fighter* f = at ? ById(base, GRead32(base, at + kId)) : nullptr;
+        if (f && GRead8(base, side + 640 + 4288 * m) == 62) Fill(base, side, m, *f, true);
+    }
 }
 
 // The select screen's slots (sub_82640D08: the side in r24, the screen in r28) ask for the row of a picture place, the
