@@ -31,6 +31,9 @@ def colours(d,b):
         h=0x30+(n+i)*0x30
         at,(verts,kind,uv)=clump+struct.unpack_from('>i',d,h+4)[0],struct.unpack_from('>HBB',d,h+12)
         if not uv&15: continue
+        if (kind,uv)==(6,0x12):                # effect models: no bones, everything in one block of 28 bytes
+            for v in range(at+20,at+verts*28,28): b[v:v+4]=d[v:v+4][::-1]
+            continue
         if uv&15!=2 or not kind&0xF0: raise ValueError('vertex layout %02x %02x has colours this converter does not know'%(kind,uv))
         step=4+4*(uv>>4)
         for v in range(at,at+verts*step,step): b[v:v+4]=d[v:v+4][::-1]

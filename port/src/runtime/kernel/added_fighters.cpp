@@ -95,7 +95,7 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; };
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 bool g_registered = false;
@@ -153,6 +153,23 @@ void Load(uint8_t* base)
             if (added && p.bone < 512 && g_fighters.back().props.size() < 64) g_fighters.back().props.push_back(p);
             continue;
         }
+        // weapon <bone> <parent> <summon, -1: always seen> <point>slot> ..
+        added_fighters::Weapon w{};
+        int used = 0;
+        if (std::sscanf(line, " weapon %u %u %d%n", &w.bone, &w.parent, &w.summon, &used) == 3)
+        {
+            added_fighters::Weapon::Point at;
+            for (int n = 0; std::sscanf(line + used, " %u>%u%n", &at.number, &at.slot, &n) == 2; used += n) w.points.push_back(at);
+            if (added && w.bone < 50 && w.parent < 128 && g_fighters.back().weapons.size() < added_fighters::kMostWeapons) g_fighters.back().weapons.push_back(w);
+            continue;
+        }
+        if (!std::strncmp(line, "rest ", 5))
+        {
+            uint32_t bit;
+            used = 5;
+            for (int n = 0; added && std::sscanf(line + used, " %u%n", &bit, &n) == 1; used += n) if (bit < 32) g_fighters.back().rest |= 1u << bit;
+            continue;
+        }
         added = false;
         if (g_fighters.size() == std::size(kRows)) break;
         char code[8] = {}, donor[8] = {};
@@ -167,7 +184,7 @@ void Load(uint8_t* base)
             if (GRead32(base, kRecords + kRecordSize * r) == uint32_t(from) && GRead32(base, kRecords + kRecordSize * r + kInUse) == 1)
                 record = r;
         const uint32_t k = uint32_t(g_fighters.size());
-        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), sex, {}, {}, {} };
+        Fighter n{ code, donor, kFirstId + k, kRows[k], uint32_t(from), xlive::GuestAlloc(kRecordSize * kSlots), String(base, code), sex, {}, {}, {}, {}, 0 };
         if (record == kRecordCount || !n.records || !n.codeString) continue;
         for (uint32_t s = 0; s < kSlots; ++s)
         {
@@ -436,7 +453,7 @@ bool Installed()
 // {key, word} per file and "ofsd" one offset per file and the end, into data100.bin from 0x100.
 static uint32_t Compute()
 {
-    constexpr uint32_t kRules = 1;
+    constexpr uint32_t kRules = 2;
     uint64_t hash = 0xCBF29CE484222325ull;
     auto add = [&hash](const void* data, size_t size) {
         for (size_t i = 0; i < size; ++i) hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001B3ull;
@@ -475,7 +492,13 @@ static uint32_t Compute()
     add(&kRules, sizeof kRules);
     for (const Fighter& f : g_fighters)
     {
-        const std::string line = f.code + " " + f.donor + " " + std::to_string(f.id) + " " + std::to_string(f.sex);
+        std::string line = f.code + " " + f.donor + " " + std::to_string(f.id) + " " + std::to_string(f.sex);
+        for (const Weapon& w : f.weapons)
+        {
+            line += " " + std::to_string(w.bone) + ":" + std::to_string(w.parent) + ":" + std::to_string(w.summon);
+            for (const Weapon::Point& p : w.points) line += "," + std::to_string(p.number) + ">" + std::to_string(p.slot);
+        }
+        line += " " + std::to_string(f.rest);
         add(line.c_str(), line.size() + 1);
         for (const char* name : { ".moveset", ".motion", ".mvl", ".bon", ".mop", ".xml", ".havok.xml" })
             if (!file(Key(f.code + name))) std::fprintf(stderr, "[fighters] %s%s is not in the update archive\n", f.code.c_str(), name);
@@ -506,6 +529,26 @@ bool IsPropBone(uint32_t bone)
         for (const Prop& p : f.props)
             if (p.bone == bone) return true;
     return false;
+}
+
+bool AnyWeapons()
+{
+    static const bool any = std::any_of(g_fighters.begin(), g_fighters.end(), [](const Fighter& f) { return !f.weapons.empty(); });
+    return any;
+}
+
+const std::vector<Weapon>* WeaponsOf(uint32_t id)
+{
+    for (const Fighter& f : g_fighters)
+        if (f.id == id) return &f.weapons;
+    return nullptr;
+}
+
+uint32_t RestSummons(uint32_t id)
+{
+    for (const Fighter& f : g_fighters)
+        if (f.id == id) return f.rest;
+    return 0;
 }
 
 const Prop* PropOf(uint32_t id, const char* move)

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 // Fighters past the game's own roster (added_fighters.cpp).
 namespace added_fighters {
 bool Active();      // some are installed: offline and in ULTIMATE ONLINE (ultimate_online.h) only
@@ -13,4 +14,11 @@ bool Props();                                               // some fighter has 
 bool IsPropBone(uint32_t bone);
 const Prop* PropOf(uint32_t id, const char* move);          // the one a fighter shows in it
 void PlaceProp(uint8_t* base, uint32_t job);                // before a skinning job runs
+// Weapons and what moves say of them (added_fighters_weapons.cpp).
+constexpr uint32_t kMostWeapons = 32;
+struct Weapon { struct Point { uint32_t number, slot; }; uint32_t bone, parent; int summon; std::vector<Point> points; };
+bool AnyWeapons();                                          // some fighter has one
+const std::vector<Weapon>* WeaponsOf(uint32_t id);
+uint32_t RestSummons(uint32_t id);                          // the summons that stay out, a bit each
+void MoveProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
 }

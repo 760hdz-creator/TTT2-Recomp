@@ -156,6 +156,18 @@ PPC_FUNC(sub_82AD4488)
     __imp__sub_82AD4488(ctx, base);
 }
 
+// The effect library has room for 200 effect files, 200 models and 500 textures (set once at start-up, sub_824ECC50), for
+// the common effects, the stage's and four loads of a fighter's (a solo match loads each fighter twice). Past the end a
+// file is left out without an error, and the stage's come last: MEASURED 2026-12-29 with a fighter of 73, 98 and 80, the
+// whole stage was black. Four times the room takes four fighters of 150, 150 and 375. Only with added fighters.
+constexpr uint32_t kEffectRoom = 4;
+extern "C" PPC_FUNC(__imp__sub_82BA9BA0);
+PPC_FUNC(sub_82BA9BA0) { if (ctx.r4.u32 == 200 && added_fighters::Installed()) ctx.r4.u64 = 200 * kEffectRoom; __imp__sub_82BA9BA0(ctx, base); }
+extern "C" PPC_FUNC(__imp__sub_82BA9BA8);
+PPC_FUNC(sub_82BA9BA8) { if (ctx.r5.u32 == 200 && added_fighters::Installed()) ctx.r5.u64 = 200 * kEffectRoom; __imp__sub_82BA9BA8(ctx, base); }
+extern "C" PPC_FUNC(__imp__sub_82BA9BB8);
+PPC_FUNC(sub_82BA9BB8) { if (ctx.r5.u32 == 500 && added_fighters::Installed()) ctx.r5.u64 = 500 * kEffectRoom; __imp__sub_82BA9BB8(ctx, base); }
+
 // NtFreeVirtualMemory(r3=PVOID* BaseAddress, r4=PSIZE_T RegionSize, r5=FreeType) -> honor best-effort.
 PPC_FUNC(__imp__NtFreeVirtualMemory)
 {

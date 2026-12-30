@@ -197,6 +197,7 @@ void Follow(uint8_t* base, uint32_t camera)
 
 PPC_FUNC(sub_822EB118)                                    // a move property: (player, {id, value}, pass)
 {
+    if (added_fighters::Active()) added_fighters::MoveProperty(base, ctx.r3.u32, GRead32(base, ctx.r4.u32), GRead32(base, ctx.r4.u32 + 4), ctx.r5.u32);
     if (GRead32(base, ctx.r4.u32) == 0x80A2 && Hold(base, ctx.r3.u32, GRead32(base, ctx.r4.u32 + 4))) return;
     __imp__sub_822EB118(ctx, base);
 }
