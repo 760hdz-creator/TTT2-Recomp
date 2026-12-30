@@ -452,6 +452,9 @@ void Answer(PPCContext& ctx, uint8_t* base, const Fighter* f, PPCFunc* original)
     if (f) ctx.r3.u64 = Place(base, *f);
     else original(ctx, base);
     Show(base, k);
+    // The VS screen takes two members with one place for a solo fighter: two with the same donor, or one with its donor.
+    // (After Show: it reads the second member's label next.)
+    if (f && from >= 0x82634870 && from < 0x826348E0) ctx.r3.u64 = kOwnPlace + uint32_t(k);
 }
 
 } // namespace
