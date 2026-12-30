@@ -9,10 +9,13 @@ uint32_t Fingerprint();   // which, in their order, with the files a fight depen
 bool Has(uint8_t* base, uint32_t id);      // select id of one of them (sub_82276760, classic_offline.cpp: selectable)
 void SideIds(uint8_t* base, uint32_t at, uint32_t side);    // the ids of a side of the match (at), as picked
 // Objects in intros and win poses (added_fighters_props.cpp).
-struct Prop { uint32_t bone; char move[32]; float x, z; };
+// One that stands (hand 0) at x z, or one held: at each key's frame of the move, the object's space to the model's bind pose
+// (rows x y z and place, a row vector times them), from where the hand bone carries it.
+struct PropKey { int32_t frame; float m[12]; };
+struct Prop { uint32_t bone; char move[32]; float x, z; uint32_t hand; std::vector<PropKey> keys; };
 bool Props();                                               // some fighter has one
 bool IsPropBone(uint32_t bone);
-const Prop* PropOf(uint32_t id, const char* move);          // the one a fighter shows in it
+const Prop* PropOf(uint32_t id, const char* move, uint32_t bone);   // on that bone, if a fighter shows it in the move
 void PlaceProp(uint8_t* base, uint32_t job);                // before a skinning job runs
 // Weapons and what moves say of them (added_fighters_weapons.cpp).
 constexpr uint32_t kMostWeapons = 32;

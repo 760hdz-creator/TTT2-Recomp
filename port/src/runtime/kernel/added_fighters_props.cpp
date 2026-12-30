@@ -1,6 +1,7 @@
-// Objects of the added fighters' intros and win poses: a throne to sit on. They stand still, so they are part of the
+// Objects of the added fighters' intros and win poses: a throne to sit on, a cup in the hand. They are part of the
 // fighter's own model, all of an object on one bone that nothing else is drawn with. A line of added-fighters.txt says
-// where it stands while a move plays (added_fighters.cpp: prop); in every other move it is not drawn.
+// where it stands, or how it lies in the hand, while a move plays (added_fighters.cpp: prop, held); in every other move
+// it is not drawn.
 //
 // The game skins on the CPU: a job (diag_hooks.cpp) has two palettes of 64-byte matrices (+4, +8), the first bone in
 // them and how many (+12, +14 half words), its vertices (+20) and their number (+24). A vertex is 96 bytes, its four
@@ -15,7 +16,7 @@
 #include <initializer_list>
 
 namespace {
-constexpr uint32_t kFighterTable = 0x82E88878, kId = 84, kFloor = 72, kMove = 280, kVertex = 96;
+constexpr uint32_t kFighterTable = 0x82E88878, kId = 84, kFloor = 72, kFrame = 212, kMove = 280, kVertex = 96;
 
 float GetF(uint8_t* base, uint32_t at) { const uint32_t v = GRead32(base, at); float f; std::memcpy(&f, &v, 4); return f; }
 void PutF(uint8_t* base, uint32_t at, float f) { uint32_t v; std::memcpy(&v, &f, 4); GWrite32(base, at, v); }
@@ -50,7 +51,7 @@ bool Find(uint8_t* base, const Bones& b, uint32_t vertices, uint32_t count, uint
     for (uint32_t i = 0; i < 4; ++i)
     {
         const uint32_t p = GRead32(base, kFighterTable + 4 * i), move = p ? GRead32(base, p + kMove) : 0, name = move ? GRead32(base, move) : 0;
-        const added_fighters::Prop* shown = name ? added_fighters::PropOf(GRead32(base, p + kId), reinterpret_cast<const char*>(base + name)) : nullptr;
+        const added_fighters::Prop* shown = name ? added_fighters::PropOf(GRead32(base, p + kId), reinterpret_cast<const char*>(base + name), bone) : nullptr;
         if (!shown) continue;
         const float d = std::hypot(GetF(base, p) + shown->x - hx, GetF(base, p + 8) + shown->z - hz);
         if (d < best) { player = p; prop = shown; best = d; }
@@ -66,6 +67,17 @@ bool Find(uint8_t* base, const Bones& b, uint32_t vertices, uint32_t count, uint
     }
     return true;
 }
+
+// A held object's matrix at a frame of the move, in the bind pose.
+void InHand(const added_fighters::Prop& prop, int32_t frame, float (&m)[12])
+{
+    const std::vector<added_fighters::PropKey>& keys = prop.keys;
+    size_t next = 0;
+    while (next < keys.size() && keys[next].frame <= frame) ++next;
+    const added_fighters::PropKey &a = keys[next ? next - 1 : 0], &b = keys[next < keys.size() ? next : next - 1];
+    const float t = b.frame > a.frame ? float(frame - a.frame) / float(b.frame - a.frame) : 0;
+    for (uint32_t i = 0; i < 12; ++i) m[i] = a.m[i] + (b.m[i] - a.m[i]) * t;
+}
 }
 
 void added_fighters::PlaceProp(uint8_t* base, uint32_t job)
@@ -76,6 +88,26 @@ void added_fighters::PlaceProp(uint8_t* base, uint32_t job)
     const Prop* prop;
     if (!Find(base, b, GRead32(base, job + 20), GRead32(base, job + 24), bone, player, prop)) return;
     float m[16] = {};
+    if (prop && prop->hand)
+    {
+        // The hand's own matrix carries it, in each palette by itself: the second one is not the first's copy.
+        if (prop->hand < b.first || prop->hand - b.first >= b.count || prop->keys.empty()) return;
+        float o[12];
+        InHand(*prop, int32_t(GRead32(base, player + kFrame)), o);
+        for (const uint32_t at : { GRead32(base, job + 4), b.palette })
+        {
+            if (!at) continue;
+            const uint32_t hand = at + 64 * (prop->hand - b.first), to = at + 64 * (bone - b.first);
+            for (uint32_t r = 0; r < 4; ++r)
+                for (uint32_t c = 0; c < 4; ++c)
+                {
+                    float f = r == 3 ? GetF(base, hand + 48 + 4 * c) : 0;
+                    for (uint32_t i = 0; i < 3; ++i) f += o[3 * r + i] * GetF(base, hand + 16 * i + 4 * c);
+                    PutF(base, to + 16 * r + 4 * c, f);
+                }
+        }
+        return;
+    }
     if (prop)
     {
         m[0] = m[5] = m[10] = m[15] = 1;

@@ -3,6 +3,8 @@
 //     colour <n> <r g b> <r g b>        # of the fighter above: palette number n for player 1 and player 2, 0..1
 //     prop <bone> <move> <x> <z>        # an object of its model, shown while the move of that name plays, x to the
 //                                       # left and z ahead of the place the fighter stands in, mm (added_fighters_props.cpp)
+//     held <bone> <move> <hand bone>    # one the fighter holds, and how it lies in the hand from a frame of the move on:
+//     key <frame> <12 numbers>          # the object's space to the model's bind pose, four rows of three; between keys mixed
 // and their files are in the archives under names of their own code (<code>.xml .nud .nut .bon .mop .havok.xml .motion
 // .moveset .mvl, costume parts as members of <code>/parts/<kind>). Without the file nothing changes.
 //
@@ -151,6 +153,22 @@ void Load(uint8_t* base)
         if (std::sscanf(line, " prop %u %31s %f %f", &p.bone, p.move, &p.x, &p.z) == 4)
         {
             if (added && p.bone < 512 && g_fighters.back().props.size() < 64) g_fighters.back().props.push_back(p);
+            continue;
+        }
+        if (std::sscanf(line, " held %u %31s %u", &p.bone, p.move, &p.hand) == 3)
+        {
+            if (added && p.bone < 512 && p.hand && p.hand < 128 && g_fighters.back().props.size() < 64) g_fighters.back().props.push_back(p);
+            continue;
+        }
+        added_fighters::PropKey key;
+        if (std::sscanf(line, " key %d %f %f %f %f %f %f %f %f %f %f %f %f", &key.frame, &key.m[0], &key.m[1], &key.m[2], &key.m[3], &key.m[4],
+                        &key.m[5], &key.m[6], &key.m[7], &key.m[8], &key.m[9], &key.m[10], &key.m[11]) == 13)
+        {
+            if (added && !g_fighters.back().props.empty() && g_fighters.back().props.back().hand)
+            {
+                std::vector<added_fighters::PropKey>& keys = g_fighters.back().props.back().keys;
+                if (keys.size() < 64 && (keys.empty() || keys.back().frame < key.frame)) keys.push_back(key);
+            }
             continue;
         }
         // weapon <bone> <parent> <summon, -1: always seen> <point>slot> ..
@@ -551,11 +569,11 @@ uint32_t RestSummons(uint32_t id)
     return 0;
 }
 
-const Prop* PropOf(uint32_t id, const char* move)
+const Prop* PropOf(uint32_t id, const char* move, uint32_t bone)
 {
     for (const Fighter& f : g_fighters)
         for (const Prop& p : f.props)
-            if (f.id == id && !std::strcmp(p.move, move)) return &p;
+            if (f.id == id && p.bone == bone && !std::strcmp(p.move, move)) return &p;
     return nullptr;
 }
 
