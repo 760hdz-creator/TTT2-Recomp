@@ -239,6 +239,7 @@ PPC_FUNC(sub_822D3580)                                    // an update of the fo
     if (!caller.r3.u32 || !added_fighters::Active()) return;
     added_fighters::WarpFrame(base);
     added_fighters::HoldFrame(base);
+    added_fighters::DamageFrame(base);
     if (!added_fighters::AnyGauges() || !State()) return;
     Frame(caller, base);
     g_updated = Now();

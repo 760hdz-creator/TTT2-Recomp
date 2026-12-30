@@ -237,7 +237,9 @@ PPC_FUNC(sub_822EB118)                                    // a move property: (p
         added_fighters::WarpProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);
     }
     if (GRead32(base, ctx.r4.u32) == 0x80A2 && Hold(base, ctx.r3.u32, GRead32(base, ctx.r4.u32 + 4))) return;
+    const uint32_t player = ctx.r3.u32, id = GRead32(base, ctx.r4.u32), value = GRead32(base, ctx.r4.u32 + 4), pass = ctx.r5.u32;
     __imp__sub_822EB118(ctx, base);
+    if (added_fighters::Active()) added_fighters::ThrowDamage(base, player, id, value, pass);
 }
 
 PPC_FUNC(sub_8230DAB8)                                    // a requirement: ({id, value}, player, ..)
