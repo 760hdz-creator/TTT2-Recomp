@@ -537,8 +537,11 @@ void HostDecide(uint8_t* base)
     std::string missing;
     for (const std::string& m : members)
     {
-        const bool chose = std::any_of(open.begin(), open.end(), [&](const Open& o) { return o.choice >= 0 && SameName(o.name, m); });
-        if (!chose)
+        // as many choices as players of this name: with one for both, two players of the same name (seen 2026-12-29) went
+        // back to the room as soon as the first had chosen
+        const auto players = std::count_if(members.begin(), members.end(), [&](const std::string& other) { return SameName(other, m); });
+        const auto chosen = std::count_if(open.begin(), open.end(), [&](const Open& o) { return o.choice >= 0 && SameName(o.name, m); });
+        if (chosen < players)
         {
             all = false;
             missing += (missing.empty() ? "" : ", ") + m;
