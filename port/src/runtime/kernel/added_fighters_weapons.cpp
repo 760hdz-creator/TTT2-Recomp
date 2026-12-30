@@ -44,7 +44,9 @@ uint32_t State()
 {
     static const uint32_t at = [] {
         const uint32_t p = xlive::GuestAlloc(((kStateSize + kPage - 1) & ~(kPage - 1)) + kPage);
-        return p ? (p + kPage - 1) & ~(kPage - 1) : 0;
+        const uint32_t page = p ? (p + kPage - 1) & ~(kPage - 1) : 0;
+        if (std::getenv("TTT2_FIGHTERS_TRACE")) std::fprintf(stderr, "[fighters] weapon state at %08X, %u bytes\n", page, kStateSize);
+        return page;
     }();
     return at;
 }

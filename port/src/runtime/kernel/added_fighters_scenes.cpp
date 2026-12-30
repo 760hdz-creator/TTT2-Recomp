@@ -11,6 +11,10 @@
 //   pose. sub_82545458 is such a camera's frame: +304 eye, +320 the point it looks at, +360 field of view, +400 playing,
 //   +404 frame, +444 the fighter. The shot is moved along with the fighter's head, and turned if the head is still near
 //   its edge.
+//
+// What both remember from frame to frame is in the game's own memory, on a page that every update writes, so a rewind
+// (rollback.cpp) puts it back. It was the program's own: after a rewind in an intro the shot eased on from another place,
+// and the game keeps for the fighters which of them the camera sees (MEASURED 2026-12-29, the rewind self-test in Arcade).
 #include "added_fighters.h"
 #include "kernel_shared.h"
 #include <algorithm>
@@ -19,8 +23,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <string_view>
-#include <unordered_map>
-#include <vector>
+#include <type_traits>
+
+namespace xlive { uint32_t GuestAlloc(uint32_t bytes); }
 
 extern "C" PPC_FUNC(__imp__sub_822EB118);
 extern "C" PPC_FUNC(__imp__sub_8230DAB8);
@@ -71,9 +76,30 @@ struct V
 V Get(uint8_t* base, uint32_t at) { return { GetF(base, at), GetF(base, at + 4), GetF(base, at + 8) }; }
 void Put(uint8_t* base, uint32_t at, const V& v) { PutF(base, at, v.x); PutF(base, at + 4, v.y); PutF(base, at + 8, v.z); }
 
+// ---- what is remembered ------------------------------------------------------------------------
+enum Scene : uint32_t { kNone, kWin, kIntro };
+struct HandOver { uint32_t from, move, to, value; };      // given when `from` has left `move`; from 0: none
+struct Shot { uint32_t camera; Scene scene; uint32_t player, move, frame, cut, moved; V eye, target, head, seen, place; };   // camera 0: none
+constexpr uint32_t kMost = 4, kPage = 4096;
+struct Memory { uint32_t written, next; HandOver owed[kMost]; Shot shots[kMost]; };
+static_assert(std::is_trivially_copyable_v<Memory> && sizeof(Memory) <= kPage);
+
+Memory* Remembered(uint8_t* base)                         // null: no memory for it
+{
+    static const uint32_t at = [] {
+        const uint32_t p = xlive::GuestAlloc(2 * kPage);
+        return p ? (p + kPage - 1) & ~(kPage - 1) : 0;
+    }();
+    return at ? reinterpret_cast<Memory*>(base + at) : nullptr;
+}
+Shot* ShotOf(Memory& m, uint32_t camera)
+{
+    for (Shot& s : m.shots)
+        if (camera && s.camera == camera) return &s;
+    return nullptr;
+}
+
 // ---- a team's win ------------------------------------------------------------------------------
-struct HandOver { uint32_t from, move, to, value; };
-std::vector<HandOver> g_owed;                             // given when `from` has left `move`
 
 bool Hold(uint8_t* base, uint32_t player, uint32_t value)
 {
@@ -81,9 +107,12 @@ bool Hold(uint8_t* base, uint32_t player, uint32_t value)
     if (!added_fighters::Has(base, GRead32(base, player + kId)) || GRead32(base, player + kOutOfPlay) || GRead32(base, player + kAlone)) return false;
     const uint32_t partner = GRead32(base, player + kPartner), move = GRead32(base, player + kMove);
     const std::string_view name = MoveName(base, player);
-    if (!partner || !(Contains(name, "_wem_") || Contains(name, "_wes_"))) return false;
-    std::erase_if(g_owed, [&](const HandOver& h) { return h.from == player; });
-    g_owed.push_back({ player, move, partner, value });
+    Memory* const m = Remembered(base);
+    if (!m || !partner || !(Contains(name, "_wem_") || Contains(name, "_wes_"))) return false;
+    HandOver* owed = std::find_if(m->owed, m->owed + kMost, [&](const HandOver& h) { return h.from == player; });
+    if (owed == m->owed + kMost) owed = std::find_if(m->owed, m->owed + kMost, [](const HandOver& h) { return !h.from; });
+    if (owed == m->owed + kMost) return false;
+    *owed = { player, move, partner, value };
     // The move's frame goes past any animation's end: whole, whole, 20.12 and twice as a float.
     constexpr uint32_t kPastTheEnd = 30000;
     GWrite32(base, player + kFrame, kPastTheEnd);
@@ -95,18 +124,22 @@ bool Hold(uint8_t* base, uint32_t player, uint32_t value)
     return true;
 }
 
-void GiveOwed(uint8_t* base)
+void GiveOwed(uint8_t* base, bool asked)                  // before a requirement; asked: it tests the signal
 {
-    std::erase_if(g_owed, [&](const HandOver& h) {
-        if (GRead32(base, h.from + kMove) == h.move) return false;
+    Memory* const m = Remembered(base);
+    if (!m) return;
+    m->written = 1;                                       // (each update asks many requirements: the page is always rewound)
+    if (!asked) return;
+    for (HandOver& h : m->owed)
+    {
+        if (!h.from || GRead32(base, h.from + kMove) == h.move) continue;
         GWrite32(base, h.to + kSignal, h.value);
         if (Trace()) std::fprintf(stderr, "[fighters] %08X is handed %u\n", h.to, h.value);
-        return true;
-    });
+        h = {};
+    }
 }
 
 // ---- the shots ---------------------------------------------------------------------------------
-enum Scene { kNone, kWin, kIntro };
 // Which moves film one fighter. Not the waits, nor a team's last part and the poses for two: those shots are of both.
 Scene Films(std::string_view name, bool alone)
 {
@@ -116,9 +149,6 @@ Scene Films(std::string_view name, bool alone)
     if (kind.starts_with("srm") || kind.starts_with("srs") || kind.starts_with("slm") || kind.starts_with("sls") || kind.starts_with("s0")) return kIntro;
     return kNone;
 }
-
-struct Shot { Scene scene = kNone; uint32_t player = 0, move = 0, frame = 0, cut = 0; bool moved = false; V eye{}, target{}, head{}, seen{}, place{}; };
-std::unordered_map<uint32_t, Shot> g_shots;               // by camera
 
 // The shot turned until `head` is at most `away` radians from its middle, and inside the middle of the picture.
 void Keep(const V& eye, V& target, const V& head, float fov)
@@ -146,19 +176,32 @@ void Keep(const V& eye, V& target, const V& head, float fov)
 
 void Follow(uint8_t* base, uint32_t camera)
 {
+    Memory* const m = Remembered(base);
+    if (!m) return;
     const uint32_t player = GRead32(base, camera + kCameraPlayer);
     const bool ours = player && added_fighters::Has(base, GRead32(base, player + kId));
     const std::string_view name = ours ? MoveName(base, player) : std::string_view();
     const Scene scene = ours ? Films(name, GRead32(base, player + kAlone) != 0) : kNone;
     const uint32_t frame = GRead32(base, camera + kCameraFrame);
-    const auto known = g_shots.find(camera);
+    Shot* known = ShotOf(*m, camera);
     // The animation may go on when the pose is over, and leaves its last shot on screen when it is over itself.
     const bool playing = GRead32(base, camera + kPlaying) != 0;
-    const bool held = known != g_shots.end() && known->second.player == player && frame >= known->second.frame
-        && (playing || (Get(base, camera + kEye) - known->second.eye).Size() < 1);
-    if (!held && (scene == kNone || !playing)) { g_shots.erase(camera); return; }
+    const bool held = known && known->player == player && frame >= known->frame
+        && (playing || (Get(base, camera + kEye) - known->eye).Size() < 1);
+    if (!held && (scene == kNone || !playing))
+    {
+        if (known) *known = {};
+        return;
+    }
 
-    Shot& s = g_shots[camera];
+    if (!known)
+    {
+        known = std::find_if(m->shots, m->shots + kMost, [](const Shot& s) { return !s.camera; });
+        if (known == m->shots + kMost) known = &m->shots[m->next++ % kMost];
+        *known = {};
+        known->camera = camera;
+    }
+    Shot& s = *known;
     const bool starts = !held;
     const uint32_t move = GRead32(base, player + kMove);
     if (starts) { s.scene = scene; s.move = move; }
@@ -191,7 +234,7 @@ void Follow(uint8_t* base, uint32_t camera)
     if (!(Shots() & s.scene)) return;
     Put(base, camera + kEye, eye);
     Put(base, camera + kTarget, target);
-    s.moved = true;
+    s.moved = 1;
 }
 }
 
@@ -204,18 +247,19 @@ PPC_FUNC(sub_822EB118)                                    // a move property: (p
 
 PPC_FUNC(sub_8230DAB8)                                    // a requirement: ({id, value}, player, ..)
 {
-    if (!g_owed.empty() && GRead32(base, ctx.r3.u32) == 313) GiveOwed(base);
+    if (added_fighters::Active()) GiveOwed(base, GRead32(base, ctx.r3.u32) == 313);
     __imp__sub_8230DAB8(ctx, base);
 }
 
 PPC_FUNC(sub_82545458)
 {
     const uint32_t camera = ctx.r3.u32;
-    if (const auto it = g_shots.find(camera); it != g_shots.end() && it->second.moved)
+    Memory* const m = added_fighters::Active() ? Remembered(base) : nullptr;
+    if (Shot* const s = m ? ShotOf(*m, camera) : nullptr; s && s->moved)
     {
-        Put(base, camera + kEye, it->second.eye);         // the animation's own, should this frame leave the shot as it is
-        Put(base, camera + kTarget, it->second.target);
-        it->second.moved = false;
+        Put(base, camera + kEye, s->eye);                 // the animation's own, should this frame leave the shot as it is
+        Put(base, camera + kTarget, s->target);
+        s->moved = 0;
     }
     __imp__sub_82545458(ctx, base);
     if (added_fighters::Active()) Follow(base, camera);
