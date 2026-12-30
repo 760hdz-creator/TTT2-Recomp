@@ -66,7 +66,7 @@ ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL
 ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930);
 ORIGINAL(sub_825A3318); ORIGINAL(sub_825A2F08); ORIGINAL(sub_825A2DF8); ORIGINAL(sub_82591360); ORIGINAL(sub_82591960);
 ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL(sub_825A0FD0); ORIGINAL(sub_825A3CD8);
-ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_825BF5A8); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
+ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_825BF5A8); ORIGINAL(sub_8265AA28); ORIGINAL(sub_8265ACA0); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
 ORIGINAL(sub_8225D460); ORIGINAL(sub_82371D80); ORIGINAL(sub_8258CAE8); ORIGINAL(sub_8258CFE0);
 ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
 ORIGINAL(sub_8227CFC0); ORIGINAL(sub_8235E660); ORIGINAL(sub_8263C598); ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
@@ -1596,6 +1596,16 @@ template <PPCFunc* original> static void CostumeList(PPCContext& ctx, uint8_t* b
 }
 PPC_FUNC(sub_8227DB70) { CostumeList<__imp__sub_8227DB70>(ctx, base); }
 PPC_FUNC(sub_8227ED80) { CostumeList<__imp__sub_8227ED80>(ctx, base); }
+
+// The best 50 of Time Attack and of Survival are in the save data with the two ids of the team, 60 for no partner. Ids
+// above 62 were stored as 62, a mob. The donor's id stands for an added fighter: it also means something to the plain game.
+static void DonorIds(PPCContext& ctx, uint8_t* base)      // (data, result, id, id)
+{
+    if (const Fighter* f = ById(base, ctx.r5.u32)) ctx.r5.u64 = f->donorId;
+    if (const Fighter* f = ById(base, ctx.r6.u32)) ctx.r6.u64 = f->donorId;
+}
+PPC_FUNC(sub_8265AA28) { DonorIds(ctx, base); __imp__sub_8265AA28(ctx, base); }
+PPC_FUNC(sub_8265ACA0) { DonorIds(ctx, base); __imp__sub_8265ACA0(ctx, base); }
 
 // Customised costumes: set 12 of the save data, one file per id, 63 of them. An added fighter has none: it loads the file
 // of 62, a mob nobody can customise, and what is made of it (sub_82718930) goes by the donor.
