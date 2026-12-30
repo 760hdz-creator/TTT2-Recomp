@@ -14,7 +14,7 @@
 // - Motion rows: five are free (kRows). The next fighters get rows from 69 on, past the table's end: while the game reads
 //   the keys of such a row (sub_82590690, sub_825907F8) they are in the spare row 63 and it is told that number.
 // - Cells: the top row's free ends, then new columns left and right of the grid (a cursor's place is reckoned from the
-//   column and row, both signed).
+//   column and row, both signed), then a new row above the game's three.
 // - Records {id, slot, picture place, motion row, sex, init, ..., in use}, 84 bytes: 139 rows at 0x82DC21B8, read only
 //   through the getters below. The added ones live in our own memory.
 // - sub_82331B50 loads a record's files by the code at 0x82DD1CC8 (63 names, anything past them is refused): it is told
@@ -62,7 +62,7 @@ ORIGINAL(sub_82276408); ORIGINAL(sub_82276440); ORIGINAL(sub_82276628); ORIGINAL
 ORIGINAL(sub_8227DC40); ORIGINAL(sub_8227DB70);
 ORIGINAL(sub_82555070); ORIGINAL(sub_82555168); ORIGINAL(sub_82554F08); ORIGINAL(sub_82657DB0); ORIGINAL(sub_82659F48);
 ORIGINAL(sub_8245F628); ORIGINAL(sub_8247C480);
-ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL(sub_8262BEE0); ORIGINAL(sub_82AC4DE0);
+ORIGINAL(sub_826417A0); ORIGINAL(sub_82386280); ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL(sub_8262BEE0); ORIGINAL(sub_82AC4DE0);
 ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930);
 ORIGINAL(sub_825A3318); ORIGINAL(sub_825A2F08); ORIGINAL(sub_825A2DF8); ORIGINAL(sub_82591360); ORIGINAL(sub_82591960);
 ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL(sub_825A0FD0); ORIGINAL(sub_825A3CD8);
@@ -100,7 +100,14 @@ constexpr uint32_t kRows[] = { 58, 64, 61, 62, 65 };                     // moti
 constexpr uint32_t kSpareRow = 63, kFirstFarRow = 69;
 constexpr struct { int column, row; } kPlaces[] = { { 19, 0 }, { 2, 0 }, { 20, 0 }, { 1, 0 }, { 21, 0 }, { 0, 0 }, { 22, 0 },   // top row's ends
                                                      { 23, 0 }, { -1, 0 }, { 23, 1 }, { -1, 1 }, { 23, 2 }, { -1, 2 }, { 24, 1 },
-                                                     { -2, 1 }, { 24, 2 }, { -2, 2 }, { 24, 0 }, { -2, 0 } };                      // new columns
+                                                     { -2, 1 }, { 24, 2 }, { -2, 2 }, { 24, 0 }, { -2, 0 },                        // new columns
+                                                     { 12, -1 }, { 10, -1 }, { 13, -1 }, { 9, -1 }, { 14, -1 }, { 8, -1 }, { 15, -1 }, { 7, -1 }, { 16, -1 },
+                                                     { 6, -1 }, { 17, -1 }, { 5, -1 }, { 18, -1 }, { 4, -1 }, { 19, -1 }, { 3, -1 }, { 20, -1 }, { 2, -1 },
+                                                     { 21, -1 }, { 1, -1 }, { 22, -1 }, { 0, -1 }, { 23, -1 }, { -1, -1 }, { 24, -1 }, { -2, -1 } };   // a new top row
+// The new top row is there only while a fighter's place is in it (the importer makes the layouts by the same rule): the
+// layouts then have the game's rows one row lower and the '?' over all four, so the cursor's row 1 and the top '?' follow.
+constexpr uint32_t kRowlessPlaces = 19, kRandomCell = 54, kCursorRowOne = 0x820D9770;
+constexpr uint32_t kCursorAt = 0x43140000, kCursorRowLower = 0x43550000;   // 148.0 and 65.0 more
 enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit = 20, kInUse = 80 };
 
 struct Colour { uint32_t palette; float rgb[2][3]; };
@@ -111,6 +118,7 @@ std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 thread_local const Fighter* t_next = nullptr;     // the one who gets a place in Team Battle's next fight (sub_825BF5A8)
 bool g_registered = false;
+bool g_newRow = false;                            // the select grid has its fourth row
 std::atomic<bool> g_gauges{ false };                      // some fighter has a gauge (asked by the renderer too)
 
 // A file's key: CRC-32 with the register starting at zero.
@@ -252,6 +260,12 @@ void BuildGrid(uint8_t* base)
     const uint32_t from = GRead32(base, kGrid1);
     for (uint32_t i = 0; i < kGridCells; ++i)
         for (uint32_t j = 0; j < 8; ++j) cells[i].w[j] = GRead32(base, from + 32 * i + 4 * j);
+    if (g_fighters.size() > kRowlessPlaces && GRead32(base, kCursorRowOne) == kCursorAt)
+    {
+        g_newRow = true;
+        cells[kRandomCell].w[7] = uint32_t(-1);
+        GWrite32(base, kCursorRowOne, kCursorRowLower);
+    }
     const uint32_t to = xlive::GuestAlloc(32 * uint32_t(kGridCells + g_fighters.size()));
     if (!to) return;
     for (const Fighter& f : g_fighters)
@@ -745,6 +759,27 @@ PPC_FUNC(sub_8262BEE0)                                    // lists the big portr
             const uint32_t frame = kPortraitFrames + 2 * uint32_t(k) + side;
             g_art[k].frames[side] = container && GRead32(base, container) > frame ? container + GRead32(base, container + 4 + 8 * frame) : 0;
         }
+}
+
+// The button guide (one object for every menu, the only one of its class at its height) lies over the grid's lowest row
+// once there are four: while the grid is shown it is drawn lower. Only its drawing sees the other place.
+constexpr uint32_t kGuideClass = 0x820349C0, kLineY = 36;
+constexpr int kGuideY = -52, kGuideDown = 40;
+std::atomic<int> g_gridShown{ 0 };                        // the guide's drawings left since the grid's last frame
+
+PPC_FUNC(sub_826417A0)                                    // the select grid's cursors, every frame
+{
+    if (g_newRow) g_gridShown = 3;
+    __imp__sub_826417A0(ctx, base);
+}
+
+PPC_FUNC(sub_82386280)                                    // draws a line of text
+{
+    const uint32_t line = ctx.r3.u32;
+    const bool lower = g_gridShown > 0 && line && GRead32(base, line) == kGuideClass && int16_t(GRead16(base, line + kLineY)) == kGuideY;
+    if (lower) { --g_gridShown; GWrite16(base, line + kLineY, uint16_t(kGuideY + kGuideDown)); }
+    __imp__sub_82386280(ctx, base);
+    if (lower) GWrite16(base, line + kLineY, uint16_t(kGuideY));
 }
 
 PPC_FUNC(sub_8262B2D0)                                    // shows one: (list, place, member), members 0 and 1 player 1's
