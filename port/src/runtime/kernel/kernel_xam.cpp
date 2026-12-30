@@ -13,6 +13,7 @@
 #include "xlive.h"
 #include "xmp.h"
 #include "ps_pads.h"
+#include "quiet_test.h"
 #include "button_prompts.h"
 #include "steam_net.h"
 #include "display_settings.h"
@@ -1133,7 +1134,7 @@ void PollPadsOnce(PadPollState& polling, bool autoStart, uint64_t elapsedMs, Pad
     polling.keyboardEverPressed |= keyboardButtons != 0 || keyboard.leftTrigger || keyboard.rightTrigger;
     XINPUT_STATE sampled[kHostPads]{};
     XINPUT_CAPABILITIES hostCaps[kHostPads]{};
-    for (DWORD i = 0; i < kXInputPads; ++i)
+    for (DWORD i = 0; i < kXInputPads && !QuietTest(); ++i)
     {
         // Sampling depends only on the physical device, never on a synthesized
         // keyboard pad's published connection flag. Probe slot 0 on startup too.

@@ -1,5 +1,6 @@
 // Every controller XInput does not read, through SDL3 (see ps_pads.h).
 #include "ps_pads.h"
+#include "quiet_test.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -99,6 +100,7 @@ void LoadMappingFiles()
 
 bool StartSdl()
 {
+    if (QuietTest()) return false;
     g_playStation = Enabled("PlayStationNative");
     g_others = Enabled("NativeControllers");
 #ifdef __linux__

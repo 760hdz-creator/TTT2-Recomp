@@ -24,6 +24,7 @@
 #include "display_settings.h"
 #include "sys_ui.h"
 #include "log_utf8.h"
+#include "quiet_test.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -367,10 +368,13 @@ static unsigned __stdcall PresentThread(void*)
     int atX = CW_USEDEFAULT, atY = CW_USEDEFAULT;           // TTT2_WINDOW_AT=x,y (tests): start on another monitor
     if (const char* e = std::getenv("TTT2_WINDOW_AT")) std::sscanf(e, "%d,%d", &atX, &atY);
     HWND wnd = CreateWindowA("TTT2Recomp", "Tekken Tag Tournament 2 (recomp)",
-                             WS_OVERLAPPEDWINDOW | WS_VISIBLE, atX, atY,
+                             WS_OVERLAPPEDWINDOW | (QuietTest() ? 0 : WS_VISIBLE), atX, atY,
                              rc.right - rc.left, rc.bottom - rc.top,
                              nullptr, nullptr, wc.hInstance, nullptr);
     if (!wnd) return 0;
+#ifndef __linux__
+    if (QuietTest()) ShowWindow(wnd, SW_SHOWMINNOACTIVE);
+#endif
     GpuHwSetWindow(wnd);
     if (GpuHwMode())
     {
@@ -395,7 +399,7 @@ static unsigned __stdcall PresentThread(void*)
             const bool fullscreen = display_settings::GetMode() == display_settings::Fullscreen;
             if (generation != applied && !(exclusive && !fullscreen))
             {
-                if (!exclusive) ApplyWindowMode(wnd);
+                if (!exclusive && !QuietTest()) ApplyWindowMode(wnd);
                 applied = generation;
                 // The pointer changes at once for the new mode, not at the next mouse move.
                 POINT at{};
