@@ -86,7 +86,17 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Aa_4rklk",
+   "Aa_4rklk_chain",
+   "Aa_4rplp",
+   "Aa_chain9WP3",
+   "Aa_jprkrk",
+   "Aa_lrp00",
+   "Aa_skateboard",
+   "Aa_stechaRPLP",
+   "Aa_stechaRPLP_skam"
+  ]
  },
  "nina7": {
   "game": 7,
@@ -163,7 +173,17 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Ni_2hit_2",
+   "Ni_2hit_COUNTER",
+   "Ni_2hit_HIT",
+   "Ni_Upshou2",
+   "Ni_jprk00",
+   "Ni_jprk00B",
+   "Ni_rk_comb5",
+   "Ni_rp02F",
+   "Ni_sjrk_KAK"
+  ]
  },
  "lee7": {
   "game": 7,
@@ -240,7 +260,14 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Le_jplklp",
+   "Le_ki01",
+   "Le_lklk_01",
+   "Le_rk00B",
+   "Le_rphkLp",
+   "Le_sidpu00"
+  ]
  },
  "bob7": {
   "game": 7,
@@ -317,7 +344,19 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Ft_Cancel_RP",
+   "Ft_Jheel",
+   "Ft_Neko04",
+   "Ft_SpinHummer",
+   "Ft_Stlk02",
+   "Ft_Super_RP",
+   "Ft_WSwing",
+   "Ft_rk01B",
+   "Ft_rplprk",
+   "Ft_s_trp01",
+   "Ft_t_srkB2"
+  ]
  },
  "kuma7": {
   "game": 7,
@@ -380,7 +419,12 @@
    2,
    3
   ],
-  "bounds": []
+  "bounds": [
+   "Km_1lprp",
+   "Km_hikikomiL",
+   "Km_hikikomiR",
+   "Km_tslkrp"
+  ]
  },
  "panda7": {
   "game": 7,
@@ -446,7 +490,12 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Km_1lprp",
+   "Km_hikikomiL",
+   "Km_hikikomiR",
+   "Km_tslkrp"
+  ]
  },
  "eddy7": {
   "game": 7,
@@ -518,7 +567,12 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Cp_Rvlp00",
+   "Cp_rp46rk00",
+   "Cp_wk16dkL0",
+   "Cp_wk16dkR0"
+  ]
  },
  "miguel7": {
   "game": 7,
@@ -590,7 +644,15 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Mt_2rp",
+   "Mt_3rprp",
+   "Mt_P_midp",
+   "Mt_jplp",
+   "Mt_lprplrp",
+   "Mt_rp00Brp",
+   "Mt_s_trprprp"
+  ]
  },
  "anna7": {
   "game": 7,
@@ -667,7 +729,13 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "An_Rrain00",
+   "An_judgeWP",
+   "An_lk01F",
+   "An_sidelk00",
+   "An_tataki"
+  ]
  },
  "lei7": {
   "game": 7,
@@ -739,7 +807,14 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Re_Se_rkrk",
+   "Re_hisuiRP",
+   "Re_russian00",
+   "Re_suiDive",
+   "Re_suiLKRP",
+   "Re_t_srp00"
+  ]
  },
  "marduk7": {
   "game": 7,
@@ -815,7 +890,13 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Va_Binlp01",
+   "Va_lkHead",
+   "Va_lkHead2",
+   "Va_lkrp00",
+   "Va_wp00"
+  ]
  },
  "armorking7": {
   "game": 7,
@@ -887,7 +968,14 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Ak_Akbrow2",
+   "Ak_Headbat",
+   "Ak_t_srp00",
+   "Ak_t_srpF",
+   "Ak_t_srpF2",
+   "Ak_tataki"
+  ]
  },
  "julia7": {
   "game": 7,
@@ -959,7 +1047,20 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Jl_Lkuru_WP",
+   "Jl_Rkuru_WP",
+   "Jl_lp00B",
+   "Jl_lrp00",
+   "Jl_p01",
+   "Jl_p01C",
+   "Jl_rp01B",
+   "Jl_rphrp",
+   "Jl_rphrp_NG",
+   "Jl_rphrp_NG1",
+   "Jl_rphrp_SP",
+   "Jl_rphrp_SP0"
+  ]
  },
  "zafina7": {
   "game": 7,
@@ -1036,7 +1137,16 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Qt_fKAM_lrk01",
+   "Qt_fKAM_lrp",
+   "Qt_fKAM_rp01",
+   "Qt_kKAM_lrp01",
+   "Qt_kakat",
+   "Qt_lrp00",
+   "Qt_sidatk_l",
+   "Qt_sidatk_r"
+  ]
  },
  "ganryu7": {
   "game": 7,
@@ -1112,7 +1222,11 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Sm_rk02",
+   "Sm_rplprp",
+   "Sm_tslrlrp"
+  ]
  },
  "paul8": {
   "game": 8,
@@ -3489,7 +3603,10 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Pl_Swkawara",
+   "Pl_midlp"
+  ]
  },
  "law7": {
   "game": 7,
@@ -3561,7 +3678,11 @@
    0,
    1
   ],
-  "bounds": []
+  "bounds": [
+   "Lw_4rprp",
+   "Lw_DwRP",
+   "Lw_sDwRP"
+  ]
  },
  "king7": {
   "game": 7,
@@ -3635,7 +3756,13 @@
    0,
    1
   ],
-  "bounds": []
+  "bounds": [
+   "Kg_Headbat",
+   "Kg_fs_chop",
+   "Kg_fs_chop2",
+   "Kg_fs_chop3",
+   "Kg_t_srp00B"
+  ]
  },
  "yoshimitsu7": {
   "game": 7,
@@ -3706,7 +3833,29 @@
    0,
    1
   ],
-  "bounds": []
+  "bounds": [
+   "Ym_RKatana2",
+   "Ym_RKatana2NG",
+   "Ym_RKatana2SP",
+   "Ym_Senpuu2",
+   "Ym_XLP",
+   "Ym_Xmaezan",
+   "Ym_Xp00F",
+   "Ym_Zange",
+   "Ym_ZangeEf",
+   "Ym_jprk00",
+   "Ym_jprk00F",
+   "Ym_kagerou",
+   "Ym_lp01",
+   "Ym_p00J",
+   "Ym_p00X",
+   "Ym_p00Z",
+   "Ym_runtuka",
+   "Ym_s_tlk01",
+   "Ym_sokuten",
+   "Ym_t_slp00",
+   "Ym_zanAB"
+  ]
  },
  "hwoarang7": {
   "game": 7,
@@ -3781,7 +3930,14 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Hw_jnbkkt00",
+   "Hw_jnbkktR0",
+   "Hw_mlkR00",
+   "Hw_rkkklk00",
+   "Hw_s_tlk",
+   "Hw_sr_4rp00"
+  ]
  },
  "xiaoyu7": {
   "game": 7,
@@ -3855,7 +4011,20 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Fu_Jump_RP01F",
+   "Fu_R_rp01",
+   "Fu_jplkB_lp",
+   "Fu_jplkF_lp",
+   "Fu_jplk_lp",
+   "Fu_jplrk02F",
+   "Fu_jprk00",
+   "Fu_jprk00F",
+   "Fu_ryuho00",
+   "Fu_ryuho00C_",
+   "Fu_s_tlk",
+   "Fu_sohek01"
+  ]
  },
  "jin7": {
   "game": 7,
@@ -3940,7 +4109,11 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Jz_3rk",
+   "Jz_lusako",
+   "Jz_tate_kick"
+  ]
  },
  "bryan7": {
   "game": 7,
@@ -4018,7 +4191,13 @@
    0,
    1
   ],
-  "bounds": []
+  "bounds": [
+   "Bx_6rklp",
+   "Bx_Sway_RPRK",
+   "Bx_slashRKH",
+   "Bx_smklrp",
+   "Bx_sphiji"
+  ]
  },
  "kazuya7": {
   "game": 7,
@@ -4095,7 +4274,13 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Kz_jplk00",
+   "Kz_jplk00F",
+   "Kz_kakat",
+   "Kz_mrk",
+   "Kz_syutou"
+  ]
  },
  "steve7": {
   "game": 7,
@@ -4176,7 +4361,18 @@
    0,
    1
   ],
-  "bounds": []
+  "bounds": [
+   "Uk_LtacLp",
+   "Uk_RUN_rp00",
+   "Uk_dragon_rp",
+   "Uk_flk_CF",
+   "Uk_flk_CR",
+   "Uk_pkb_rplp",
+   "Uk_pkbdemp02",
+   "Uk_s_tlp02",
+   "Uk_s_tlp02B",
+   "Uk_sway_lp"
+  ]
  },
  "jack7": {
   "game": 7,
@@ -4248,7 +4444,12 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Jc_6lkwp",
+   "Jc_hizahumi",
+   "Jc_hizi00",
+   "Jc_lphizi"
+  ]
  },
  "asuka7": {
   "game": 7,
@@ -4323,7 +4524,11 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Jn_hizaelb",
+   "Jn_kasane",
+   "Jn_t_srp00"
+  ]
  },
  "deviljin7": {
   "game": 7,
@@ -4396,7 +4601,15 @@
    2,
    3
   ],
-  "bounds": []
+  "bounds": [
+   "Dj_4lk00",
+   "Dj_AIR_kick",
+   "Dj_kakatL",
+   "Dj_lusako",
+   "Dj_mrkS",
+   "Dj_sjk03h",
+   "Dj_t_slrpF"
+  ]
  },
  "feng7": {
   "game": 7,
@@ -4468,7 +4681,16 @@
    0,
    1
   ],
-  "bounds": []
+  "bounds": [
+   "Ta_R_rprp00",
+   "Ta_housui",
+   "Ta_jprp03",
+   "Ta_rk00F_2",
+   "Ta_sasori",
+   "Ta_senkai3",
+   "Ta_step_Zutuki",
+   "Ta_t_srpF"
+  ]
  },
  "lili7": {
   "game": 7,
@@ -4544,7 +4766,14 @@
    2,
    3
   ],
-  "bounds": []
+  "bounds": [
+   "Mn_R_lrp01",
+   "Mn_R_rkcom02",
+   "Mn_R_rkcom02R",
+   "Mn_bakulk",
+   "Mn_kiling",
+   "Mn_t_slkF"
+  ]
  },
  "dragunov7": {
   "game": 7,
@@ -4621,7 +4850,14 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Cn_Whammer",
+   "Cn_lplkrp",
+   "Cn_rkkkt",
+   "Cn_runrp00",
+   "Cn_russianhook",
+   "Cn_t_slp00"
+  ]
  },
  "leo7": {
   "game": 7,
@@ -4695,7 +4931,11 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "Un_4rplrp",
+   "Un_FUKKO",
+   "Un_t_srp00"
+  ]
  },
  "lars7": {
   "game": 7,
@@ -4770,6 +5010,14 @@
    1,
    2
   ],
-  "bounds": []
+  "bounds": [
+   "La_Boltliner2",
+   "La_DentWP",
+   "La_SentLRP",
+   "La_lp03",
+   "La_s_trp2",
+   "La_t_slrpF",
+   "La_t_srp00"
+  ]
  }
 }

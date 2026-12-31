@@ -101,7 +101,7 @@ enum {
      * the moves table's offset (from MOTBIN_BASE) and count in the header */
     MOTBIN_MAGIC = 8, MOTBIN_FIXED = 2, MOTBIN_BASE = 0x318, MOTBIN_MOVES = 0x230, MOTBIN_MOVE_COUNT = 0x238,
     MOVE_SIZE = 0x448, FIELDS = 6, MAX_MOVES = 100000,
-    MAX_FILES = 64, PATH_CHARS = 260
+    MAX_FILES = 512, PATH_CHARS = 260
 };
 static const unsigned FIELD_OFFSETS[FIELDS] = {0x00, 0x20, 0x58, 0x78, 0xd0, 0xf0};
 /* How long the helper waits (ms): for the archive to be idle before a request; for a request (com.anmbin, 552 MB, takes
