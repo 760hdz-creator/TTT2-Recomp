@@ -556,7 +556,7 @@ Got an idea for a feature, a mode or something that could work better? Open an i
 
 Thanks to the projects this one uses or learned from:
 
-- **[Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher)** by **Petexy / Linexy** (MIT License, Copyright (c) 2026 Petexy / Linexy). The added fighters from Tekken 7 and Tekken 8 are made with its character converter, and the Wii U costume importer reads the game's archives with its code. The Xbox 360 side around it is ours. The full license is in `port/tools/wiiu_costumes/archive.LICENSE.txt`.
+- **[Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher)** by **Petexy / Linexy** (MIT License, Copyright (c) 2026 Petexy / Linexy). The added fighters from Tekken 7 and Tekken 8 are made with its character converter, and the Wii U costume importer reads the game's archives with its code. The Xbox 360 side around it is ours. The full license is in `port/tools/fighters/golden_fist/LICENSE`.
 - [tekken-tag-tournament-2-pc](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc) by shihabal3amri
 - [XenonRecomp](https://github.com/hedge-dev/XenonRecomp)
 - [Unleashed Recompiled](https://github.com/hedge-dev/UnleashedRecomp)
