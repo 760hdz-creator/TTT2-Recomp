@@ -707,7 +707,10 @@ def eyelids(folder, shadow, body=None):
     code = body or own
     read = lambda e: open('%s/%s.%s' % (folder, code, e), 'rb').read()
     names, textures = face._names(bone.read(read('bon'))), nut.read(read('nut'))
-    part = next(m for m in nud.read(read('nud'))['meshes'] if re.fullmatch(r'\w{3}_fac', m['name']))['polys'][0]
+    part = next((m for m in nud.read(read('nud'))['meshes'] if re.fullmatch(r'\w{3}_fac', m['name'])), None)
+    if body and not part:
+        return                                              # (a costume with a mask)
+    part = part['polys'][0]
     t = next(x for x in textures['textures'] if x['gidx'] == part['materials'][0]['textures'][0]['id'])
     image = np.asarray(nut.decode(t)).astype(float)
     h, w = image.shape[:2]
