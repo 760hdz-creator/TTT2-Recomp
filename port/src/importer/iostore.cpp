@@ -1,5 +1,7 @@
 #include "iostore.h"
+#include "kraken.h"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
@@ -125,7 +127,13 @@ IoStore::IoStore(const std::filesystem::path& utoc) : m_base(utoc)
         if (n < 0) throw std::runtime_error("a bad signature size");
         c.Take(uint64_t(n) * 2 + uint64_t(blocks) * 20);
     }
-    if ((m_flags & 8) && directorySize && !Encrypted()) ReadDirectory(c.Take(directorySize), directorySize);
+    const uint8_t* directory = c.Take(directorySize);
+    if ((m_flags & 8) && directorySize && !Encrypted()) ReadDirectory(directory, directorySize);
+    if (c.left == uint64_t(chunks) * 33)                // a 32 byte hash (20 used) and flags for every chunk
+    {
+        m_hashes.resize(size_t(chunks) * 20);
+        for (size_t i = 0; i < chunks; ++i) std::memcpy(&m_hashes[i * 20], c.at + i * 33, 20);
+    }
 }
 
 void IoStore::ReadDirectory(const uint8_t* data, size_t size)
@@ -193,6 +201,35 @@ std::vector<uint8_t> IoStore::PackedBlock(size_t block) const
     if (!f || !f.seekg(std::streamoff(at)) || !f.read(reinterpret_cast<char*>(d.data()), std::streamsize(d.size())))
         throw std::runtime_error("cannot read " + file.string());
     return d;
+}
+
+std::vector<uint8_t> IoStore::Read(size_t chunk) const
+{
+    if (Encrypted()) throw std::runtime_error("the container is encrypted");
+    const Chunk& k = m_chunks.at(chunk);
+    std::vector<uint8_t> out(size_t(k.length));
+    std::vector<uint8_t> whole;
+    for (uint64_t at = 0; at < k.length;)
+    {
+        const uint64_t from = k.offset + at;
+        const size_t block = size_t(from / m_blockSize), skip = size_t(from % m_blockSize);
+        const Block& b = m_blocks.at(block);
+        if (skip >= b.size) throw std::runtime_error("a file outside its container");
+        std::vector<uint8_t> packed = PackedBlock(block);
+        if (!b.method)
+            whole = std::move(packed);
+        else
+        {
+            if (b.method >= m_methods.size() || m_methods[b.method] != "Oodle") throw std::runtime_error("an unknown packing");
+            whole.resize(b.size);
+            UnpackKraken(packed.data(), packed.size(), whole.data(), whole.size());
+        }
+        if (whole.size() < b.size) throw std::runtime_error("a block that is too short");
+        const size_t n = size_t(std::min<uint64_t>(b.size - skip, k.length - at));
+        std::memcpy(out.data() + at, whole.data() + skip, n);
+        at += n;
+    }
+    return out;
 }
 
 }

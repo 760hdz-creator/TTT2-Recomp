@@ -26,6 +26,10 @@ public:
 
     // A block's bytes as they lie in the container.
     std::vector<uint8_t> PackedBlock(size_t block) const;
+    // A whole chunk, unpacked.
+    std::vector<uint8_t> Read(size_t chunk) const;
+    // The first 20 bytes of the chunk's BLAKE3 hash as the index has them; nullptr when it has none.
+    const uint8_t* Hash(size_t chunk) const { return m_hashes.empty() ? nullptr : m_hashes.data() + chunk * 20; }
 
 private:
     void ReadDirectory(const uint8_t* data, size_t size);
@@ -38,6 +42,7 @@ private:
     std::vector<Chunk> m_chunks;
     std::vector<Block> m_blocks;
     std::vector<std::string> m_methods;
+    std::vector<uint8_t> m_hashes;
     std::unordered_map<std::string, uint32_t> m_files;
 };
 
