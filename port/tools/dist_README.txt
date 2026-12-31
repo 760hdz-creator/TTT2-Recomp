@@ -231,3 +231,8 @@ SDL3.dll (native DualShock 4 / DualSense input) is Simple DirectMedia Layer, (c)
 zlib licence (https://libsdl.org).
 discord_partner_sdk.dll (Discord Join) is (c) Discord Inc., distributed with this program under
 the Discord Social SDK Terms.
+
+SOUND DECODER
+The game's XMA sound is decoded with parts of FFmpeg n7.1 (https://ffmpeg.org), Copyright (c) the FFmpeg developers,
+GNU Lesser General Public License 2.1 or later. Licence and build files: port/third_party/ffmpeg_xma in
+https://gitlab.com/octagram-labs-group/TTT2-Recomp

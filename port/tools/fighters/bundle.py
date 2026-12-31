@@ -73,6 +73,12 @@ def main():
     for name, source, options in HELPERS:
         subprocess.run([os.path.join(a.llvm, 'clang'), '-w', '-O2', '-s', '-o', os.path.join(native, name), source] + options.split(), check=True, cwd=C)
     shutil.copy(a.xma, native)
+    ffmpeg = os.path.join(HERE, '..', '..', 'third_party', 'ffmpeg_xma')
+    shutil.copy(os.path.join(ffmpeg, 'COPYING.LGPLv2.1'), os.path.join(native, 'xma-COPYING.LGPLv2.1.txt'))
+    with open(os.path.join(native, 'xma-README.txt'), 'w', newline='\r\n') as f:
+        f.write('xma.exe uses parts of FFmpeg n7.1 (https://ffmpeg.org), Copyright (c) the FFmpeg developers, under the GNU Lesser\n'
+                'General Public License 2.1 or later (xma-COPYING.LGPLv2.1.txt). How it is built, with our changes to FFmpeg:\n'
+                'port/third_party/ffmpeg_xma and port/tools/fighters/xma.cpp in https://gitlab.com/octagram-labs-group/TTT2-Recomp\n')
     for name in ('msvcp140.dll', 'vcruntime140.dll'):
         shutil.copy(os.path.join(a.crt, name), native)
     size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(out) for f in fs)

@@ -582,6 +582,7 @@ Thanks to the projects this one uses or learned from:
 - [XenonRecomp](https://github.com/hedge-dev/XenonRecomp)
 - [Unleashed Recompiled](https://github.com/hedge-dev/UnleashedRecomp)
 - [Xenia](https://github.com/xenia-project/xenia)
+- [FFmpeg](https://ffmpeg.org) (LGPL 2.1 or later): decodes the game's XMA sound, in the game and in the fighter importer ([licence and build](port/third_party/ffmpeg_xma))
 
 ## Legal
 
