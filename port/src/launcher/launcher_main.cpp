@@ -1,10 +1,11 @@
 // TTT2 Launcher: starts the game, updates it (the game's own updater.h), shows what is new, adds the game to Steam
-// (steam_library.h) and brings over the Wii U version's costumes (wiiu_import.h). The game's own exe starts without it as before. The window is ui/stage_ui.h, shared with the installer.
+// (steam_library.h), brings over the Wii U version's costumes (wiiu_import.h) and fighters from Tekken 7 and 8 (fighters.h). The game's own exe starts without it as before. The window is ui/stage_ui.h, shared with the installer.
 //
 // The game folder is usually under Program Files, so the work is done by a second copy of this program
-// ("--worker <pid> import|remove [file]"), started as administrator only when the folder cannot be written. It always
-// works on the folder beside itself, and reports through a shared block of memory named after the window's process.
-//   --shot <file.png> [play|hit|update|loading|toast|steam|notes|live|extras|installed|working|error|confirm] [seconds]   draws a page into a file (tests)
+// ("--worker <pid> import|remove|fighters|nofighters|block|unblock <data folder> [file, codes, folders]"), started as
+// administrator only when the folder cannot be written, and always for the internet block (net_block.h). It always works on the
+// folder beside itself, and reports through a shared block of memory named after the window's process.
+//   --shot <file.png> [play|hit|update|loading|toast|steam|notes|live|extras|installed|working|error|confirm|fighters|fighters-new|fighters-ask|fighters-work] [seconds]   draws a page into a file (tests)
 //   TTT2_LAUNCHER_ROOT=<folder>                         instead of the launcher's own folder (tests; not as administrator)
 #include <windows.h>
 #include <shellapi.h>
@@ -12,10 +13,15 @@
 #include <shobjidl.h>
 #include <tlhelp32.h>
 #include <filesystem>
+#include <algorithm>
 #include <atomic>
+#include <fstream>
+#include <mutex>
 #include <string>
 #include <thread>
 #include "runtime/kernel/updater.h"
+#include "fighters.h"
+#include "net_block.h"
 #include "steam_library.h"
 #include "ui/stage_ids.h"
 #include "ui/stage_ui.h"
@@ -26,7 +32,8 @@ namespace {
 namespace fs = std::filesystem;
 constexpr wchar_t kGameExe[] = L"Tekken Tag Tournament 2.exe";
 
-struct Shared { volatile LONG percent, stop, done, ok, suits; char what[96], error[256]; };
+struct Shared { volatile LONG percent, stop, done, ok, suits, blocked, release; char what[96], error[256], code[16]; };      // blocked: 1 made, 2 gone; release: 1 all ended, 2 not all
+constexpr wchar_t kImporting[] = L"Local\\TTT2FighterImport";           // held while the block is there
 
 fs::path Self() { wchar_t p[MAX_PATH * 4] = {}; GetModuleFileNameW(nullptr, p, DWORD(std::size(p))); return p; }
 bool Elevated()
@@ -69,26 +76,104 @@ bool CanWrite()
 std::wstring BlockName(DWORD pid) { return L"Local\\TTT2Launcher-" + std::to_wstring(pid); }
 std::wstring Utf16(const char* s) { wchar_t w[512]; w[MultiByteToWideChar(CP_ACP, 0, s, -1, w, 511)] = 0; return w; }
 
-int Worker(DWORD owner, const std::wstring& what, const std::wstring& file)
+std::vector<std::wstring> Split(const std::wstring& s, wchar_t by)
+{
+    std::vector<std::wstring> out;
+    for (size_t a = 0; a < s.size();)
+    {
+        const size_t z = (std::min)(s.find(by, a), s.size());
+        if (z > a) out.push_back(s.substr(a, z - a));
+        a = z + 1;
+    }
+    return out;
+}
+bool Gone(HANDLE process) { return process && WaitForSingleObject(process, 0) == WAIT_OBJECT_0; }
+
+// The internet block, from the moment the importer asks for it until Steam and the games have ended. It never goes before they do.
+void Block(Shared* s, HANDLE window, const std::vector<fs::path>& folders)
+{
+    const HANDLE sign = CreateMutexW(nullptr, TRUE, kImporting);
+    if (GetLastError() == ERROR_ALREADY_EXISTS) { strcpy_s(s->error, "Another import is running."); if (sign) CloseHandle(sign); return; }
+    std::error_code e;
+    bool known = folders.size() > 1 && fs::exists(folders[0] / L"steam.exe", e);
+    for (size_t i = 1; i < folders.size(); ++i) known = known && (fs::exists(folders[i] / L"TEKKEN 8.exe", e) || fs::exists(folders[i] / L"TEKKEN 7.exe", e));
+    std::string error = !known ? "These are not the folders of Steam and Tekken." : netblock::Runs(folders) ? "Close Steam and Tekken first, then try again."
+                      : netblock::Make(folders, { fighters::Python(Root()) });
+    if (error.empty())
+    {
+        InterlockedExchange(&s->blocked, 1);
+        const ULONGLONG end = GetTickCount64() + 60 * 60 * 1000;
+        while (!s->release && !Gone(window) && GetTickCount64() < end) Sleep(100);
+        if (!s->release)                                       // the launcher is gone: the importer sees that too, and ends them in order
+            for (int i = 0; i < 900 && netblock::Runs(folders); ++i) Sleep(100);
+        if (netblock::Runs(folders)) { netblock::End(folders); Sleep(1000); }
+        if (!netblock::Clear()) error = "The internet block could not be removed. Start the launcher again: it tries once more.";
+    }
+    strncpy_s(s->error, error.c_str(), _TRUNCATE);
+    s->ok = error.empty();
+    InterlockedExchange(&s->blocked, 2);
+    ReleaseMutex(sign);
+    CloseHandle(sign);
+}
+
+int Worker(DWORD owner, const std::wstring& what, const std::wstring& data, const std::wstring& more)
 {
     HANDLE m = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, BlockName(owner).c_str());
     Shared* s = m ? static_cast<Shared*>(MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Shared))) : nullptr;
     if (!s) return 2;
     HANDLE window = OpenProcess(SYNCHRONIZE, FALSE, owner);     // the window gone: stop
-    wiiu::Result r;
-    if (GameRuns()) r.error = "Close the game first.";
-    else if (what == L"remove") r = wiiu::Remove(Game());
-    else r = wiiu::Import(file, Game(), [&](int percent, const std::string& step) {
-        strncpy_s(s->what, step.c_str(), _TRUNCATE);
+    const auto step = [&](int percent, const std::string& text) {
+        strncpy_s(s->what, text.c_str(), _TRUNCATE);
         s->percent = percent;
-        return !s->stop && !(window && WaitForSingleObject(window, 0) == WAIT_OBJECT_0);
-    });
-    strncpy_s(s->error, r.error.c_str(), _TRUNCATE);
-    s->suits = r.suits;
-    s->ok = r.ok;
+        return !s->stop && !Gone(window);
+    };
+    const auto importer = [&](const wchar_t* verb, const std::vector<std::wstring>& codes, std::string& error) {
+        fighters::Run run;
+        run.args = { verb, L"--game", Game().wstring(), L"--data", data };
+        run.args.insert(run.args.end(), codes.begin(), codes.end());
+        run.said = [&](const std::string& kind, const std::string& rest, HANDLE) { if (kind == "done") strncpy_s(s->code, rest.c_str(), _TRUNCATE); };
+        return fighters::Do(Root(), run, error);
+    };
+    wiiu::Result r;
+    if (what == L"block")
+    {
+        std::vector<fs::path> folders;
+        for (const std::wstring& f : Split(more, L'|')) folders.emplace_back(f);
+        Block(s, window, folders);
+    }
+    else if (what == L"unblock") s->ok = netblock::Clear();
+    else if (GameRuns()) strcpy_s(s->error, "Close the game first.");
+    else if (what == L"fighters" || what == L"nofighters")
+    {
+        step(90, what == L"fighters" ? "Putting them into the game" : "Taking them out of the game");
+        s->ok = importer(what == L"fighters" ? L"again" : L"remove", Split(more, L','), r.error);
+        strncpy_s(s->error, r.error.c_str(), _TRUNCATE);
+    }
+    else
+    {
+        // The costumes are put into the game's own files, so added fighters are taken out before and put back after.
+        std::vector<std::wstring> codes;
+        for (const std::string& c : fighters::Installed(Game())) codes.emplace_back(c.begin(), c.end());
+        std::error_code e;
+        for (const std::wstring& c : codes)
+            if (!fighters::There(Root()) || !fs::exists(fs::path(data) / L"packs" / c / L"importer.txt", e) || !fs::exists(Game() / L"update/added-fighters.keys", e))
+                r.error = "The files of the added fighters are not on this PC any more. Remove the fighters first.";
+        const bool with = !codes.empty() && r.error.empty();
+        if (with) { step(0, "Taking the added fighters out"); importer(L"remove", {}, r.error); }
+        if (r.error.empty())
+        {
+            r = what == L"remove" ? wiiu::Remove(Game()) : wiiu::Import(more, Game(), step);
+            std::string error;
+            if (with) step(99, "Putting the added fighters back");
+            if (with && !importer(L"again", codes, error)) { r.ok = false; r.error = "The added fighters could not be put back: " + error; }
+        }
+        strncpy_s(s->error, r.error.c_str(), _TRUNCATE);
+        s->suits = r.suits;
+        s->ok = r.ok;
+    }
     MemoryBarrier();
     s->done = 1;
-    return r.ok ? 0 : 1;
+    return s->ok ? 0 : 1;
 }
 
 using namespace stage;
@@ -126,15 +211,35 @@ public:
         Mute(GetPrivateProfileIntW(L"Launcher", L"Mute", 0, Ini().c_str()) != 0);
         muted_ = Muted();
     }
-    ~Launcher() { if (steamWork_.joinable()) steamWork_.join(); }
+    ~Launcher() { if (steamWork_.joinable()) steamWork_.join(); if (work_.joinable()) work_.join(); if (look2_.joinable()) look2_.join(); }
     void Pose(const std::wstring& p)                                          // --shot
     {
         if (p == L"live") { page_ = Notes; return; }                               // the real patch notes; needs many seconds to load them
         posed_ = there_ = steam_ = true;
         page_ = p == L"notes" ? Notes : p == L"extras" || p == L"installed" || p == L"working" || p == L"error" || p == L"confirm" ? Extras : Home;
+        if (p.rfind(L"fighters", 0) == 0)
+        {
+            page_ = Fighters;
+            importer_ = true;
+            const wchar_t* const names[] = { L"Reina", L"Victor Chevalier", L"Azucena", L"Azazel", L"Kazumi Mishima", L"Noctis", L"Claudio Serafino", L"Akuma", L"Geese Howard", L"Gigas", L"Lucky Chloe", L"Katarina Alves", L"Josie Rizal", L"Master Raven", L"Shaheen", L"Angel Jin", L"Leroy Smith", L"Kunimitsu", L"Eliza", L"Fahkumram", L"Leroy Smith", L"Lidia Sobieska", L"Kunimitsu II", L"Negan", L"Miary Zo", L"Clive Rosfield" };
+            for (int i = 0; i < 26; ++i)
+            {
+                fighters::Fighter f;
+                f.title = names[i];
+                f.game = i < 4 || (i > 14 && i < 18) || i > 23 ? L"Tekken 8" : L"Tekken 7";
+                f.ready = p != L"fighters-new" && i < 20;
+                f.tested = i < 18;
+                f.why = p == L"fighters-new" ? L"its moves are not saved yet" : L"its DLC is not owned";
+                all_.push_back(f);
+                want_.push_back(f.ready && f.tested);
+            }
+            if (p == L"fighters") { in_ = { "rei" }; set_ = L"3F0A91C2"; }
+            if (p == L"fighters-ask") ask_ = AskSave;
+            if (p == L"fighters-work") { busy_ = true; s_->percent = 41; strcpy_s(s_->what, "Kazumi Mishima"); }
+        }
         if (p == L"hit") { bag_.speed = 62; bag_.hits = 7; bag_.quiet = 0; }
         installed_ = p == L"installed" || p == L"confirm";
-        ask_ = p == L"confirm" ? AskRemove : p == L"steam" ? AskSteam : NoAsk;
+        if (p == L"confirm" || p == L"steam") ask_ = p == L"confirm" ? AskRemove : AskSteam;
         if (p == L"working") { busy_ = true; s_->percent = 62; strcpy_s(s_->what, "Converting the costumes"); }
         if (p == L"error") Say(L"This is not Tekken Tag Tournament 2: Wii U Edition.", true);
         if (p == L"update" || p == L"toast" || p == L"loading") { up_.state = p == L"loading" ? updater::State::Downloading : updater::State::Available; up_.latest = "0.2.28"; up_.percent = 43; }
@@ -144,8 +249,9 @@ public:
     }
 
 private:
-    enum { Home, Extras, Notes };
-    enum { NoAsk, AskRemove, AskSteam };
+    enum { Home, Extras, Notes, Fighters };
+    enum { NoAsk, AskRemove, AskSteam, AskSave, AskTake };
+    enum Job { NoJob, ListThem, SaveMoves, MakeThem };
     static std::wstring Ini() { return (UserData() / L"launcher.ini").wstring(); }
     static void Keep(const wchar_t* key, const std::wstring& value)
     {
@@ -160,6 +266,9 @@ private:
         there_ = GameThere();
         installed_ = there_ && wiiu::Installed(Game());
         steam_ = steam::Found();
+        importer_ = there_ && fighters::There(Root());
+        in_ = there_ ? fighters::Installed(Game()) : std::vector<std::string>{};
+        set_ = in_.empty() ? L"" : SetCode();
         if (!adding_) added_ = steam::Added(Root() / kGameExe);
     }
     void Started() override
@@ -170,6 +279,12 @@ private:
         PadsFrom((Self().parent_path() / L"SDL3.dll").wstring());
         updater::Check();
         updater::LoadNotes();
+        look2_ = std::thread([this] {                                         // an import that was cut off (power, crash) can leave the internet block
+            const HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, kImporting);
+            const bool now = m || GetLastError() == ERROR_ACCESS_DENIED;
+            if (m) CloseHandle(m);
+            if (!now && netblock::Left() > 0) leftover_ = true;
+        });
         // The first start of a new version opens on what is new in it.
         wchar_t seen[64] = {};
         GetPrivateProfileStringW(L"Launcher", L"Version", L"", seen, DWORD(std::size(seen)), Ini().c_str());
@@ -180,8 +295,9 @@ private:
     bool MayClose() override
     {
         if (adding_) { Say(L"Adding the game to Steam. One moment\x2026", false); return false; }
-        if (!worker_) return true;
+        if (!worker_ && !job_) return true;
         InterlockedExchange(&s_->stop, 1);                                    // ends with the work
+        stopWork_ = true;
         closing_ = true;
         ShowWindow(Window(), SW_HIDE);
         return false;
@@ -216,7 +332,7 @@ private:
     }
     void Install()
     {
-        if (worker_) { Say(L"The update is ready. Click it again when the costumes are done.", false); return; }
+        if (busy_) { Say(L"The update is ready. Click it again when the work is done.", false); return; }
         if (GameRuns()) { Say(L"The update is ready. Close the game, then click it again.", true); return; }
         std::string error;
         if (updater::Install(error)) Quit();                                  // the installer takes over and starts this launcher again
@@ -270,31 +386,160 @@ private:
 
     void Dropped(const std::vector<std::wstring>& f) override
     {
-        if (worker_ || !there_ || f.empty() || ask_) return;
+        if (busy_ || !there_ || f.empty() || ask_) return;
         page_ = Extras;
         if (fs::path(f[0]).extension() == L".wua") Start(L"import", f[0]);
         else Say(L"Drop a .wua file here. A .wux file has to be converted to .wua in Cemu first (Title Manager).", true);
     }
 
-    void Start(const std::wstring& what, const std::wstring& file)
+    static fs::path Data() { return UserData() / L"fighters"; }
+    static std::wstring SetCode()                                             // logs/set.txt: "set 1A2B3C4D, ..."
     {
-        if (GameRuns()) { Say(L"Close the game first.", true); return; }
-        *s_ = Shared{};
-        removing_ = what == L"remove";
-        const std::wstring exe = Self().wstring(), args = L"--worker " + std::to_wstring(GetCurrentProcessId()) + L" " + what + (file.empty() ? L"" : L" \"" + file + L"\"");
+        std::ifstream f(Data() / L"logs" / L"set.txt");
+        std::string word, code;
+        f >> word >> code;
+        return word == "set" && code.size() > 8 ? std::wstring(code.begin(), code.begin() + 8) : L"";
+    }
+    static HANDLE Second(const std::wstring& what, const std::wstring& more, bool admin, HWND window)       // this program again, as the worker
+    {
+        const std::wstring exe = Self().wstring(), args = L"--worker " + std::to_wstring(GetCurrentProcessId()) + L" " + what + L" \"" + Data().wstring() + L"\"" + (more.empty() ? L"" : L" \"" + more + L"\"");
         SHELLEXECUTEINFOW x{ sizeof(x) };
         x.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-        x.hwnd = Window();
-        x.lpVerb = CanWrite() ? L"open" : L"runas";
+        x.hwnd = window;
+        x.lpVerb = admin ? L"runas" : L"open";
         x.lpFile = exe.c_str();
         x.lpParameters = args.c_str();
         x.nShow = SW_HIDE;
-        if (!ShellExecuteExW(&x) || !x.hProcess)
+        return ShellExecuteExW(&x) ? x.hProcess : nullptr;
+    }
+
+    // --- fighters from Tekken 7 and Tekken 8: the importer runs in a thread of ours; what it says goes to the same place as the worker's
+    void Work(Job job)
+    {
+        if (busy_ && job != ListThem) return;
+        if (work_.joinable()) work_.join();
+        std::vector<std::wstring> names;
+        for (size_t i = 0; i < all_.size(); ++i) if (want_[i] && all_[i].ready) names.emplace_back(all_[i].name.begin(), all_[i].name.end());
+        job_ = job;
+        busy_ = true;
+        removing_ = false;
+        workDone_ = stopWork_ = false;
+        *s_ = Shared{};
+        strcpy_s(s_->what, job == ListThem ? "Looking for Tekken 7 and Tekken 8" : "Starting");
+        message_.clear();
+        work_ = std::thread([this, job, names] {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            workError_.clear();
+            bool ok = true;
+            if (job != ListThem) ok = Tell(job == SaveMoves ? L"save" : L"convert", job == SaveMoves ? std::vector<std::wstring>{} : names);
+            const std::string error = workError_;
+            if (job != MakeThem && !stopWork_)
+            {
+                found_.clear();
+                if (!Tell(L"list", {}) && ok) ok = false; else workError_ = error;
+            }
+            if (SUCCEEDED(com)) CoUninitialize();
+            workOk_ = ok;
+            workDone_ = true;
+        });
+    }
+    bool Tell(const wchar_t* verb, const std::vector<std::wstring>& names)
+    {
+        HANDLE guard = nullptr;
+        fighters::Run run;
+        run.args = { verb, L"--game", Game().wstring(), L"--data", Data().wstring() };
+        run.args.insert(run.args.end(), names.begin(), names.end());
+        run.stop = &stopWork_;
+        run.talks = !wcscmp(verb, L"save");
+        run.said = [&](const std::string& kind, const std::string& rest, HANDLE answers) {
+            if (kind == "progress")
+            {
+                s_->percent = atoi(rest.c_str());
+                const size_t k = rest.find(' ');
+                strncpy_s(s_->what, k == std::string::npos ? "" : rest.c_str() + k + 1, _TRUNCATE);
+            }
+            else if (kind == "fighter")
+            {
+                std::vector<std::string> w(1);
+                for (const char c : rest) if (c == '\t') w.emplace_back(); else w.back() += c;
+                if (w.size() < 9) return;
+                fighters::Fighter f;
+                f.name = w[0]; f.code = w[1]; f.title = FromUtf8(w[2]); f.game = FromUtf8(w[3]); f.why = FromUtf8(w[8]);
+                f.dlc = w[4] == "1"; f.ready = w[5] == "1"; f.made = w[6] == "1"; f.tested = w[7] == "1";
+                found_.push_back(std::move(f));
+            }
+            else if (kind == "block")
+            {
+                strcpy_s(s_->what, "Waiting for permission to block the internet");
+                guard = Second(L"block", FromUtf8(rest), true, Window());
+                while (guard && !s_->blocked && !Gone(guard)) Sleep(50);
+                fighters::Answer(answers, guard && s_->blocked == 1 ? "blocked\n" : "failed\n");
+            }
+            else if (kind == "unblock" && guard)
+            {
+                InterlockedExchange(&s_->release, rest == "clean" ? 1 : 2);
+                if (rest != "clean") return;
+                WaitForSingleObject(guard, 60000);
+                fighters::Answer(answers, s_->ok ? "cleared\n" : "failed\n");
+            }
+        };
+        const bool ok = fighters::Do(Root(), run, workError_);
+        if (guard)
         {
-            Say(GetLastError() == ERROR_CANCELLED ? L"Windows needs your permission to change the game folder." : L"The work could not be started.", true);
+            if (!s_->release) InterlockedExchange(&s_->release, 2);           // the importer ended without a word
+            WaitForSingleObject(guard, 60000);
+            CloseHandle(guard);
+            if (s_->error[0]) { workError_ = s_->error; return false; }
+        }
+        return ok;
+    }
+    void WatchWork()
+    {
+        if (leftover_ && !busy_ && !ask_) { leftover_ = false; Start(L"unblock", L""); return; }
+        if (!job_ || !workDone_) return;
+        work_.join();
+        const Job job = job_;
+        job_ = NoJob;
+        busy_ = false;
+        if (closing_) { Quit(); return; }
+        Look();
+        if (!found_.empty())
+        {
+            const bool first = all_.empty() || job == SaveMoves;
+            std::vector<char> want;
+            for (const fighters::Fighter& f : found_)
+            {
+                bool w = false;
+                if (first) w = f.ready && (in_.empty() || job == SaveMoves ? f.tested : std::find(in_.begin(), in_.end(), f.code) != in_.end());
+                else for (size_t i = 0; i < all_.size(); ++i) if (all_[i].name == f.name) w = f.ready && want_[i];
+                want.push_back(w);
+            }
+            all_ = std::move(found_);
+            want_ = std::move(want);
+            found_.clear();
+        }
+        if (!workOk_) { Say(FromUtf8(workError_), true); Play(Sound::Bad); return; }
+        if (job == SaveMoves) { Say(L"Done. The internet block is gone. Choose your fighters, then add them.", false); Play(Sound::Good); }
+        if (job == MakeThem)
+        {
+            std::wstring codes;
+            for (size_t i = 0; i < all_.size(); ++i) if (want_[i] && all_[i].ready) codes += (codes.empty() ? L"" : L",") + std::wstring(all_[i].code.begin(), all_[i].code.end());
+            Start(L"fighters", codes);
+        }
+    }
+
+    void Start(const std::wstring& what, const std::wstring& file)
+    {
+        if (what != L"unblock" && GameRuns()) { Say(L"Close the game first.", true); return; }
+        *s_ = Shared{};
+        what_ = what;
+        removing_ = what == L"remove" || what == L"nofighters" || what == L"unblock";
+        worker_ = Second(what, file, what == L"unblock" || !CanWrite(), Window());
+        if (!worker_)
+        {
+            Say(GetLastError() == ERROR_CANCELLED ? L"Windows needs your permission for that." : L"The work could not be started.", true);
             return;
         }
-        worker_ = x.hProcess;
         busy_ = true;
         message_.clear();
     }
@@ -308,6 +553,9 @@ private:
         Look();
         if (!s_->done) Say(L"The work ended unexpectedly. Try again.", true);
         else if (!s_->ok) Say(Utf16(s_->error), true);
+        else if (what_ == L"unblock") Say(L"The internet block of an import that was cut off is removed.", false);
+        else if (what_ == L"fighters") Say(L"The fighters are in the game, at the right end of the select screen's rows.", false);
+        else if (what_ == L"nofighters") Say(L"The added fighters are out of the game.", false);
         else if (removing_) Say(L"Removed. The original files are back.", false);
         else Say(std::to_wstring(s_->suits) + L" costumes installed. Choose a fighter: the costume is the last one in their list.", false);
         Play(bad_ ? Sound::Bad : Sound::Good);
@@ -352,26 +600,27 @@ private:
     {
         Watch();
         WatchSteam();
+        if (!posed_) WatchWork();
         if (Muted() != muted_) { muted_ = Muted(); Keep(L"Mute", muted_ ? L"1" : L"0"); }
         if ((look_ -= Dt()) <= 0) { look_ = 2; if (!busy_) Look(); }
         const float side = Ease(-300, page_ == Home ? -1.f : page_ == Extras ? 1.f : .2f, 9), room = Ease(-301, page_ == Home ? 0.f : 1.f, 9);
         Backdrop(IDR_ART_ARENA, side);
         Block(ask_ != NoAsk);
         Reads(page_ == Notes);
-        if (const int tag = Tag()) Turn((page_ + tag + 3) % 3);
+        if (const int tag = Tag()) Turn(((page_ == Fighters ? int(Extras) : page_) + tag + 3) % 3);
         const float h = 760, w = h * Shape(IDR_ART_BAG), x = 860 + 160 * room;       // the bag makes room for the wider pages
         Bag(bag_, { x - w / 2, -66, w, h }, IDR_ART_BAG, IdBag);
         Header(IDR_ART_LOGO, L"Version " TTT2_VERSION_STR);
         Glyph(L"LB", 500 - (Pad() ? 42.f : 28.f), 27);
         if (Tab(2, { 512, 20, 136, 42 }, L"PLAY", page_ == Home, kRed)) Turn(Home);
-        if (Tab(3, { 658, 20, 136, 42 }, L"EXTRAS", page_ == Extras, kBlue)) Turn(Extras);
+        if (Tab(3, { 658, 20, 136, 42 }, L"EXTRAS", page_ == Extras || page_ == Fighters, kBlue)) Turn(Extras);
         if (Tab(4, { 804, 20, 176, 42 }, L"PATCH NOTES", page_ == Notes, kBlue)) Turn(Notes);
         if ((HasUpdate() || fresh_) && page_ != Notes) { App::Disc(976, 24, 7, Rgb(kWarn)); App::Disc(976, 24, 3, Rgb(0x000000, .5f)); }
         Glyph(L"RB", 992, 27);
         since_ += Dt();
         const float in = Calm() || posed_ ? 1 : 1 - std::pow(1 - (std::min)(1.f, since_ / .2f), 3.f);
         Shift(from_ * 24 * (1 - in), 0, in);
-        if (page_ == Home) HomePage(); else if (page_ == Extras) ExtrasPage(); else NotesPage();
+        if (page_ == Home) HomePage(); else if (page_ == Extras) ExtrasPage(); else if (page_ == Fighters) FightersPage(); else NotesPage();
         Shift(0, 0, 1);
         if (card_ > 0) Card();
         Block(false);
@@ -386,9 +635,10 @@ private:
         bag_.speed += -34 * from_;
         message_.clear();
         if (page == Notes) { fresh_ = false; at_ = 0; }
-        Focus(page == Home ? 1 : page == Extras ? 21 : 31);
+        Focus(page == Home ? 1 : page == Extras ? 21 : page == Fighters ? 41 : 31);
+        if (page == Fighters && all_.empty() && importer_ && !busy_) Work(ListThem);
         Play(Sound::Tag);
-        Sparks(page == Home ? 580.f : page == Extras ? 726.f : 892.f, 40, 16, page == Home ? kRed : kBlue);
+        Sparks(page == Home ? 580.f : page == Extras || page == Fighters ? 726.f : 892.f, 40, 16, page == Home ? kRed : kBlue);
     }
     bool Tab(int id, Box b, const std::wstring& t, bool on, uint32_t c) { return Button(id, b, t, on ? c == kRed ? stage::Look::Red : stage::Look::Blue : stage::Look::Quiet); }
 
@@ -438,7 +688,7 @@ private:
         bool bad = bad_;
         std::wstring t = message_;
         if (!there_) { t = L"The game was not found. Keep this launcher in the same folder as \"Tekken Tag Tournament 2.exe\"."; bad = true; }
-        else if (t.empty() && busy_) { t = L"The costumes are being installed. PLAY is back when that is done."; bad = false; }
+        else if (t.empty() && busy_) { t = L"The game is being changed. PLAY is back when that is done."; bad = false; }
         else if (t.empty() && asked_ && up_.state == updater::State::Failed && !up_.download) { t = L"The update check did not work: " + FromUtf8(up_.error); bad = true; }
         Text(Face::Body, { 52, 572, 440, 72 }, t, Rgb(bad ? kBad : kGood));
         Hints(52, 664, { { L"A", L"Select" }, { L"LB", L"" }, { L"RB", L"Change page" } });
@@ -572,23 +822,83 @@ private:
             if (Button(21, { 76, 508, 300, 52 }, installed_ ? L"INSTALL AGAIN\x2026" : L"CHOOSE YOUR .WUA FILE\x2026", installed_ ? stage::Look::Plain : stage::Look::Blue, there_)) Choose();
             if (installed_ && Button(23, { 392, 508, 160, 52 }, L"REMOVE", stage::Look::Quiet)) { ask_ = AskRemove; Focus(901); }
         }
-        if (Button(24, { 48, 606, 240, 50 }, L"ONLINE RATINGS", stage::Look::Plain)) Open(kRatings);
-        if (Button(25, { 304, 606, 240, 50 }, L"PROJECT PAGE", stage::Look::Plain)) Open(kProject);
-        Hints(560, 617, { { L"A", L"Select" }, { L"B", L"Back" } });
+        if (importer_ && Button(26, { 48, 606, 300, 50 }, L"TEKKEN 7 + 8 FIGHTERS", stage::Look::Blue)) { Turn(Fighters); return; }
+        const float x = importer_ ? 364.f : 48.f, w = importer_ ? 210.f : 240.f;
+        if (Button(24, { x, 606, w, 50 }, L"ONLINE RATINGS", stage::Look::Plain)) Open(kRatings);
+        if (Button(25, { x + w + 16, 606, w, 50 }, L"PROJECT PAGE", stage::Look::Plain)) Open(kProject);
+        Hints(importer_ ? 52.f : 560.f, importer_ ? 668.f : 617.f, { { L"A", L"Select" }, { L"B", L"Back" } });
         if (Back()) Turn(Home);
+    }
+    void FightersPage()
+    {
+        const Box b = { 48, 104, 752, 484 };
+        Panel(b, kBlue);
+        Text(Face::Head, { 76, 116, 690, 42 }, L"TEKKEN 7 + 8 FIGHTERS", Rgb(kText), OneLine, 8);
+        const bool saved = std::any_of(all_.begin(), all_.end(), [](const fighters::Fighter& f) { return f.ready; });
+        int chosen = 0;
+        for (size_t i = 0; i < all_.size(); ++i) chosen += want_[i] && all_[i].ready;
+        Text(Face::Small, { 76, 160, 696, 44 }, L"Made on this PC from your own Tekken 7 and Tekken 8 on Steam. DLC fighters need their DLC. The number is their game. Up to 19 can be added. "
+                                                L"* = nobody has tried this one yet.", Rgb(kDim));
+        const float y0 = 212, high = 31;
+        for (size_t i = 0; i < all_.size(); ++i)
+        {
+            const fighters::Fighter& f = all_[i];
+            bool want = want_[i] && f.ready;
+            const Box c = { 76 + 234 * float(i / 9), y0 + high * float(i % 9), 228, 29 };
+            if (Check(100 + int(i), c, f.title + (f.game == L"Tekken 8" ? L"  8" : L"  7") + (f.tested ? L"" : L" *"), want, f.ready && !busy_)) want_[i] = want;
+        }
+        const Box line = { 76, 502, 696, 76 };
+        if (busy_)
+        {
+            const float p = job_ == ListThem || removing_ ? -1.f : Ease(-311, float(s_->percent) / 100, 8);
+            Text(Face::Label, { line.x, line.y, line.w, 30 }, Utf16(s_->what[0] ? s_->what : "One moment") + L"\x2026", Rgb(kText), OneLine);
+            Meter({ line.x, line.y + 36, line.w, 24 }, p, kBlueDeep, kBlue);
+        }
+        else
+        {
+            const std::wstring t = !message_.empty() ? message_ : all_.empty() ? L"Tekken 7 and Tekken 8 were not looked for yet."
+                : !saved ? L"First their moves have to be read from your running games. That takes about 3 minutes."
+                : !in_.empty() ? std::to_wstring(in_.size()) + L" added. Your set: " + set_ + L". Only players with the same set can meet these fighters online."
+                : std::to_wstring(chosen) + L" chosen.";
+            Text(Face::Body, line, t, Rgb(!message_.empty() ? bad_ ? kBad : kGood : kText), stage::Middle);
+        }
+        if (busy_) { if (!removing_ && !worker_ && Button(43, { 48, 604, 200, 50 }, L"STOP")) stopWork_ = true; }
+        else
+        {
+            if (saved) { if (Button(41, { 48, 604, 260, 50 }, in_.empty() ? L"ADD THEM" : L"CHANGE THE SET", stage::Look::Blue, chosen > 0 && chosen <= 19)) Work(MakeThem); }
+            else if (Button(41, { 48, 604, 260, 50 }, L"READ MY GAMES\x2026", stage::Look::Blue, !all_.empty())) { ask_ = AskSave; Focus(901); }
+            if (saved && Button(42, { 324, 604, 230, 50 }, L"READ AGAIN\x2026", stage::Look::Quiet)) { ask_ = AskSave; Focus(901); }
+            if (!in_.empty() && Button(44, { 570, 604, 230, 50 }, L"REMOVE THEM", stage::Look::Quiet)) { ask_ = AskTake; Focus(901); }
+        }
+        Text(Face::Small, { 400, 668, 560, 24 }, L"Converter: Golden-Fist-Launcher by Petexy, MIT License", Rgb(kDim), OneLine);
+        Hints(52, 668, { { L"A", L"Select" }, { L"B", L"Back" } });
+        if (Back()) Turn(Extras);
     }
     void Ask()
     {
-        const bool st = ask_ == AskSteam;
+        struct Question { const wchar_t *title, *text, *no, *yes; float high; int back; };
+        static const Question all[] = { {},
+            { L"REMOVE THE COSTUMES?", L"The original game files are put back. Your .wua file and your saved games are not touched.", L"KEEP THEM", L"REMOVE", 236, 21 },
+            { L"RESTART STEAM?", L"Steam only sees new games when it starts. It is closed, the game is added, and Steam starts again. Close any game running in Steam first.", L"NOT NOW", L"RESTART AND ADD", 236, 11 },
+            { L"READ YOUR GAMES?", L"Close Steam first. The launcher then starts Steam, Tekken 8 and Tekken 7 by itself, reads the fighters' moves, and closes them again. It takes about 3 minutes; do not press anything in their windows.\n\n"
+                                   L"For that time Windows blocks Steam and both games from the internet, so nothing goes online. Windows asks for your permission. The block is removed at the end, also when something goes wrong.", L"NOT NOW", L"BLOCK AND READ", 380, 41 },
+            { L"REMOVE THE FIGHTERS?", L"They are taken out of the game. Their files stay on this PC, so adding them again is quick.", L"KEEP THEM", L"REMOVE", 236, 41 } };
+        const Question& q = all[ask_];
         Fill({ 0, 0, 1280, 720 }, Rgb(0x000000, .72f));
-        const Box b = { 340, 240, 600, 236 };
+        const Box b = { 340, 358 - q.high / 2, 600, q.high };
         Panel(b, kBlue, .98f);
-        Text(Face::Head, { b.x + 32, b.y + 24, b.w - 64, 40 }, st ? L"RESTART STEAM?" : L"REMOVE THE COSTUMES?", Rgb(kText), OneLine, 8);
-        Text(Face::Body, { b.x + 32, b.y + 78, b.w - 64, 76 }, st ? L"Steam only sees new games when it starts. It is closed, the game is added, and Steam starts again. Close any game running in Steam first."
-                                                                : L"The original game files are put back. Your .wua file and your saved games are not touched.", Rgb(kDim));
-        const bool no = Button(901, { b.x + 32, b.y + 164, 256, 50 }, st ? L"NOT NOW" : L"KEEP THEM"), yes = Button(902, { b.x + 312, b.y + 164, 256, 50 }, st ? L"RESTART AND ADD" : L"REMOVE", stage::Look::Blue);
-        if (yes || no || Back()) { ask_ = NoAsk; Focus(st ? 11 : 21); }
-        if (yes) { if (st) AddToSteam(true); else Start(L"remove", L""); }
+        Text(Face::Head, { b.x + 32, b.y + 24, b.w - 64, 40 }, q.title, Rgb(kText), OneLine, 8);
+        Text(Face::Body, { b.x + 32, b.y + 78, b.w - 64, b.h - 160 }, q.text, Rgb(kDim));
+        const float y = b.y + b.h - 72;
+        const bool no = Button(901, { b.x + 32, y, 256, 50 }, q.no), yes = Button(902, { b.x + 312, y, 256, 50 }, q.yes, stage::Look::Blue);
+        const int was = ask_;
+        if (yes || no || Back()) { ask_ = NoAsk; Focus(q.back); }
+        if (!yes) return;
+        if (was == AskSteam) AddToSteam(true);
+        else if (was == AskRemove) Start(L"remove", L"");
+        else if (was == AskTake) Start(L"nofighters", L"");
+        else if (steam::Runs()) { Say(L"Steam is still running. Close it (Steam menu, Exit), then try again.", true); Play(Sound::Bad); }
+        else Work(SaveMoves);
     }
 
     Shared* s_;
@@ -606,6 +916,15 @@ private:
     std::thread steamWork_;
     std::atomic<bool> steamDone_ = false;
     std::wstring steamError_;
+    std::vector<fighters::Fighter> all_, found_;                               // the fighters the importer knows; found_ is the thread's
+    std::vector<char> want_;
+    std::vector<std::string> in_;                                              // the codes of those in the game
+    std::wstring set_, what_;
+    bool importer_ = false, workOk_ = false;
+    Job job_ = NoJob;
+    std::thread work_, look2_;
+    std::atomic<bool> workDone_ = false, stopWork_ = false, leftover_ = false;
+    std::string workError_;
     std::wstring message_;
     Swing bag_;
     float since_ = 0, look_ = 0;
@@ -616,7 +935,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
 {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argc >= 4 && !wcscmp(argv[1], L"--worker")) return Worker(wcstoul(argv[2], nullptr, 10), argv[3], argc > 4 ? argv[4] : L"");
+    if (argc >= 4 && !wcscmp(argv[1], L"--worker")) return Worker(wcstoul(argv[2], nullptr, 10), argv[3], argc > 4 ? argv[4] : L"", argc > 5 ? argv[5] : L"");
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     HANDLE block = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Shared), BlockName(GetCurrentProcessId()).c_str());
     Shared* s = block ? static_cast<Shared*>(MapViewOfFile(block, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Shared))) : nullptr;
