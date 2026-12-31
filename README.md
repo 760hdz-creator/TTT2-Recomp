@@ -34,6 +34,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [Launcher](#launcher)
 - [Nintendo costumes (Wii U)](#nintendo-costumes)
 - [Fighters from Tekken 7 and Tekken 8](#added-fighters)
+- [Frame data, combo counter and online overlay (in the works)](#frame-data)
 - [Free camera](#free-camera)
 - [PAIR PLAY with a friend (beta)](#pair-play-with-a-friend)
 - [RecompLauncher](#recomplauncher)
@@ -194,6 +195,22 @@ The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 
 - **REMOVE THEM** puts the original files back. Nintendo costumes stay.
 
 The converter is [Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher)'s, by **Petexy / Linexy** (MIT License). See [Credits](#credits).
+
+<a id="frame-data"></a>
+## Frame data, combo counter and online overlay (in the works)
+
+> [!NOTE]
+> This is on the branch `added-fighters` and not in a release yet.
+
+![Practice: damage, combo, hit effect, startup, frame advantage and distance for both players](.github/assets/practice-frame-data.jpg)
+
+- **Practice** shows each player's damage with its scaling, combo, hit effect, startup, frame advantage, recovery after a miss, status and the distance. The right stick's button remembers where both stand, the left one's goes back there, BACK + A starts again.
+- **Combo counter:** the hits and the damage of a combo, in every mode and online.
+- **Online overlay:** ping, input delay, rollback and the opponent's frame rate at the top of an online match.
+
+![An online match: the overlay at the top, a combo of two hits counted at the right](.github/assets/online-overlay.jpg)
+
+Turn the last two on or off in **OPTIONS > GRAPHICS SETTINGS**.
 
 <a id="free-camera"></a>
 ## Free camera
