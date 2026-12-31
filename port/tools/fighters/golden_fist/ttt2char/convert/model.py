@@ -1588,7 +1588,8 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
                 rgb = skin.masked(rgb, other, decal, skin_gain if own_gain is None else own_gain,
                                   skin_hue if own_gain is None else None, skin_mask[name].get('other'))
             elif kind == 'skin':                 # TTT2's skin colours (skin.py)
-                rgb = skin.hue(skin.gained(rgb, skin_gain), skin_hue)
+                rgb = skin.returning(rgb, skin_gain, skin_hue) if getattr(d, 'RETURNING', False) else \
+                    skin.hue(skin.gained(rgb, skin_gain), skin_hue)
                 if name in gains:                # (a definition's GAIN: Eliza's body, yellower than her face)
                     rgb = np.clip(rgb * np.asarray(gains[name], rgb.dtype), 0, 1)
             elif name in gains or kind in gains:  # (a definition's GAIN)

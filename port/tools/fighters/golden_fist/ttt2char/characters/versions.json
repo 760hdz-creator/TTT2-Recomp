@@ -1490,7 +1490,13 @@
   ],
   "prefix": "Ym",
   "direct": "Ym",
-  "bounds": []
+  "bounds": [
+   "key:1a8a9d15",
+   "key:e814941c",
+   "key:1a727b7f",
+   "key:0f42bed6",
+   "key:e30b497e"
+  ]
  },
  "hwoarang8": {
   "game": 8,
@@ -1984,7 +1990,13 @@
   ],
   "prefix": "Jc",
   "direct": "Jc",
-  "bounds": []
+  "bounds": [
+   "key:39e50949",
+   "key:8e01b6a0",
+   "key:86ff06f8",
+   "key:7b51964c",
+   "key:7188837c"
+  ]
  },
  "asuka8": {
   "game": 8,
@@ -2605,7 +2617,17 @@
   ],
   "prefix": "It",
   "direct": "It",
-  "bounds": []
+  "bounds": [
+   "It_4lklk",
+   "It_4rklkrp",
+   "It_4rklkrpn",
+   "It_66rprp",
+   "It_lrp2",
+   "It_lrp2n",
+   "It_rk00F",
+   "It_rplp",
+   "It_spam"
+  ]
  },
  "shaheen8": {
   "game": 8,
@@ -2674,7 +2696,13 @@
   ],
   "prefix": "Ab",
   "direct": "Ab",
-  "bounds": []
+  "bounds": [
+   "Ab_4lk",
+   "Ab_4lp",
+   "Ab_6lrk2",
+   "Ab_jplk00F",
+   "Ab_rkrk"
+  ]
  },
  "nina8": {
   "game": 8,

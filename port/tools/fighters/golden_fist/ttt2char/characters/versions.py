@@ -64,7 +64,7 @@ def _make7(name, v):
         __name__=__name__ + '.' + name,
         NAME=v['name'], SHORT_NAME=v['short'], VERSION=7, BASE=v['base'],
         TEKKEN7_ID=v['id'], TEKKEN7_CODE=v['tekken7'], CODE=code, REVISION=1, SEX=v['sex'],
-        DONOR=donor, DONOR_ROW=row,
+        DONOR=donor, DONOR_ROW=row, RETURNING=True,
         PRESETS=tuple((p, _label(p)) for p in v['presets']),
         TEKKEN7={'costume': sets + 'DefaultCos1P', 'costume_2p': sets + 'DefaultCos2P',
                  'parts': [tuple(p) for p in v['parts']],
@@ -98,7 +98,7 @@ def _make8(name, v):
         __name__=__name__ + '.' + name,
         NAME=v['name'], SHORT_NAME=v['short'], VERSION=8, BASE=v['base'],
         TEKKEN8_ID=v['id'], TEKKEN8_CODE=own, CODE=code, REVISION=1, SEX=v['sex'],
-        DONOR=donor, DONOR_ROW=row, MOVESET_SOURCE='tekken8',
+        DONOR=donor, DONOR_ROW=row, RETURNING=True, MOVESET_SOURCE='tekken8',
         STAND_IN=(v['base'], v['row']) if v['row'] is not None else ('hei', 13),        # his TTT2 self when his moves cannot be had
         PRESETS=tuple((p, _label(p)) for p in v['presets']),
         TEKKEN8={'costume': '1p', 'costume_2p': '2p'},

@@ -53,7 +53,7 @@ def definition(paks, base, costume):
     meshes = dict(base.MESHES)
     categories = {'Face': 'fac', 'Lower': 'bdl', 'Upper': 'bdu',
                   'Hair': 'har', 'Face_Hair': 'fah', 'Head': 'hed', 'Full_Body': 'bdf',
-                  'Full_Head': 'hef', 'Glasses': 'gla', 'Hair_Acc': 'oph', 'Lower_Acc': 'tail', 'Extra': 'ext'}
+                  'Full_Head': 'hef', 'Glasses': 'gla', 'Hair_Acc': 'oph', 'Lower_Acc': 'tail', 'Extra': 'ext', 'Base': 'ext', 'Upper_Acc': 'opu'}
     seen = set()
     for item in items:
         # Some T7 items (Katarina's face) omit the default MeshType.

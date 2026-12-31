@@ -2,7 +2,7 @@
 
 Fills in what characters/versions.py needs for each Tekken 7 and Tekken 8 version of a fighter: the parts of the default costume, the
 costume sets, how many intros and win poses, and which of his moves bound in TTT2. Names and paths only."""
-import collections, json, os, re, string, sys
+import collections, importlib, json, os, re, string, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, 'golden_fist'), HERE]
@@ -136,7 +136,43 @@ def moves8(t8, old, before, tagsystem):
     movenames.name_known(m, [(p + end).encode() for p in letters for end in ('_sKAM00_', '_Direct')] + [n.encode() for n in asked])
     has = {m.move_name(i) for i in range(len(m.tables['moves']))}
     one = lambda end: next((p for p in letters if p + end in has), None)
-    return one('_sKAM00_'), one('_Direct'), [n for n in asked if n in has]
+    return one('_sKAM00_'), one('_Direct'), [n for n in asked if n in has] or tornados(m)[:FEW_TORNADOS]
+
+
+FEW_TORNADOS = 5            # as many moves as TTT2's fighters have that bound, about
+
+
+def tornados(m):
+    """the moves of a Tekken 8 moveset that cause a tornado, by their keys: where Tekken 8 extends a juggle TTT2 has its bound"""
+    from ttt2char.convert import moveset
+    from ttt2char.tekken8 import motbin
+    reqs, hits, out = m.tables['requirements'], m.tables['hit_conditions'], []
+
+    def asks(i):
+        c = []
+        while i is not None and i < len(reqs) and reqs[i]['condition'] != motbin.END_REQ:
+            c.append(reqs[i]['condition'])
+            i += 1
+        return c
+    for move in m.tables['moves']:
+        i = move['hit_condition']
+        while i is not None and i < len(hits):
+            c = asks(hits[i]['req'])
+            if moveset.SCREW['t8'] in c:
+                out.append('key:%08x' % move['name_key'])
+            if moveset.SCREW['t8'] in c or not c:
+                break
+            i += 1
+    return list(dict.fromkeys(out))
+
+
+def newcomer(name):
+    """what a fighter Tekken 7 added (Claudio) says of himself, as a version's row"""
+    try:
+        d = importlib.import_module('ttt2char.characters.' + name)
+    except ModuleNotFoundError:
+        return {}
+    return {'bounds': [n for n, bound in d.MOVESET.get('bounds', {}).items() if bound]}
 
 
 def version8(store, rows, old, seven, tagsystem, shown, short, number, code, outfits, base, sex, bust, body):
@@ -179,7 +215,7 @@ def main(tekken7, tekken8, game, data, *names):
         from ttt2char import source
         store = source.open_tekken8(tekken8).store
         for name in eight:
-            table[name] = version8(store, rows, old, table.get(name[:-1] + '7', {}), tagsystem, *WHO8[name])
+            table[name] = version8(store, rows, old, table.get(name[:-1] + '7') or newcomer(name[:-1]), tagsystem, *WHO8[name])
             print(name, [t for t, _ in table[name]['parts']], table[name]['presets'], table[name]['intros'], table[name]['wins'], table[name]['prefix'], table[name]['direct'], table[name]['bounds'])
     for name in names or WHO:
         if name in WHO8:

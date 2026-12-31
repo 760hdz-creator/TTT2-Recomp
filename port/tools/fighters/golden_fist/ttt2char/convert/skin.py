@@ -29,6 +29,7 @@ FEWEST = 3                          # pairs needed for a gain (else none: 1, 1, 
 NEAREST = 5                         # the fighters whose faces are nearest in brightness give the gain
 HUE_SPAN = 1.25                     # a fighter's skin keeps its own hue within this factor of theirs (green/red,
                                     # blue/red): Tekken 7's darker skins are far more orange than TTT2 draws any
+RETURNING_HUE, RETURNING_LUMA = 1.06, 1.2      # the same for a fighter TTT2 has itself, and how far from its brightness
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 
 
@@ -134,6 +135,31 @@ def hue(rgb, target):
         want = m[0] * np.clip(m[c] / m[0], target[c] / target[0] / HUE_SPAN, target[c] / target[0] * HUE_SPAN)
         f[c] = want / max(m[c], 1e-6)
     return np.clip(rgb * f.astype(rgb.dtype), 0, 1)
+
+
+def returning(rgb, g, target):
+    """gained() and hue() for a fighter TTT2 has itself, who stands beside his own skin there: by the mean of the texels
+    that are skin alone (Heihachi's body textures have white patches where no body is; they passed for pale skin, and
+    the rest stayed orange), nearer to TTT2's hue, and not far from its brightness."""
+    out = gained(rgb, g)
+    if target is None:
+        return out
+    warm = (out[..., 0] - out[..., 2]) / np.maximum(out.sum(-1), 1e-6)
+    some = warm[warm > 0.05]
+    if not some.size:
+        return out
+    usual = float(np.median(some))
+    m = out[warm > usual / 2].mean(0).astype(np.float64)
+    if m[0] <= 1e-4:
+        return out
+    f = np.ones(3)
+    for c in (1, 2):
+        want = m[0] * np.clip(m[c] / m[0], target[c] / target[0] / RETURNING_HUE, target[c] / target[0] * RETURNING_HUE)
+        f[c] = want / max(m[c], 1e-6)
+    luma, theirs = float((m * f) @ LUMA), float(np.asarray(target) @ LUMA)
+    f *= np.clip(luma, theirs / RETURNING_LUMA, theirs * RETURNING_LUMA) / luma
+    w = np.clip(warm / max(usual, 1e-3), 0, 1)[..., None].astype(out.dtype)
+    return np.clip(out * (1 + w * (f.astype(out.dtype) - 1)), 0, 1)
 
 
 def masked(rgb, other, decal, g, target, other_gain=None):
