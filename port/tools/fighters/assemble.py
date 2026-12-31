@@ -1,7 +1,8 @@
-"""Puts converted fighters into the Xbox 360 game: <game>/update/data100, added-fighters.txt and <game>/fighters.
+"""Puts converted fighters into the Xbox 360 game: <game>/update/added (an archive for each), <game>/update/data100 (what they
+share), added-fighters.txt and <game>/fighters.
 
 The packs are the converter's (Petexy's Golden-Fist-Launcher, MIT), made with game360.py from the player's own games. Here their
-files become the 360's again, get the numbers of the fighter's place, and are added to the update archive behind the game's own.
+files become the 360's again, get the numbers of the fighter's place, and are written to archives the game reads after its own.
 Costumes of the Wii U version that are in the archive stay. The runtime side is port/src/runtime/kernel/added_fighters*.cpp."""
 import io, json, os, shutil, struct, sys, wave
 
@@ -12,7 +13,7 @@ import game360
 import import_wiiu as W
 
 MOST = 19                       # places of the select screen's three rows (added_fighters.cpp)
-LIMIT = 2 ** 31                 # the update archive's offsets are signed 32 bit numbers
+LIMIT = 2 ** 31                 # an archive's offsets are signed 32 bit numbers
 KEYS = 'added-fighters.keys'    # in <game>/update: the archive entries that are ours, for the next time and for the launcher
 PORTRAITS = 0x6CCDFC60
 
@@ -287,6 +288,32 @@ def entries(folder, kept=''):
     return {key: d[0x100 + at:0x100 + at + size] for key, _, at, size in W.archive.parse_index(read(index))}
 
 
+def write_archive(game, path, new):
+    """<path>.bin and .ofs with these files {key: bytes}, headed as the game's own update archive"""
+    chunks = lambda d: W.archive._chunks(d)
+    index, head = (read(game, 'update', 'data100.' + e) for e in ('ofs', 'bin'))
+    c = chunks(index)
+    b, off, names = bytearray(head[:0x100]), [], bytearray()
+    for key, data in new.items():
+        off.append(len(b) - 0x100 | len(data) % 16)
+        b += data + bytes(-len(data) % 16)
+        names += struct.pack('>II', key, 0)
+    if len(b) >= LIMIT:
+        raise ValueError('%s needs more than 2 GB' % os.path.basename(path))
+    off.append(len(b) - 0x100)
+    (names_at, _), (offsets_at, offsets_size) = c[b'ofsi'], c[b'ofsd']
+    n = (index[:names_at - 8] + struct.pack('>I4s', len(names) + 8, b'ofsi') + names
+         + struct.pack('>I4s', 4 * len(off) + 8, b'ofsd') + struct.pack('>%dI' % len(off), *off) + index[offsets_at + offsets_size:])
+    at = b.index(b'imge', 0, 0x100) - 4
+    struct.pack_into('>I', b, at, struct.unpack_from('>I', b, at)[0] + len(b) - len(head))
+    for key, _, start, size in W.archive.parse_index(n):
+        if b[0x100 + start:0x100 + start + size] != new[key]:
+            raise ValueError('an archive came out wrong')
+    for e, d in (('bin', b), ('ofs', n)):
+        with open('%s.%s' % (path, e), 'wb') as f:
+            f.write(d)
+
+
 def others(game):
     """What is in the update archive that is neither the game's nor ours: the Wii U costumes."""
     kept = os.path.join(game, 'update', 'data100.ofs.before-wiiu')
@@ -306,16 +333,20 @@ def build(game, packs, log=print):
         raise ValueError('%d fighters: there is room for %d' % (len(packs), MOST))
     costumes, update = others(game), os.path.join(game, 'update')
     archives = game360.use(game)[0]()
-    new, lines, text = {}, {}, '# code donor sex\n'
+    new, seen, lines, text = {}, set(), {}, '# code donor sex\n'
     extra = os.path.join(game, 'fighters.new')
-    shutil.rmtree(extra, ignore_errors=True)
+    own = os.path.join(update, 'added.new')
+    for folder in (extra, own):
+        shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(own)
     start_key = W.key_of('se_Slt_StartChar.nus3bank')
     start = archives.disc(start_key)
     for place, p in enumerate(packs):
         files, more, start = fighter(p, place, archives, start, extra)
-        if set(files) & set(new):
+        if set(files) & seen:
             raise ValueError('two fighters have the same file')
-        new.update(files)
+        seen |= set(files)
+        write_archive(game, os.path.join(own, settings(p)['code']), files)
         text += more
         lines[64 + place] = subtitles.read_lines(p)
         log('%s: %d files' % (settings(p)['code'], len(files)))
@@ -323,13 +354,13 @@ def build(game, packs, log=print):
     new[subtitles.KEY] = subtitles.table(archives.disc(subtitles.KEY), lines, subtitles.glyph_codes(archives.disc(subtitles.FONT)))
     new.update(shared_pictures(packs, archives, log))
     archives.close()
-    both = set(new) & set(costumes)
+    both = (set(new) | seen) & set(costumes)
     if both:
         raise ValueError('%d files are both of a fighter and of a costume' % len(both))
     size = os.path.getsize(os.path.join(update, 'data100.bin' + ('.before-wiiu' if costumes else '')))
     size += sum((len(d) + 15) & ~15 for part in (new, costumes) for d in part.values())
     if size >= LIMIT:
-        raise ValueError('These fighters need %.2f GB, the game takes 2 GB. Choose fewer.' % (size / 2 ** 30))
+        raise ValueError('What the fighters share needs %.2f GB, the game takes 2 GB. Choose fewer.' % (size / 2 ** 30))
     # from here on the game changes: without its list first, so that a game stopped in between has no fighters, not broken ones
     listed = os.path.join(game, 'added-fighters.txt')
     if os.path.exists(listed):
@@ -337,6 +368,8 @@ def build(game, packs, log=print):
     with open(os.path.join(update, KEYS), 'w', newline='\n') as f:
         f.write(''.join('%08x\n' % key for key in new))
     W.Game(game).write({**new, **costumes})
+    shutil.rmtree(os.path.join(update, 'added'), ignore_errors=True)
+    os.rename(own, os.path.join(update, 'added'))
     shutil.rmtree(os.path.join(game, 'fighters'), ignore_errors=True)
     if os.path.isdir(extra):
         os.rename(extra, os.path.join(game, 'fighters'))
@@ -358,4 +391,5 @@ def remove(game):
             os.replace(os.path.join(update, 'data100.%s.before-wiiu' % e), os.path.join(update, 'data100.' + e))
     if os.path.exists(os.path.join(update, KEYS)):
         os.remove(os.path.join(update, KEYS))
+    shutil.rmtree(os.path.join(update, 'added'), ignore_errors=True)
     shutil.rmtree(os.path.join(game, 'fighters'), ignore_errors=True)

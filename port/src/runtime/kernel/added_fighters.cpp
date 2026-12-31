@@ -72,7 +72,7 @@ ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_825BF5A8); ORIGINAL
 ORIGINAL(sub_8225D460); ORIGINAL(sub_82371D80); ORIGINAL(sub_8258CAE8); ORIGINAL(sub_8258CFE0);
 ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
 ORIGINAL(sub_8227CFC0); ORIGINAL(sub_8235E660); ORIGINAL(sub_8263C598); ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
-ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
+ORIGINAL(sub_823C0190); ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
 PPC_EXTERN_FUNC(sub_82653478);   // a side of the match (gin_trace.cpp)
 PPC_EXTERN_FUNC(sub_82276760);   // is a fighter selectable (classic_offline.cpp)
 PPC_EXTERN_FUNC(sub_82535D48);   // vector of 12-byte rows: append(vector, &row)
@@ -554,8 +554,46 @@ bool Installed()
 
 // Two PCs compute the same fight only with the same fighters under the same ids, the same files behind them and the same
 // rules here (kRules: one more whenever a change in this file changes what happens in a fight). Looks, voices and pictures
-// do not count. The files are read as they are stored in the update archive: data100.ofs is chunks {size, tag, ..}, "ofsi"
-// {key, word} per file and "ofsd" one offset per file and the end, into data100.bin from 0x100.
+// do not count. The files are read as they are stored in the fighter's archive (sub_823C0190 below) or, from an older importer,
+// the update archive. An index (.ofs) is chunks {size, tag, ..}, "ofsi" {key, word} per file and "ofsd" one offset per file and
+// the end, into the .bin from 0x100.
+struct Archive
+{
+    explicit Archive(const std::string& at) : data(std::fopen((at + ".bin").c_str(), "rb"))
+    {
+        std::vector<uint8_t> index;
+        if (FILE* f = std::fopen((at + ".ofs").c_str(), "rb"))
+        {
+            uint8_t block[4096];
+            for (size_t n; (n = std::fread(block, 1, sizeof block, f)) != 0;) index.insert(index.end(), block, block + n);
+            std::fclose(f);
+        }
+        const auto word = [&index](size_t p) { return p + 4 <= index.size() ? uint32_t(index[p]) << 24 | uint32_t(index[p + 1]) << 16 | uint32_t(index[p + 2]) << 8 | index[p + 3] : 0u; };
+        size_t names = 0, offsets = 0;
+        uint32_t count = 0;
+        for (size_t p = 0; p + 8 <= index.size() && word(p) >= 8; p += word(p))
+            if (word(p + 4) == 0x6F667369) { names = p + 8; count = (word(p) - 8) / 8; }              // "ofsi"
+            else if (word(p + 4) == 0x6F667364) offsets = p + 8;                                      // "ofsd"
+        for (uint32_t i = 0; names && offsets && i < count; ++i) files.try_emplace(word(names + 8 * i), word(offsets + 4 * i), word(offsets + 4 * i + 4));
+    }
+    ~Archive() { if (data) std::fclose(data); }
+    Archive(const Archive&) = delete;
+    Archive& operator=(const Archive&) = delete;
+
+    bool Read(uint32_t key, std::vector<uint8_t>& bytes) const
+    {
+        const auto it = files.find(key);
+        if (!data || it == files.end()) return false;
+        const uint32_t from = it->second.first, to = it->second.second & ~15u, tail = from & 15, start = from & ~15u;
+        bytes.resize(to < start ? 0 : tail ? (std::max)(to - start, 16u) - 16 + tail : to - start);
+        if (_fseeki64(data, 0x100 + int64_t(start), SEEK_SET) || std::fread(bytes.data(), 1, bytes.size(), data) != bytes.size()) bytes.clear();
+        return !bytes.empty();
+    }
+
+    FILE* data;
+    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> files;
+};
+
 static uint32_t Compute()
 {
     constexpr uint32_t kRules = 2;
@@ -563,37 +601,8 @@ static uint32_t Compute()
     auto add = [&hash](const void* data, size_t size) {
         for (size_t i = 0; i < size; ++i) hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001B3ull;
     };
-    const std::string at = std::string(GameFilesRoot()) + "/update/data100";
-    std::vector<uint8_t> index;
-    if (FILE* f = std::fopen((at + ".ofs").c_str(), "rb"))
-    {
-        uint8_t block[4096];
-        for (size_t n; (n = std::fread(block, 1, sizeof block, f)) != 0;) index.insert(index.end(), block, block + n);
-        std::fclose(f);
-    }
-    auto word = [&index](size_t p) { return p + 4 <= index.size() ? uint32_t(index[p]) << 24 | uint32_t(index[p + 1]) << 16 | uint32_t(index[p + 2]) << 8 | index[p + 3] : 0u; };
-    size_t names = 0, offsets = 0;
-    uint32_t count = 0;
-    for (size_t p = 0; p + 8 <= index.size() && word(p) >= 8; p += word(p))
-        if (word(p + 4) == 0x6F667369) { names = p + 8; count = (word(p) - 8) / 8; }              // "ofsi"
-        else if (word(p + 4) == 0x6F667364) offsets = p + 8;                                      // "ofsd"
-    FILE* data = std::fopen((at + ".bin").c_str(), "rb");
-    auto file = [&](uint32_t key) {
-        uint32_t size = 0;
-        std::vector<uint8_t> bytes;
-        for (uint32_t i = 0; data && names && offsets && i < count; ++i)
-        {
-            if (word(names + 8 * i) != key) continue;
-            const uint32_t from = word(offsets + 4 * i), to = word(offsets + 4 * i + 4) & ~15u, tail = from & 15, start = from & ~15u;
-            size = to < start ? 0 : tail ? (std::max)(to - start, 16u) - 16 + tail : to - start;
-            bytes.resize(size);
-            if (_fseeki64(data, 0x100 + int64_t(start), SEEK_SET) || std::fread(bytes.data(), 1, size, data) != size) bytes.clear();
-            break;
-        }
-        add(&size, sizeof size);
-        add(bytes.data(), bytes.size());
-        return !bytes.empty();
-    };
+    const std::string update = std::string(GameFilesRoot()) + "/update/";
+    const Archive shared(update + "data100");
     add(&kRules, sizeof kRules);
     for (const Fighter& f : g_fighters)
     {
@@ -608,10 +617,18 @@ static uint32_t Compute()
         if (f.gauge.most)
             for (const int v : { f.gauge.most, f.gauge.stock, f.gauge.gain[0], f.gauge.gain[1], f.gauge.gain[2], f.gauge.gain[3] }) line += " " + std::to_string(v);
         add(line.c_str(), line.size() + 1);
+        const Archive own(update + "added/" + f.code);
+        const auto file = [&](uint32_t key) {
+            std::vector<uint8_t> bytes;
+            if (!own.Read(key, bytes)) shared.Read(key, bytes);
+            const uint32_t size = uint32_t(bytes.size());
+            add(&size, sizeof size);
+            add(bytes.data(), bytes.size());
+            return size != 0;
+        };
         for (const char* name : { ".moveset", ".motion", ".mvl", ".bon", ".mop", ".xml", ".havok.xml" })
             if (!file(Key(f.code + name))) std::fprintf(stderr, "[fighters] %s%s is not in the update archive\n", f.code.c_str(), name);
     }
-    if (data) std::fclose(data);
     const uint32_t folded = uint32_t(hash) ^ uint32_t(hash >> 32);
     return folded ? folded : 1;
 }
@@ -1755,6 +1772,34 @@ PPC_FUNC(sub_8225D460)
 }
 
 // ---- its files ---------------------------------------------------------------------------------
+// The game's archives: sub_823C0190 (list, device, is it the title update) reads the index of each, by names of a table: 42 of the
+// disc, one of the update, "data100". An archive's offsets are signed, so one holds 2 GB. An added fighter has one of his own,
+// update:\added\<code>.ofs and .bin, read as one more of the update's. (A file in two archives is the last one's.)
+PPC_FUNC(sub_823C0190)
+{
+    constexpr uint32_t kUpdateName = 0x8204BF90;          // char*
+    const PPCContext call = ctx;
+    __imp__sub_823C0190(ctx, base);
+    if (!(call.r5.u32 & 0xFF)) return;
+    const PPCContext answer = ctx;
+    const uint32_t name = GRead32(base, kUpdateName);
+    int read = 0;
+    for (const Fighter& f : All(base))
+    {
+        std::error_code e;
+        if (!std::filesystem::exists(std::string(GameFilesRoot()) + "/update/added/" + f.code + ".ofs", e)) continue;
+        const uint32_t own = String(base, "added\\" + f.code);
+        if (!own) break;
+        GWrite32(base, kUpdateName, own);
+        ctx = call;
+        __imp__sub_823C0190(ctx, base);
+        ++read;
+    }
+    GWrite32(base, kUpdateName, name);
+    ctx = answer;
+    if (read) std::fprintf(stderr, "[fighters] %d archives of added fighters\n", read);
+}
+
 PPC_FUNC(sub_82331B50)
 {
     const uint32_t record = ctx.r5.u32, at = Record(base, record);
