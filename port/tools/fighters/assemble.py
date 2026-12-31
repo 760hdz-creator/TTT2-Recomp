@@ -242,6 +242,14 @@ def fighter(pack, place, archives, start, extra):
         with open(os.path.join(to, 'gauge.rgba'), 'wb') as f:
             f.write(struct.pack('<II', picture.shape[1], picture.shape[0]) + picture.tobytes())
     text += weapons(ini) + props + version_line(code)
+    # his other costumes: bodies of their own under codes of their own (the first is the body above)
+    others = ini.get('outfits', '').split()[1:]
+    for c in others:
+        for x in ('nud', 'nut', 'bon', 'mop', 'xml'):
+            new[k('%s.%s' % (c, x))] = moved(ours(read(pack, '%s.%s' % (c, x))), made, place)
+        new[k(c + '.nud')] = marked(new[k(c + '.nud')], props)
+    if others:
+        text += ' outfits %s\n' % ' '.join(others)
     for f in listed('puppets'):
         os.makedirs(to, exist_ok=True)
         shutil.copyfile(os.path.join(pack, 'puppets', f), os.path.join(to, f))
@@ -249,7 +257,8 @@ def fighter(pack, place, archives, start, extra):
         for f in listed('parts', kind):
             new[W.member(k('%s/parts/%s' % (code, kind)), int(f.split('.')[0]))] = moved(ours(read(pack, 'parts', kind, f)), made, place)
     for f in listed('art'):
-        d = ours(read(pack, 'art', f))
+        d = read(pack, 'art', f)
+        d = ours(badged(d, code) if f == 'costumes.nut' else d)
         new[k('%s/art/%s' % (code, f))] = preview(d, made, place) if f == 'costumes.nut' else d
     for folder, folders, files in os.walk(os.path.join(pack, 'alo')):
         folders.sort()
@@ -275,12 +284,25 @@ def cells_of(codes):
     return cells
 
 
-def version_line(code):
+def version_of(code):
+    """the definition of another version of a fighter, else None"""
     from ttt2char import characters
-    for d in map(characters.definition, characters.CHARACTERS):
-        if d.CODE == code and getattr(d, 'VERSION', 0):
-            return ' version %d %s\n' % (d.VERSION, d.BASE)
-    return ''
+    return next((d for d in map(characters.definition, characters.CHARACTERS) if d.CODE == code and getattr(d, 'VERSION', 0)), None)
+
+
+def version_line(code):
+    d = version_of(code)
+    return ' version %d %s\n' % (d.VERSION, d.BASE) if d else ''
+
+
+def badged(pictures, code):
+    """a version's costume pictures, each with the number of its game"""
+    from ttt2char.ttt2 import nut
+    d = version_of(code)
+    if not d:
+        return pictures
+    made = [nut.make_texture(badge(nut.decode(t), d.VERSION), t['gidx'], t['fmt'], mips=len(t['mips'])) for t in nut.read(pictures)['textures']]
+    return nut.write(made)
 
 
 # the pictures of each of the game's fighters' costume list, by his code (keys at 0x8200C7D0 by id)

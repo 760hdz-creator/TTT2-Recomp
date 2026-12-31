@@ -60,7 +60,7 @@
 #define ORIGINAL(f) extern "C" PPC_FUNC(__imp__##f)
 ORIGINAL(sub_822761A0); ORIGINAL(sub_822761D0); ORIGINAL(sub_82276200); ORIGINAL(sub_82276218); ORIGINAL(sub_82276270);
 ORIGINAL(sub_822762A8); ORIGINAL(sub_822762E0); ORIGINAL(sub_82276310); ORIGINAL(sub_82276348); ORIGINAL(sub_82276380);
-ORIGINAL(sub_82276408); ORIGINAL(sub_82276440); ORIGINAL(sub_82276628); ORIGINAL(sub_82331B50); ORIGINAL(sub_82590690); ORIGINAL(sub_825907F8); ORIGINAL(sub_822C9538);
+ORIGINAL(sub_82276408); ORIGINAL(sub_82276440); ORIGINAL(sub_82276628); ORIGINAL(sub_82331B50); ORIGINAL(sub_8227CC70); ORIGINAL(sub_82719148); ORIGINAL(sub_82467F88); ORIGINAL(sub_824754A8); ORIGINAL(sub_82475680); ORIGINAL(sub_8247C638); ORIGINAL(sub_82590690); ORIGINAL(sub_825907F8); ORIGINAL(sub_822C9538);
 ORIGINAL(sub_8227A0D8); ORIGINAL(sub_8227DC40); ORIGINAL(sub_8227DB70); ORIGINAL(sub_8227A190); ORIGINAL(sub_8227E400);
 ORIGINAL(sub_82555070); ORIGINAL(sub_82555168); ORIGINAL(sub_82554F08); ORIGINAL(sub_82657DB0); ORIGINAL(sub_82659F48);
 ORIGINAL(sub_8245F628); ORIGINAL(sub_8247C480);
@@ -74,6 +74,8 @@ ORIGINAL(sub_825933B0); ORIGINAL(sub_825936C0);
 ORIGINAL(sub_8227CFC0); ORIGINAL(sub_8235E660); ORIGINAL(sub_8263C598); ORIGINAL(sub_822FAF50); ORIGINAL(sub_822FB4F8); ORIGINAL(sub_822BD040); ORIGINAL(sub_8231EC80);
 ORIGINAL(sub_823C0190); ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
 PPC_EXTERN_FUNC(sub_82653478);   // a side of the match (gin_trace.cpp)
+PPC_EXTERN_FUNC(sub_822814A0);   // the block of a side (shop, side)
+PPC_EXTERN_FUNC(sub_824724C8);   // copies an entry of the fighter list (to, from)
 PPC_EXTERN_FUNC(sub_82276760);   // is a fighter selectable (classic_offline.cpp)
 PPC_EXTERN_FUNC(sub_8227B0A8);   // closes a side's costume list and lets its pictures go
 PPC_EXTERN_FUNC(sub_82254A08);   // the pads
@@ -98,7 +100,8 @@ namespace xlive { uint32_t GuestAlloc(uint32_t bytes); }
 namespace added_fighters {
 namespace {
 
-constexpr uint32_t kCodes = 0x82DD1CC8, kRecords = 0x82DC21B8, kRecordSize = 84, kRecordCount = 139;
+constexpr uint32_t kCodes = 0x82DD1CC8, kRecords = 0x82DC21B8, kRecordSize = 84, kRecordCount = 139, kNoRecord = 139;
+constexpr uint32_t kFirstOutfit = 1024;                  // the outfits' numbers in the fighter list
 constexpr uint32_t kMotionRows = 0x820A24B0, kGrid1 = 0x8200C8C4, kGridCells = 62, kRegistry = 0x82EE0B5C;
 constexpr uint32_t kFirstId = 64, kFirstRecord = 140, kSlots = 2;
 constexpr uint32_t kRows[] = { 58, 64, 61, 62, 65 };                     // motion rows no fighter has
@@ -118,7 +121,7 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0;  std::vector<std::string> outfits; };
 // version: the game it is from (7, 8) when it is another version of a fighter with a cell (`of`, select id `base`); place: its cell, -1 for those
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
@@ -259,6 +262,16 @@ void Load(uint8_t* base)
             uint32_t bit;
             used = 5;
             for (int n = 0; added && std::sscanf(line + used, " %u%n", &bit, &n) == 1; used += n) if (bit < 32) g_fighters.back().rest |= 1u << bit;
+            continue;
+        }
+        // outfits <code> ..: his other costumes, bodies of their own; the first one goes by his own code
+        if (char first[8]; std::sscanf(line, " outfits %7s", first) == 1)
+        {
+            int at = 0, used = 0;
+            char c[8] = {};
+            std::sscanf(line, " outfits%n", &at);
+            for (; added && std::sscanf(line + at, " %7s%n", c, &used) == 1; at += used)
+                if (std::strlen(c) == 3 && FighterOf(base, c) < 0) g_fighters.back().outfits.push_back(c);
             continue;
         }
         // version <7 or 8> <fighter>: chosen in that fighter's costume list, no cell of its own
@@ -447,14 +460,18 @@ void Register(const PPCContext& ctx, uint8_t* base)
     const uint32_t scratch = xlive::GuestAlloc(96), code = scratch, key = scratch + 80;
     const uint32_t registry = GRead32(base, kRegistry);
     if (!scratch || !registry) return;
-    for (const Fighter& f : All(base))
+    std::vector<std::pair<const Fighter*, std::string>> bodies;
+    for (const Fighter& f : All(base)) bodies.push_back({ &f, f.code });
+    for (const Fighter& f : All(base)) for (const std::string& c : f.outfits) bodies.push_back({ &f, c });
+    for (const auto& [fighter, body] : bodies)            // an outfit has a body of its own and the fighter's other files
     {
-        Call(sub_82429C58, ctx, base, code, f.codeString);
+        const Fighter& f = *fighter;
+        Call(sub_82429C58, ctx, base, code, body == f.code ? f.codeString : String(base, body));
         Call(sub_8247DDB0, ctx, base, registry, code);
         const std::string parts = f.code + "/parts/";
         const std::pair<uint32_t, std::string> files[] = {
-            { 0, f.code + ".nud" }, { 1, f.code + ".nut" }, { 2, f.code + ".bon" }, { 3, f.code + ".mop" },
-            { 4, f.code + ".havok.xml" }, { 6, f.code + ".xml" }, { 7, parts + "model" }, { 8, parts + "texture" },
+            { 0, body + ".nud" }, { 1, body + ".nut" }, { 2, body + ".bon" }, { 3, body + ".mop" },
+            { 4, f.code + ".havok.xml" }, { 6, body + ".xml" }, { 7, parts + "model" }, { 8, parts + "texture" },
             { 9, parts + "bone" }, { 10, f.code + "/10" }, { 11, parts + "mop" }, { 13, f.code + "/13" },
             { 15, parts + "texture" }, { 12, parts + "bone" } };
         for (const auto& [type, name] : files)
@@ -1087,12 +1104,16 @@ uint8_t g_remembered[4][kMostFighters];                   // the game's main thr
 // The Tekken 7 and Tekken 8 versions of a fighter are rows of his costume list, behind his costumes. A press on one closes
 // the list as any choice does, then the version's own list opens in its place: while a side is in steps 7 to 9 (wait for
 // the pictures, build the list, input) its cell says the version's id.
+constexpr uint32_t kNextPage = 0x200, kPageBefore = 0x100;  // RB, LB
 constexpr uint32_t kStep = 316, kWait = 300, kListRows = 92, kListCount = 88, kMostRows = 17, kPadRow = 3;
 struct Chooser
 {
     uint32_t first = 0, cell = 0, shown = 0;              // the first version's row; our copy of the cell; the side's +60 before
     std::vector<uint32_t> rows;                           // the versions listed
     uint32_t pressed = 0, version = 0;                    // chosen, its list not open yet; the one whose list it is
+    int page = -1;                                        // whose costumes the list shows (an id); -1: his own
+    std::vector<std::string> looks;                       // the body of each row, "" for his own as the game loads it
+    uint32_t remembered = 0;                              // the row step 13 takes
 };
 Chooser g_chooser[2];
 Chooser* t_step = nullptr;                                // of the side whose step runs
@@ -1123,8 +1144,9 @@ void Step(PPCContext& ctx, uint8_t* base, uint32_t side)  // before a side's ste
         GWrite32(base, side + 60, c.shown);
         c.version = 0;
     }
+    if (step == 4) c.page = -1;
     if (!c.pressed) return;
-    if (step != 10) { c.pressed = 0; return; }
+    if (step != 10) { c.pressed = 0; c.page = -1; return; }
     if (GRead32(base, side + kWait) < 5) return;          // (the sixth frame closes the list)
     if (!c.cell) c.cell = xlive::GuestAlloc(32);
     PPCContext call = ctx;
@@ -1170,10 +1192,41 @@ PPC_FUNC(sub_8227A0D8)                                    // (screen, cell) -> i
     ctx.r3.u64 = t_step->cell;
 }
 
-PPC_FUNC(sub_8227E400)                                    // the list's input: (side, .., pad in r9); a choice is remembered
+// The fighters whose costumes this one can wear: himself, then the others of his name (TTT2's, Tekken 7's, Tekken 8's).
+static std::vector<uint32_t> Wardrobe(uint8_t* base, uint32_t id)
+{
+    const Fighter* f = ById(base, id);
+    const uint32_t first = f && f->version ? f->base : id;
+    std::vector<uint32_t> ids{ id };
+    if (first != id) ids.push_back(first);
+    for (const uint32_t other : VersionsOf(first)) if (other != id) ids.push_back(other);
+    return ids;
+}
+
+PPC_FUNC(sub_8227E400)                                    // the list's input: (side, pressed, held, .., pad in r9); a choice is remembered
 {
     const uint32_t side = ctx.r3.u32;
     if (All(base).empty()) { __imp__sub_8227E400(ctx, base); return; }
+    if (std::getenv("TTT2_FIGHTERS_TRACE") && ctx.r4.u32)
+    {
+        std::fprintf(stderr, "[fighters] list input: pressed %08X, masks", ctx.r4.u32);
+        for (uint32_t at = 0x82172380; at < 0x82172400; at += 4) std::fprintf(stderr, " %X", GRead32(base, at));
+        std::fputc('\n', stderr);
+    }
+    if (t_step && !Online(base) && ctx.r4.u32 & (kNextPage | kPageBefore))          // the costumes of another version of him
+    {
+        const uint32_t id = t_step->version ? t_step->version : GRead32(base, side + 64);
+        const std::vector<uint32_t> pages = Wardrobe(base, id);
+        const auto now = std::find(pages.begin(), pages.end(), t_step->page < 0 ? id : uint32_t(t_step->page));
+        if (pages.size() > 1 && now != pages.end())
+        {
+            const size_t n = size_t(now - pages.begin()) + (ctx.r4.u32 & kNextPage ? 1 : pages.size() - 1);
+            t_step->page = n % pages.size() ? int(pages[n % pages.size()]) : -1;
+            t_step->pressed = id;
+            ctx.r3.u64 = 1;
+            return;
+        }
+    }
     const int player = PlayerOf(ctx, base, ctx.r9.u32);
     uint8_t before[kMostFighters];
     const uint32_t row = kRemembered + 63 * std::max(player, 0) + kFirstId;
@@ -1184,7 +1237,8 @@ PPC_FUNC(sub_8227E400)                                    // the list's input: (
     const Fighter* f = ctx.r3.u32 & 0xFF ? ById(base, GRead32(base, side + 64)) : nullptr;
     if (!f || player < 0) return;
     const uint32_t k = f->id - kFirstId;
-    if (!t_step || !t_step->pressed) g_remembered[player][k] = GRead8(base, row + k);
+    // (a costume of another version is not remembered: the list opens again)
+    if (!t_step || !t_step->pressed) g_remembered[player][k] = t_step && t_step->page >= 0 ? 0 : GRead8(base, row + k);
     GWrite8(base, row + k, before[k]);
 }
 
@@ -1200,6 +1254,7 @@ added_fighters::RememberedCostume added_fighters::ShowRemembered(PPCContext& ctx
     uint8_t& ours = g_remembered[player][f->id - kFirstId];
     const RememberedCostume kept{ &ours, kRemembered + at, GRead8(base, kRemembered + at) };
     GWrite8(base, kept.at, ours ? ours : 1);
+    t_step->remembered = ours ? ours - 1u : 0;
     return kept;
 }
 void added_fighters::HideRemembered(uint8_t* base, const RememberedCostume& kept)
@@ -1216,9 +1271,10 @@ PPC_FUNC(sub_8227DC40)
     if (std::getenv("TTT2_FIGHTERS_TRACE"))
         std::fprintf(stderr, "[fighters] pick: id %u costume %u step %u, list %d, versions' first row %u of %zu, version %u\n", ctx.r7.u32, ctx.r8.u32,
                      GRead32(base, side + kStep), int(t_list), t_step ? t_step->first : 99, t_step ? t_step->rows.size() : 0, t_step ? t_step->version : 0);
-    if (t_list && t_step && !t_step->version && (ctx.r8.u32 & 0xFF) - 1 - t_step->first < t_step->rows.size())
+    if (t_list && t_step && (ctx.r8.u32 & 0xFF) - 1 - t_step->first < t_step->rows.size())
     {
         t_step->pressed = t_step->rows[(ctx.r8.u32 & 0xFF) - 1 - t_step->first];
+        t_step->page = -1;
         GWrite32(base, side + 64, t_step->pressed);
         ctx.r3.u64 = 1;
         return;
@@ -1867,9 +1923,11 @@ PPC_FUNC(sub_82659F48) { WriteResults<__imp__sub_82659F48, true>(ctx, base); }
 // versions has a container of ours: the versions' pictures first, then his own as they were.
 template <PPCFunc* original> static void CostumeList(PPCContext& ctx, uint8_t* base)
 {
-    const uint32_t id = ctx.r4.u32;
+    const Chooser& c = g_chooser[GRead32(base, ctx.r3.u32 + 320) & 1];
+    const uint32_t id = c.page >= 0 && !Online(base) ? uint32_t(c.page) : ctx.r4.u32;      // whose costumes
     const Fighter* f = ById(base, id);
     const bool versions = !Online(base) && !VersionsOf(id).empty() && (f || id < 59);
+    ctx.r4.u64 = id;
     if (!f && !versions) { original(ctx, base); return; }
     const uint32_t game = f ? f->donorId : id;
     const uint32_t key = kCostumePictures + 4 * game, count = kCostumeLists + 8 * game + 4;
@@ -1889,12 +1947,38 @@ PPC_FUNC(sub_8227ED80)
     CostumeList<__imp__sub_8227ED80>(ctx, base);
     Chooser& c = g_chooser[GRead32(base, side + 320) & 1];
     c.rows.clear();
+    c.looks.clear();
     if (!(ctx.r3.u32 & 0xFF) || Online(base)) return;
+    const uint32_t owner = c.page >= 0 ? uint32_t(c.page) : id;
     c.rows = VersionsOf(id);
     uint32_t rows = GRead8(base, side + kListCount);
     const auto at = [&](uint32_t row) { return side + kListRows + 12 * row; };       // {kind, his own costume's number, picture}
     c.first = 0;
     while (c.first < rows && GRead32(base, at(c.first)) != kPadRow) ++c.first;
+    if (const Fighter* f = ById(base, owner))             // his bodies: the pictures lie one behind the other
+    {
+        const uint32_t pictures = GRead32(base, at(0) + 8), more = VersionsOf(owner).empty() ? 0 : uint32_t(VersionsOf(owner).size());
+        c.looks = f->outfits;
+        c.looks.insert(c.looks.begin(), owner == id ? std::string() : f->code);
+        c.looks.resize(std::min<size_t>(c.looks.size(), 13));              // (the game takes no costume number above 13)
+        rows = c.first = uint32_t(c.looks.size());
+        for (uint32_t row = 0; row < rows; ++row)
+        {
+            GWrite32(base, at(row), 0);
+            GWrite8(base, at(row) + 4, 0);
+            GWrite32(base, at(row) + 8, pictures + row + (owner == id ? 0 : more));
+        }
+        GWrite8(base, side + kListCount, uint8_t(rows));
+    }
+    else if (owner != id)                                 // TTT2's own costumes on another version: none of the made ones
+    {
+        rows = c.first;
+        const uint32_t more = uint32_t(VersionsOf(owner).size());
+        c.looks.assign(rows, reinterpret_cast<const char*>(base + GRead32(base, kCodes + 4 * owner)));
+        for (uint32_t row = 0; row < rows; ++row) GWrite32(base, at(row) + 8, GRead32(base, at(row) + 8) + more);
+        GWrite8(base, side + kListCount, uint8_t(rows));
+    }
+    if (owner != id) { c.rows.clear(); return; }
     if (c.rows.size() > kMostRows - c.first) c.rows.resize(kMostRows - c.first);
     if (c.rows.empty() || !c.first) { c.rows.clear(); return; }
     const uint32_t more = uint32_t(c.rows.size()), pictures = GRead32(base, at(0) + 8);
@@ -2015,40 +2099,198 @@ PPC_FUNC(sub_823C0190)
     if (read) std::fprintf(stderr, "[fighters] %d archives of added fighters\n", read);
 }
 
+// The block of 4096 bytes that says what a member wears: made by the pick, sent to the other PC, read when the body is built.
+static uint32_t Outfit(const PPCContext& ctx, uint8_t* base, uint32_t side, uint32_t m)      // 0: no match yet
+{
+    const uint32_t match = side < 2 && m < 2 ? GRead32(base, 0x82E6C5A8) : 0, sides = match ? GRead32(base, match + 256) : 0;
+    if (!sides) return 0;
+    PPCContext c = ctx;
+    c.r1.u32 = (ctx.r1.u32 - 256) & ~15u;
+    c.r3.u64 = sides;
+    c.r4.u64 = side;
+    sub_82653478(c, base);
+    return c.r3.u32 ? c.r3.u32 + 640 + 4288 * m + 4 : 0;
+}
+static void DumpOutfit(uint8_t* base, uint32_t at, const char* when, uint32_t a, uint32_t b, uint32_t c)
+{
+    static const char* folder = std::getenv("TTT2_FIGHTERS_OUTFITS");                       // (development)
+    static int n = 0;
+    if (!folder) return;
+    uint32_t sum = 0;
+    for (uint32_t i = 0; at && i < 4096; ++i) sum = sum * 31 + base[at + i];
+    std::fprintf(stderr, "[fighters] outfit %d %s %u %u %u at %08X sum %08X\n", n, when, a, b, c, at, sum);
+    if (FILE* f = at ? std::fopen((std::string(folder) + "/outfit_" + std::to_string(n) + ".bin").c_str(), "wb") : nullptr)
+    {
+        std::fwrite(base + at, 1, 4096, f);
+        std::fclose(f);
+    }
+    ++n;
+}
+// The last 8 bytes of the block, which the game does not use, say whose body a member wears: a mark and a code. The block goes
+// where a customised costume goes, to the other PC and to the next fight of a team too.
+constexpr uint32_t kLook = 4088, kLookMark = 0x4C4F4F4B;
+static std::string g_look[2];                             // of the pick being made, by side
+PPC_FUNC(sub_82719148)                                    // (shop, side, number, id): fills the block of a side
+{
+    const uint32_t shop = ctx.r3.u32, side = ctx.r4.u32;
+    const PPCContext caller = ctx;
+    __imp__sub_82719148(ctx, base);
+    if (side > 1 || g_fighters.empty()) return;
+    PPCContext c = caller;
+    c.r1.u32 = (caller.r1.u32 - 256) & ~15u;
+    c.r3.u64 = shop;
+    c.r4.u64 = side;
+    sub_822814A0(c, base);
+    if (!c.r3.u32) return;
+    char code[4] = {};
+    std::memcpy(code, g_look[side].c_str(), std::min<size_t>(g_look[side].size(), 3));
+    GWrite32(base, c.r3.u32 + kLook, code[0] ? kLookMark : 0);
+    std::memcpy(base + c.r3.u32 + kLook + 4, code, 4);
+}
+
+PPC_FUNC(sub_8227CC70)                                    // (screen, side, member, number, id): what a pick wears
+{
+    const uint32_t side = ctx.r4.u32, m = ctx.r5.u32, number = ctx.r6.u32, id = ctx.r7.u32;
+    const PPCContext caller = ctx;
+    if (side < 2 && t_step == &g_chooser[side] && t_side)
+    {
+        const Chooser& c = *t_step;
+        const uint32_t step = GRead32(base, t_side + kStep), row = step == 13 ? c.remembered : GRead32(base, t_side + 84);
+        const bool list = step == 9 || step == 13;
+        if (list && row < c.looks.size()) g_look[side] = c.looks[row];
+        if (list && c.page >= 0) ctx.r7.u64 = uint32_t(c.page);
+    }
+    __imp__sub_8227CC70(ctx, base);
+    if (side < 2) g_look[side].clear();
+    DumpOutfit(base, Outfit(caller, base, side, m), "pick", side * 2 + m, id, number);
+}
+
+// Whose name a fighter goes by: TTT2's own id for the Tekken 7 and Tekken 8 ones of him.
+static uint32_t Name(uint8_t* base, uint32_t id)
+{
+    const Fighter* f = ById(base, id);
+    return f && f->version ? f->base : id;
+}
+// The body the member of a slot wears instead of his own, "" for none. Only one of the same name's counts.
+static std::string Look(const PPCContext& ctx, uint8_t* base, uint32_t slot, uint32_t id)
+{
+    const uint32_t at = slot < 4 ? Outfit(ctx, base, slot & 1, slot >> 1) : 0;
+    if (!at || GRead32(base, at + kLook) != kLookMark) return {};
+    const std::string code(reinterpret_cast<const char*>(base + at + kLook + 4), 3);
+    const int stock = FighterOf(base, code);
+    if (stock >= 0) return uint32_t(stock) == Name(base, id) && uint32_t(stock) != id ? code : std::string();
+    for (const Fighter& f : g_fighters)
+        if (f.code == code || std::find(f.outfits.begin(), f.outfits.end(), code) != f.outfits.end())
+            return Name(base, f.id) == Name(base, id) && !(f.id == id && f.code == code) ? code : std::string();
+    return {};
+}
+
+static uint32_t g_ownRows[64];                               // the motion rows of TTT2's own fighters
+struct Wearer { std::string code; uint32_t id, row, number; };    // number: the body's own in the fighter list
+static Wearer g_wearers[5];                               // by slot; no code: he wears his own
+
+// (loader, slot, record, ..): called again and again until the body is there; it does nothing for the record it has.
 PPC_FUNC(sub_82331B50)
 {
-    const uint32_t record = ctx.r5.u32, at = Record(base, record);
+    const uint32_t loader = ctx.r3.u32, slot = ctx.r4.u32, record = ctx.r5.u32, at = Record(base, record);
+    if (g_fighters.empty() || record == 119) { __imp__sub_82331B50(ctx, base); return; }
+    DumpOutfit(base, Outfit(ctx, base, slot & 1, slot >> 1), "load", slot, record, ctx.r6.u32);
     const Fighter* f = at ? ById(base, GRead32(base, at + kId)) : nullptr;
-    // TTT2_FIGHTERS_LOOK=<fighter>:<body> (development): that fighter with another one's body
-    static const std::string look = [] { const char* e = std::getenv("TTT2_FIGHTERS_LOOK"); return std::string(e ? e : ""); }();
-    if (look.size() == 7 && !g_fighters.empty())
+    PPCContext c = ctx;
+    c.r3.u64 = record;
+    sub_822762E0(c, base);
+    const uint32_t id = c.r3.u32;
+    static std::string worn[5];
+    const std::string look = Look(ctx, base, slot, id);
+    if (slot < 5) g_wearers[slot] = { look, f ? f->id : id, f ? f->row : id < 64 ? g_ownRows[id] : 0, 0 };
+    if (slot < 5 && worn[slot] != look)                   // the same fighter in another costume, or it came late from the other PC
     {
-        PPCContext c = ctx;
-        c.r3.u64 = record;
-        sub_822762E0(c, base);
-        const int whose = FighterOf(base, look.substr(0, 3)), id = int(c.r3.u32);
-        if (f ? f->code == look.substr(0, 3) : whose >= 0 && id == whose)
-        {
-            static const uint32_t body = String(base, look.substr(4));
-            const uint32_t entry = kCodes + 4 * (f ? 0 : id), name = GRead32(base, entry);
-            GWrite32(base, entry, body);
-            t_loading = f != nullptr;
-            __imp__sub_82331B50(ctx, base);
-            t_loading = false;
-            GWrite32(base, entry, name);
-            std::fprintf(stderr, "[fighters] look %s\n", look.c_str());
-            return;
-        }
+        worn[slot] = look;
+        const uint32_t entry = loader + 52 * slot;
+        if (GRead32(base, entry + 52) == record) GWrite32(base, entry + 52, kNoRecord);
+        if (GRead8(base, entry + 41) && GRead32(base, entry + 48) == record) GWrite8(base, entry + 41, 0);
     }
-    if (!f) { __imp__sub_82331B50(ctx, base); return; }
+    if (!f && (look.empty() || id > 62)) { __imp__sub_82331B50(ctx, base); return; }
+    static std::unordered_map<std::string, uint32_t> names;
+    uint32_t body = f ? f->codeString : 0;
+    if (!look.empty())
+    {
+        uint32_t& made = names[look];
+        if (!made) made = String(base, look);
+        body = made;
+    }
     static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
-    const uint32_t loader = ctx.r3.u32, slot = ctx.r4.u32, name = GRead32(base, kCodes);
-    GWrite32(base, kCodes, f->codeString);
-    t_loading = true;
+    const uint32_t entry = kCodes + 4 * (f ? 0 : id), name = GRead32(base, entry);
+    GWrite32(base, entry, body);
+    t_loading = f != nullptr;                             // (it goes by id 0 there)
     __imp__sub_82331B50(ctx, base);
     t_loading = false;
-    GWrite32(base, kCodes, name);
-    if (trace) std::fprintf(stderr, "[fighters] load %s: loader %08X slot %u record %u -> %u\n", f->code.c_str(), loader, slot, record, ctx.r3.u32);
+    GWrite32(base, entry, name);
+    if (trace && ctx.r3.u32)
+        std::fprintf(stderr, "[fighters] load %s: loader %08X slot %u record %u -> %u\n", f ? f->code.c_str() : reinterpret_cast<const char*>(base + name),
+                     loader, slot, record, ctx.r3.u32);
+    if (trace && ctx.r3.u32 && !look.empty()) std::fprintf(stderr, "[fighters] slot %u wears %s\n", slot, look.c_str());
+}
+
+// The body manager is told in words what to load, and finds {id, motion row, name, code} by the code. A fighter in another body
+// keeps his own id and row.
+static thread_local std::string t_words;
+static thread_local Wearer t_wearer;                      // of the words being read
+
+static std::string GuestString(uint8_t* base, uint32_t at)
+{
+    const uint32_t size = GRead32(base, at + 16), text = GRead32(base, at + 20) >= 16 ? GRead32(base, at) : at;
+    return std::string(reinterpret_cast<const char*>(base + text), std::min(size, 255u));
+}
+
+PPC_FUNC(sub_82467F88)                                    // (manager, words)
+{
+    t_words = g_fighters.empty() ? std::string() : GuestString(base, ctx.r4.u32);
+    if (std::getenv("TTT2_FIGHTERS_TRACE") && !g_fighters.empty()) std::fprintf(stderr, "[fighters] told: %s\n", t_words.c_str());
+    __imp__sub_82467F88(ctx, base);
+    t_words.clear();
+    t_wearer.code.clear();
+}
+
+PPC_FUNC(sub_8247C638)                                    // (list, number) -> its entry; the files are named after the code there
+{
+    if (t_wearer.code.empty() || GRead32(base, ctx.r4.u32) != t_wearer.id) { __imp__sub_8247C638(ctx, base); return; }
+    static const uint32_t words = xlive::GuestAlloc(80), entry = words + 16;
+    if (!words) { __imp__sub_8247C638(ctx, base); return; }
+    GWrite32(base, words, t_wearer.number);
+    ctx.r4.u64 = words;
+    const PPCContext caller = ctx;
+    __imp__sub_8247C638(ctx, base);
+    Call(sub_824724C8, caller, base, entry, ctx.r3.u32);  // (a copy: the list stays as it is; its strings are short, nothing to free)
+    GWrite32(base, entry, t_wearer.id);
+    GWrite32(base, entry + 4, t_wearer.row);
+    ctx.r3.u64 = entry;
+}
+
+PPC_FUNC(sub_824754A8)                                    // (manager, entry, code): is there one
+{
+    const uint32_t entry = ctx.r4.u32;
+    const std::string code = g_fighters.empty() ? std::string() : GuestString(base, ctx.r5.u32);
+    __imp__sub_824754A8(ctx, base);
+    if (code.empty() || !(ctx.r3.u32 & 0xFF)) return;
+    unsigned player = 0;
+    if (std::sscanf(t_words.c_str(), "%*s PLAYER%u", &player) == 1 && player - 1 < std::size(g_wearers) && g_wearers[player - 1].code == code)
+    {
+        t_wearer = g_wearers[player - 1];
+        t_wearer.number = GRead32(base, entry);
+        GWrite32(base, entry, t_wearer.id);
+        GWrite32(base, entry + 4, t_wearer.row);
+    }
+    if (std::getenv("TTT2_FIGHTERS_TRACE"))
+        std::fprintf(stderr, "[fighters] %s is %u, row %u\n", code.c_str(), GRead32(base, entry), GRead32(base, entry + 4));
+}
+
+PPC_FUNC(sub_82475680)                                    // (manager, entry, row): the same by the row
+{
+    const uint32_t entry = ctx.r4.u32, row = ctx.r5.u32;
+    __imp__sub_82475680(ctx, base);
+    if (!g_fighters.empty() && ctx.r3.u32 & 0xFF && std::getenv("TTT2_FIGHTERS_TRACE"))
+        std::fprintf(stderr, "[fighters] row %u is %u, %s (from %08X)\n", row, GRead32(base, entry), GuestString(base, entry + 36).c_str(), uint32_t(ctx.lr));
 }
 
 PPC_FUNC(sub_8245F628)
@@ -2061,15 +2303,19 @@ PPC_FUNC(sub_8247C480)
 {
     const uint32_t list = ctx.r3.u32, id = ctx.r4.u32;
     const PPCContext caller = ctx;
+    if (id < std::size(g_ownRows)) g_ownRows[id] = ctx.r5.u32;
     __imp__sub_8247C480(ctx, base);
     if (id != 62 || g_registered) return;
     g_registered = true;
-    for (const Fighter& f : All(base))
+    const auto add = [&](uint32_t number, uint32_t row, uint32_t string)
     {
         const uint32_t name = xlive::GuestAlloc(64), code = name + 32;
         if (!name) return;
-        Call(sub_823011F8, caller, base, name, f.codeString);
-        Call(sub_823011F8, caller, base, code, f.codeString);
-        Call(__imp__sub_8247C480, caller, base, list, f.id, f.row, name, code);     // (it ends both strings)
-    }
+        Call(sub_823011F8, caller, base, name, string);
+        Call(sub_823011F8, caller, base, code, string);
+        Call(__imp__sub_8247C480, caller, base, list, number, row, name, code);     // (it ends both strings)
+    };
+    for (const Fighter& f : All(base)) add(f.id, f.row, f.codeString);
+    uint32_t number = kFirstOutfit;                       // a body is found by its code here: an outfit has a number nobody else uses
+    for (const Fighter& f : All(base)) for (const std::string& c : f.outfits) add(number++, f.row, String(base, c));
 }
