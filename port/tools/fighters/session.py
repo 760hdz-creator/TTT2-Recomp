@@ -184,12 +184,17 @@ def save(data, order, log=print):
         steam.start()
         if '8' in there:
             say('progress', 10, 'Tekken 8 runs by itself')
-            ids = list(fighters['8'])
+            ids = list(fighters['8'])                  # and whom they are made with (Angel Jin: Devil Jin), whole too
+            ids += [i for i in dict.fromkeys(i for n in fighters['8'].values() for i, _ in characters.tekken8_parts(characters.definition(n)))
+                    if i not in ids]
             done, not_done = dump8.dump(ids, log=log, references=[i for i in dump8.reference_ids(ids) if i not in dump8.DLC])
             for i, name in fighters['8'].items():
                 owned[name] = i in done
                 if i in not_done and not_done[i] != dump8.NOT_OWNED:
                     raise Problem('%s could not be read from Tekken 8: %s' % (name, not_done[i]))
+            for i in ids:
+                if i not in fighters['8'] and i not in done:
+                    raise Problem('A fighter others are made with could not be read from Tekken 8: %s' % not_done.get(i))
         if '7' in there:
             say('progress', 60, 'Tekken 7 runs by itself')
             paks, names, files = Paks(importer.tekken7_paks(there['7'].game), saved=dump7.FILES), {}, {}

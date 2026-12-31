@@ -75,6 +75,8 @@ def known(data):
             why = 'its DLC is not owned'
         elif name not in said:
             why = 'its moves are not saved yet'
+        elif new and not all(os.path.exists(os.path.join(data, 'tekken8', 'movesets', code + '.anmbin')) for _, code in characters.tekken8_parts(d)):
+            why = 'not all of its moves are saved: read the games again'
         out.append(dict(name=name, code=d.CODE, title=d.NAME.split(' (')[0], game='Tekken 8' if new else 'Tekken 7', dlc=number in dump.DLC,
                         ready=not why, why=why, tested=name not in UNTESTED))
     return out
