@@ -1,6 +1,7 @@
 // Practice's training pictures (practice_training.cpp): both players' frame data and inputs, offline Practice only.
 #pragma once
 #include "kernel_shared.h"
+#include "overlay_canvas.h"
 #include <cstdint>
 #include <initializer_list>
 #include <vector>
@@ -9,8 +10,8 @@ namespace practice_training
 {
 // What is drawn, each a texture of its own: a side's frame data panel; its input being held now, whose frame count changes
 // every tick; and the inputs before that.
-constexpr int kPieces = 6;                      // panel 0 / 1, input now 2 / 3, inputs before 4 / 5
-struct Place { float x, y; bool right; };       // of 1280 x 720; x from the right edge when `right`
+constexpr int kPieces = 9;                      // damage 0 / 1, input now 2 / 3, inputs before 4 / 5, frames 6 / 7, keys 8
+using overlay::Place;
 Place PlaceOf(int piece);
 // Whether to show a piece now, for the presenter's thread. `generation` changes with its content.
 bool Shown(int piece, uint32_t& generation);

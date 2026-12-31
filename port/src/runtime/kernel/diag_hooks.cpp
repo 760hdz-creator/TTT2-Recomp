@@ -1803,6 +1803,7 @@ void PracticeTrainingBefore(const PPCContext& ctx, uint8_t* base, bool paused);
 bool PracticeSlowHolds(uint8_t* base, bool paused);
 void PracticeSlowTickDone(uint8_t* base);
 void PracticeHitboxes(uint8_t* base);
+void ComboCounterTick(uint8_t* base, bool paused);      // fight_overlay.cpp
 PPC_FUNC(sub_822D36C8)
 {
     if (PhotoHoldsFight(ctx.r3.u32 != 0)) ctx.r3.u64 = 1;   // the free camera: paused, as under the pause menu
@@ -1817,6 +1818,7 @@ PPC_FUNC(sub_822D36C8)
     if (slow) PracticeSlowTickDone(base);
     else PracticeTrainingTick(base, paused);
     PracticeHitboxes(base);
+    ComboCounterTick(base, paused);
     RollbackBattleTick(false);
 }
 

@@ -27,6 +27,7 @@
 #include "added_fighters_gauge.h"
 #include "fighter_look.h"
 #include "practice_training.h"
+#include "fight_overlay.h"
 #include "lounge_view.h"
 #include "lounge_native.h"
 #include "coop_play.h"
@@ -1557,6 +1558,11 @@ cbuffer WarpLook : register(b2) { float4 look; float4 lookScale; };
         std::memcpy(cb.boolConsts, regs + 0x4900, sizeof(cb.boolConsts));
         std::memcpy(cb.loopConsts, regs + 0x4908, sizeof(cb.loopConsts));
         cb.alphaRef = st.alphaRef; cb.alphaTest = st.alphaTest ? 1 : 0; cb.alphaFunc = st.alphaFunc;
+        // A fighter who was in the water: the game's shaders put a film of one colour (this literal) and the surroundings'
+        // reflection in place of the fighter's own colours, and a soaked one looks like blue metal. WetLook says how much of it.
+        if (const float dry = 1 - display_settings::GetWetLook() / 100.f; dry > 0)
+            for (int i = 240; i < 256; ++i)
+                if (const float* v = reinterpret_cast<const float*>(lastPsConstants_.data()) + 4 * i; v[0] == 0.064f && v[1] == 0.127f && v[2] == 0.051f) { std::memcpy(&cb.pad, &dry, 4); break; }
         ID3D11ShaderResourceView* srvs[32] = {};
         ID3D11SamplerState* samplers[16] = {};
         static const bool memoVerify = [] { const char* e = std::getenv("TTT2_DIAG_VERIFY"); return e && *e == '1'; }();
@@ -3397,22 +3403,23 @@ private:
         int w = 0, h = 0;
         UINT height = 0;                        // the picture it was made for
         uint32_t generation = 0;
-    } practice_[practice_training::kPieces];
+    } practice_[practice_training::kPieces + fight_overlay::kPieces];      // Practice's, then fight_overlay.h's
     void DrawPracticePanels(ID3D11RenderTargetView* rtv, const D3D11_VIEWPORT& vp, PostCB cb)
     {
-        bool shown[practice_training::kPieces] = {}, any = false;
-        for (int i = 0; i < practice_training::kPieces; ++i)
+        constexpr int kPractice = practice_training::kPieces, kPieces = kPractice + fight_overlay::kPieces;
+        bool shown[kPieces] = {}, any = false;
+        for (int i = 0; i < kPieces; ++i)
         {
             uint32_t generation = 0;
             PracticePiece& p = practice_[i];
-            if (!practice_training::Shown(i, generation)) continue;
+            if (!(i < kPractice ? practice_training::Shown(i, generation) : fight_overlay::Shown(i - kPractice, generation))) continue;
             if (!p.srv || generation != p.generation || UINT(vp.Height) != p.height)
             {
                 p.generation = generation;
                 p.height = UINT(vp.Height);
                 p.srv.Reset();
                 std::vector<uint32_t> pixels;
-                if (!practice_training::Paint(i, int(vp.Height), pixels, p.w, p.h)) continue;
+                if (!(i < kPractice ? practice_training::Paint(i, int(vp.Height), pixels, p.w, p.h) : fight_overlay::Paint(i - kPractice, int(vp.Height), pixels, p.w, p.h))) continue;
                 const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_B8G8R8A8_UNORM, UINT(p.w), UINT(p.h), 1, 1, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
                 const D3D11_SUBRESOURCE_DATA init{ pixels.data(), UINT(p.w) * 4, 0 };
                 ComPtr<ID3D11Texture2D> tex;
@@ -3433,13 +3440,13 @@ private:
         }
         cb.params[0] = 1; cb.params[1] = 0;
         context_->OMSetBlendState(practiceBlend_.Get(), nullptr, 0xFFFFFFFF);
-        for (int i = 0; i < practice_training::kPieces; ++i)
+        for (int i = 0; i < kPieces; ++i)
         {
             if (!shown[i]) continue;
-            const practice_training::Place at = practice_training::PlaceOf(i);
+            const overlay::Place at = i < kPractice ? practice_training::PlaceOf(i) : fight_overlay::PlaceOf(i - kPractice);
             const float x = std::floor(vp.Width * at.x / 1280), y = std::floor(vp.TopLeftY + vp.Height * at.y / 720), w = float(practice_[i].w);
             PostPass(toastPs_.Get(), practice_[i].srv.Get(), rtv,
-                     D3D11_VIEWPORT{ at.right ? vp.TopLeftX + vp.Width - x - w : vp.TopLeftX + x, y, w, float(practice_[i].h), 0, 1 }, cb);
+                     D3D11_VIEWPORT{ vp.TopLeftX + (at.right ? vp.Width - x - w : at.middle ? std::floor(x - w / 2) : x), y, w, float(practice_[i].h), 0, 1 }, cb);
         }
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         lounge_native::ShotOf(device_.Get(), context_.Get(), rtv, vp);

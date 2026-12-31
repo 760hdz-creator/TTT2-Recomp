@@ -1558,6 +1558,43 @@ static void FrameLogDraw(uint32_t init)
     const uint32_t slots = GpuPixelShaderTextureSlots(g_curPs, g_curPsSize);
     for (uint32_t s = 0; s < 32; ++s)
         if (slots & (1u << s)) FrameLogTexture(s);
+    std::fprintf(g_frameLog, "    c");                                      // the pixel shader's constants that are not 0
+    for (uint32_t i = 0; i < 256; ++i)
+    {
+        float v[4];
+        std::memcpy(v, r + 0x4400 + 4 * i, sizeof(v));
+        if (v[0] || v[1] || v[2] || v[3]) std::fprintf(g_frameLog, " %u(%.4g %.4g %.4g %.4g)", i, v[0], v[1], v[2], v[3]);
+    }
+    std::fprintf(g_frameLog, "\n    v");                                    // the vertex shader's, then the booleans and loops
+    for (uint32_t i = 0; i < 256; ++i)
+    {
+        float v[4];
+        std::memcpy(v, r + 0x4000 + 4 * i, sizeof(v));
+        if (v[0] || v[1] || v[2] || v[3]) std::fprintf(g_frameLog, " %u(%.4g %.4g %.4g %.4g)", i, v[0], v[1], v[2], v[3]);
+    }
+    std::fprintf(g_frameLog, "\n    b");
+    for (uint32_t i = 0; i < 40; ++i) std::fprintf(g_frameLog, " %08X", r[0x4900 + i]);
+    std::fprintf(g_frameLog, "\n");
+    // The vertex streams (fetch constants 90-95: address and size); of a stream of eight bytes a vertex, as the fighters'
+    // colours are, each byte's lowest, mean and highest value.
+    for (uint32_t i = 90; i < 96; ++i)
+    {
+        const uint32_t at = r[0x4800 + 2 * i] & ~3u, size = r[0x4801 + 2 * i] & 0x03FFFFFCu;
+        if ((r[0x4800 + 2 * i] & 3) != 3 || !at || !size) continue;
+        std::fprintf(g_frameLog, "    s%u %08X %u", i, at, size);
+        if (i == 94 && size <= 0x80000)
+            for (uint32_t k = 0; k < 8; ++k)
+            {
+                uint32_t low = 255, high = 0, sum = 0, n = 0;
+                for (uint32_t o = k; o < size; o += 8, ++n)
+                {
+                    const uint32_t v = GRead32(g_base, 0xA0000000u + at + (o & ~3u)) >> (24 - 8 * (o & 3)) & 255;
+                    low = v < low ? v : low; high = v > high ? v : high; sum += v;
+                }
+                std::fprintf(g_frameLog, " [%u: %u %u %u]", k, low, n ? sum / n : 0, high);
+            }
+        std::fprintf(g_frameLog, "\n");
+    }
 }
 
 // Format census (TTT2_FORMAT_CENSUS=1): resolves, gamma LUT writes; textures,

@@ -29,7 +29,7 @@
 #include "menu_host.h"
 #include "online_2v2.h"
 #include "practice_training.h"
-#include "../../ui/wine.h"
+#include "overlay_canvas.h"
 #include <windows.h>
 #include <xinput.h>
 #include <algorithm>
@@ -63,6 +63,7 @@ uint32_t g_ticks = 0;                   // since the fight began
 constexpr uint32_t kFadeIn = 45;        // the picture comes up from black
 ULONGLONG g_lastFight = 0;              // the last battle tick of Practice, paused or not
 std::atomic<ULONGLONG> g_tickAt{ 0 };
+std::atomic<bool> g_kept{ false };      // a position is remembered
 input_history::History g_inputs[2];     // written on the game's main thread, under g_lock
 std::mutex g_lock;                      // what the presenter reads
 frame_data::Panel g_panels[2];
@@ -91,6 +92,7 @@ frame_data::Fighter Read(uint8_t* base, uint32_t a)
     f.id = a; f.move = PPC_LOAD_U32(a + kMoveRecord); f.events = PPC_LOAD_U32(a + 1148);
     f.frame = int(PPC_LOAD_U32(a + 212)); f.last = int16_t(PPC_LOAD_U16(a + 522));
     f.damage = int(PPC_LOAD_U32(a + 444)); f.level = int(PPC_LOAD_U32(a + 448)); f.hurt = int(PPC_LOAD_U32(a + 488)); f.hits = int(PPC_LOAD_U32(a + 440));
+    f.health = int(PPC_LOAD_U32(a + 96) >> 16);
     f.posture = int(PPC_LOAD_U32(a + 872)); f.x = f32(a); f.z = f32(a + 8);
     if (GuestData(f.move)) { f.activeFirst = int(PPC_LOAD_U32(f.move + 0x64)); f.activeLast = int(PPC_LOAD_U32(f.move + 0x68)); }
     return f;
@@ -119,30 +121,49 @@ void Record(uint8_t* base, bool paused)
 }
 }
 
-// Position reset: BACK and A held together, in either order, once for each time. Both fighters start over where POSITION
+// The positions. BACK and A held together, in either order, once for each time: both fighters start over where POSITION
 // SETTINGS put them. The game has this itself, on the same buttons, but only with BATTLE POSITION on (off at first, and each
 // time Practice opens): this is for when it is off. By the game's own start of a Practice round (sub_825DD1A0: this set-up, then the camera's update).
+// The right stick's button remembers where both stand, the left one's starts over there (both together are the free camera's).
 // From the controllers, not the fighter's buttons (+2044): the game empties those while BACK is down. BACK alone does
 // nothing in Practice. Before the battle tick, on the game's main thread.
 void PracticeTrainingBefore(const PPCContext& ctx, uint8_t* base, bool paused)
 {
     static bool held = false;               // pressed under the pause menu: no reset when it closes
-    if (paused) { held = true; return; }
-    if (!Allowed()) return;
+    static uint16_t sticks = 0;             // the sticks' buttons pressed since both were up
+    static uint32_t kept[2][2] = {};        // x and z of each side
+    static int placing = 0;                 // ticks to put them there still: the game's set-up places them once more on the first
+    if (paused) { held = true; sticks = 0xC0; return; }
+    if (!Allowed()) { g_kept = false; return; }
     if (PPC_LOAD_U32(kBattleState) != kPractice || PPC_LOAD_U32(kBattleState + 4) != kPractice) return;
-    const bool chord = (HostControllerButtons() & 0x1020) == 0x1020;
-    if (chord && !held) g_tracker.Reset();
-    if (chord && !held && !PPC_LOAD_U32(kPracticeSettings + 24))
-    {
-        PPCContext call = ctx;
-        call.r3.u64 = 15;
-        sub_822CDD98(call, base);
-        sub_82542CC0(call, base);
-        call.r4.u64 = 0;
-        sub_82542338(call, base);
-        std::fprintf(stderr, "[practice] position reset\n");
-    }
+    const uint32_t lead[2] = { PPC_LOAD_U32(kFighterTable), PPC_LOAD_U32(kFighterTable + 4) };
+    const uint16_t pad = HostControllerButtons();
+    const bool chord = (pad & 0x1020) == 0x1020, restart = chord && !held;
     held = chord;
+    uint16_t click = 0;                     // when it is let go, so that the other one can still come
+    if (pad & 0xC0) sticks |= pad & 0xC0; else { click = sticks; sticks = 0; }
+    if (!GuestData(lead[0]) || !GuestData(lead[1])) return;
+    const auto place = [&] { for (int s = 0; s < 2; ++s) for (int i = 0; i < 2; ++i) PPC_STORE_U32(InPlay(base, lead[s]) + 8 * i, kept[s][i]); };
+    if (placing) { --placing; place(); }
+    if (click == 0x80 && display_settings::GetFrameData())
+    {
+        for (int s = 0; s < 2; ++s) for (int i = 0; i < 2; ++i) kept[s][i] = PPC_LOAD_U32(InPlay(base, lead[s]) + 8 * i);
+        g_kept = true;
+        std::lock_guard l(g_lock);
+        ++g_generation[8];
+    }
+    const bool back = click == 0x40 && g_kept && display_settings::GetFrameData();
+    if (restart || back) g_tracker.Reset();
+    if (!back && (!restart || PPC_LOAD_U32(kPracticeSettings + 24))) return;
+    PPCContext call = ctx;
+    call.r3.u64 = 15;
+    sub_822CDD98(call, base);
+    placing = back ? 3 : 0;
+    if (back) place();
+    sub_82542CC0(call, base);
+    call.r4.u64 = 0;
+    sub_82542338(call, base);
+    std::fprintf(stderr, "[practice] %s\n", back ? "back to the remembered position" : "position reset");
 }
 
 // Slow motion: the fight stands still on all but every 2nd or 4th tick, through the battle tick's own "paused" argument as
@@ -207,11 +228,11 @@ void PracticeTrainingTick(uint8_t* base, bool paused)
     const bool up = ++g_ticks >= kFadeIn;
     static uint32_t prompts = 0;                        // the buttons' names changed
     std::lock_guard l(g_lock);
-    if (const uint32_t p = button_prompts::Generation(); p != prompts) { prompts = p; ++g_generation[0]; }
+    if (const uint32_t p = button_prompts::Generation(); p != prompts) { prompts = p; ++g_generation[8]; }
     for (int side = 0; side < 2; ++side)
     {
-        if (const frame_data::Panel& p = g_tracker.Side(side); !(p == g_panels[side])) { g_panels[side] = p; ++g_generation[side]; }
-        g_shown[side] = up && data;
+        if (const frame_data::Panel& p = g_tracker.Side(side); !(p == g_panels[side])) { g_panels[side] = p; ++g_generation[side]; ++g_generation[6 + side]; }
+        g_shown[side] = g_shown[6 + side] = g_shown[8] = up && data;
         const uint32_t held = PPC_LOAD_U32(now[side].id + 2044);
         input_history::History& h = g_inputs[side];
         if (h.Tick(uint8_t(PPC_LOAD_U32(now[side].id + 2064) & 15), uint8_t((held >> 9 & 15) | (held & 0x4000 ? 16 : 0)))) ++g_generation[4 + side];
@@ -225,26 +246,36 @@ namespace practice_training
 {
 namespace
 {
-std::string ResetPrompt()
+struct Prompt { std::string keys, does; };
+std::vector<Prompt> Prompts(bool kept)
 {
     using namespace keyboard_keys;
+    std::string back = "BACK", a = "A", left = "LS", right = "RS";
     switch (button_prompts::Current())
     {
-    case button_prompts::Style::PlayStation4: return "SHARE + CROSS: RESET POSITION";
-    case button_prompts::Style::PlayStation5: return "CREATE + CROSS: RESET POSITION";
-    case button_prompts::Style::Keyboard: return KeyName(Key(Back)) + " + " + KeyName(Key(A)) + ": RESET POSITION";
-    default: return "BACK + A: RESET POSITION";
+    case button_prompts::Style::PlayStation4: back = "SHARE"; a = "CROSS"; left = "L3"; right = "R3"; break;
+    case button_prompts::Style::PlayStation5: back = "CREATE"; a = "CROSS"; left = "L3"; right = "R3"; break;
+    case button_prompts::Style::Keyboard: return { { KeyName(Key(Back)) + " + " + KeyName(Key(A)), "Restart" } };       // (no key for the sticks' buttons)
+    default: break;
     }
+    std::vector<Prompt> out{ { right, "Remember position" } };
+    if (kept) out.push_back({ left, "Back to it" });
+    out.push_back({ back + " + " + a, "Restart" });
+    return out;
 }
 }
 
+constexpr float kPanelWide = 262, kPanelHigh = 103, kPanelsTop = 424;
+constexpr int kKeys = 8;                                // the piece with the keys
 constexpr float kLine = 18, kInputsTop = 186;           // the input history's lines, under the portraits
 
 Place PlaceOf(int piece)
 {
     const bool right = piece & 1;
-    return piece < 2 ? Place{ 40, 639, right }          // below the game's own COMMAND HISTORY and TOTAL DAMAGE bars
-                     : Place{ 6, piece < 4 ? kInputsTop : kInputsTop + kLine, right };
+    if (piece == kKeys) return { 104, 690 };
+    if (piece < 2) return { 104, kPanelsTop, right };                               // under the game's own combo text
+    if (piece >= 6) return { 104, kPanelsTop + kPanelHigh + 6, right };
+    return { 6, piece < 4 ? kInputsTop : kInputsTop + kLine, right };
 }
 
 bool Shown(int piece, uint32_t& generation)
@@ -256,108 +287,7 @@ bool Shown(int piece, uint32_t& generation)
 
 namespace
 {
-// A picture GDI writes text coverage into, coloured piece by piece.
-class Canvas
-{
-public:
-    Canvas(int w, int h) : w_(w), h_(h), dc_(CreateCompatibleDC(nullptr)), out_(size_t(w) * h)
-    {
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-        bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
-        bmp_ = dc_ ? CreateDIBSection(dc_, &bi, DIB_RGB_COLORS, &bits_, nullptr, 0) : nullptr;
-        if (!bmp_) return;
-        old_ = SelectObject(dc_, bmp_);
-        SetBkMode(dc_, TRANSPARENT);
-        SetTextColor(dc_, RGB(255, 255, 255));
-    }
-    ~Canvas()
-    {
-        if (font_) { SelectObject(dc_, oldFont_); DeleteObject(font_); }
-        if (bmp_) { SelectObject(dc_, old_); DeleteObject(bmp_); }
-        if (dc_) DeleteDC(dc_);
-    }
-    bool Ok() const { return bmp_ != nullptr; }
-    void Box(int x0, int y0, int x1, int y1, uint32_t rgb, float a)
-    {
-        for (int y = (std::max)(y0, 0); y < (std::min)(y1, h_); ++y)
-            for (int x = (std::max)(x0, 0); x < (std::min)(x1, w_); ++x) Blend(x, y, rgb, a);
-    }
-    // Text on a line `y`, from x to the right (align 0), centred on x (1) or ending at x (2); its width.
-    int Text(int x, int y, int size, bool heavy, uint32_t rgb, const std::string& text, int align = 0)
-    {
-        if (!font_ || size != size_ || heavy != heavy_)
-        {
-            HFONT font = CreateFontW(-size, 0, 0, 0, heavy ? FW_BOLD : FW_SEMIBOLD, heavy, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                     CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, ui::TextFont());
-            HGDIOBJ was = SelectObject(dc_, font);
-            if (font_) DeleteObject(font_); else oldFont_ = was;
-            font_ = font; size_ = size; heavy_ = heavy;
-        }
-        SIZE s{};
-        GetTextExtentPoint32A(dc_, text.c_str(), int(text.size()), &s);
-        x -= align == 1 ? s.cx / 2 : align == 2 ? s.cx : 0;
-        const int top = std::clamp(y, 0, h_), bottom = std::clamp(y + int(s.cy), top, h_);
-        std::memset(static_cast<uint8_t*>(bits_) + size_t(top) * w_ * 4, 0, size_t(bottom - top) * w_ * 4);
-        TextOutA(dc_, x, y, text.c_str(), int(text.size()));
-        GdiFlush();
-        const auto* c = static_cast<const uint8_t*>(bits_);
-        for (int yy = top; yy < bottom; ++yy)
-            for (int xx = (std::max)(x - 4, 0); xx < (std::min)(x + int(s.cx) + 8, w_); ++xx)
-                if (const uint8_t v = c[(size_t(yy) * w_ + xx) * 4 + 1]) Blend(xx, yy, rgb, v / 255.f);
-        return s.cx;
-    }
-    void Dot(float cx, float cy, float r, uint32_t rgb, float a)
-    {
-        Fill(cx, cy, r + 1, rgb, a, [&](float x, float y) { return r - std::hypot(x, y); });
-    }
-    // An arrow `r` long each way from its centre, pointing to (dx, dy).
-    void Arrow(float cx, float cy, float r, float dx, float dy, uint32_t rgb)
-    {
-        const float n = std::hypot(dx, dy);
-        dx /= n; dy /= n;
-        Fill(cx, cy, r + 1, rgb, 1, [&](float x, float y) {
-            const float along = x * dx + y * dy, across = std::fabs(y * dx - x * dy);
-            const float head = (std::min)(along, (r - along - across) * .7071f), shaft = (std::min)({ along + r, .5f - along, r * .3f - across });
-            return (std::max)(head, shaft);
-        });
-    }
-    std::vector<uint32_t>& Pixels() { return out_; }
-
-private:
-    // `inside`: how far a point (from the centre) lies inside the shape, in pixels.
-    template <class F> void Fill(float cx, float cy, float reach, uint32_t rgb, float a, F inside)
-    {
-        for (int y = (std::max)(int(cy - reach), 0); y < (std::min)(int(cy + reach) + 1, h_); ++y)
-            for (int x = (std::max)(int(cx - reach), 0); x < (std::min)(int(cx + reach) + 1, w_); ++x)
-                if (const float v = std::clamp(inside(x + .5f - cx, y + .5f - cy) + .5f, 0.f, 1.f); v > 0) Blend(x, y, rgb, a * v);
-    }
-    void Blend(int x, int y, uint32_t rgb, float a)                    // over, premultiplied BGRA
-    {
-        uint32_t& p = out_[size_t(y) * w_ + x];
-        uint32_t r = 0;
-        for (int i = 0; i < 4; ++i)
-        {
-            const float src = i == 3 ? 255.f : float(rgb >> (i * 8) & 0xFF), dst = float(p >> (i * 8) & 0xFF);
-            r |= uint32_t(std::clamp(src * a + dst * (1 - a), 0.f, 255.f) + .5f) << (i * 8);
-        }
-        p = r;
-    }
-    int w_, h_;
-    HDC dc_;
-    HBITMAP bmp_ = nullptr;
-    HGDIOBJ old_ = nullptr;
-    void* bits_ = nullptr;
-    HFONT font_ = nullptr;
-    HGDIOBJ oldFont_ = nullptr;
-    int size_ = 0;
-    bool heavy_ = false;
-    std::vector<uint32_t> out_;
-};
-}
-
-namespace
-{
+using overlay::Canvas;
 // Lines `first` to `last` of a side's input history: the frames, the direction and the buttons (1 2 over 3 4, T tag).
 bool PaintInputs(int side, size_t first, size_t last, int outH, std::vector<uint32_t>& pixels, int& width, int& height)
 {
@@ -394,54 +324,84 @@ bool PaintInputs(int side, size_t first, size_t last, int outH, std::vector<uint
 }
 }
 
+namespace
+{
+bool PaintKeys(int outH, std::vector<uint32_t>& pixels, int& width, int& height)
+{
+    const auto u = [&](float v) { return int(v * outH / 720.f + .5f); };
+    const std::vector<Prompt> all = Prompts(g_kept.load());
+    height = u(22);
+    width = u(12);
+    {
+        Canvas measure(1, 1);
+        if (!measure.Ok()) return false;
+        for (const Prompt& p : all) width += measure.Width(u(12), true, p.keys) + u(6) + measure.Width(u(12), false, p.does) + u(16);
+    }
+    Canvas c(width, height);
+    if (!c.Ok()) return false;
+    c.Round(0, 0, float(width), float(height), float(u(5)), 0x070B14, .74f);
+    int x = u(12);
+    for (const Prompt& p : all)
+    {
+        x += c.Text(x, u(3), u(12), true, 0xFFC83C, p.keys) + u(6);
+        x += c.Text(x, u(3), u(12), false, 0xFFFFFF, p.does) + u(16);
+    }
+    pixels = std::move(c.Pixels());
+    return true;
+}
+}
+
 bool Paint(int piece, int outH, std::vector<uint32_t>& pixels, int& width, int& height)
 {
     const int side = piece & 1;
-    if (piece >= 4) return PaintInputs(side, 1, input_history::kRows, outH, pixels, width, height);
-    if (piece >= 2) return PaintInputs(side, 0, 1, outH, pixels, width, height);
+    if (piece >= 4 && piece < 6) return PaintInputs(side, 1, input_history::kRows, outH, pixels, width, height);
+    if (piece >= 2 && piece < 4) return PaintInputs(side, 0, 1, outH, pixels, width, height);
+    if (piece == kKeys) return PaintKeys(outH, pixels, width, height);
     frame_data::Panel p;
     { std::lock_guard l(g_lock); p = g_panels[side]; }
     const auto u = [&](float v) { return int(v * outH / 720.f + .5f); };
-    width = u(480); height = u(74);
+    constexpr uint32_t kLabel = 0xB4C4D6, kValue = 0xFFFFFF, kAhead = 0x5CB4FF, kBehind = 0xFF6A5E, kGold = 0xFFC83C;
+    using frame_data::Contact;
+    struct Row { const char* label; std::string value; uint32_t rgb; };
+    std::vector<Row> rows;
+    char text[48];
+    if (piece < 2)
+    {
+        rows.push_back({ "Total Damage", std::to_string(p.totalDamage), kValue });
+        rows.push_back({ "Max Combo Damage", std::to_string(p.maxCombo), kValue });
+        rows.push_back({ "Damage", std::to_string(p.hitDamage) + (p.percent >= 0 ? " (" + std::to_string(p.percent) + "%)" : ""), kValue });
+        rows.push_back({ "Combo", std::to_string(p.hits) + (p.hits == 1 ? " hit, " : " hits, ") + std::to_string(p.comboDamage), p.hits > 1 ? kGold : kValue });
+        rows.push_back({ "Hit Effect", p.contact == Contact::None ? "-" : p.contact == Contact::Block ? "Blocked" : p.contact == Contact::Throw ? "Throw" : p.contact == Contact::Counter ? "Counter Hit"
+                         : p.punish ? "Punish" : p.knockdown ? "Knockdown" : "Hit", p.contact == Contact::Counter || p.punish ? kGold : kValue });
+    }
+    else
+    {
+        static const char* const kLevels[] = { "", "  High", "  Mid", "  Low", "  Special Low", "" };
+        static const char* const kStatus[] = { "Standing", "Crouching", "Airborne", "Lying", "Getting Up" };
+        const bool any = p.startup > 0;
+        std::string startup = "-";
+        if (any) startup = "i" + std::to_string(p.startup) + (p.activeEnd > p.startup ? "~" + std::to_string(p.activeEnd) : "") + kLevels[int(p.level)];
+        rows.push_back({ "Startup", startup, kValue });
+        rows.push_back({ "Frame", !p.hasAdvantage ? "-" : (p.advantage > 0 ? "+" : "") + std::to_string(p.advantage),
+                         !p.hasAdvantage || !p.advantage ? kValue : p.advantage > 0 ? kAhead : kBehind });
+        rows.push_back({ "Whiff", any ? "total " + std::to_string(p.total) + " / recovery " + std::to_string(p.recovery) : "-", kValue });
+        rows.push_back({ "Status", kStatus[int(p.status)], kValue });
+        std::snprintf(text, sizeof(text), "%.2f", p.metres);
+        rows.push_back({ "Distance", text, kValue });
+    }
+    width = u(kPanelWide); height = u(kPanelHigh);
     Canvas c(width, height);
     if (!c.Ok()) return false;
-    constexpr uint32_t kLabel = 0x9FB4C8, kValue = 0xFFFFFF, kAhead = 0x52E07A, kBehind = 0xFF5A52, kGold = 0xFFC83C;
     const uint32_t accent = side ? 0x3C8CFF : 0xFF4646;                 // the sides' own colours in this game's HUD
-    c.Box(0, 0, width, height, 0x070B14, .80f);
-    c.Box(0, 0, width, u(19), accent, .30f);
-    c.Box(side ? width - u(4) : 0, 0, side ? width : u(4), height, accent, 1);
-    using frame_data::Contact;
-    using frame_data::Level;
-
-    // the head line: whose, and how the last attack met
-    c.Text(u(12), u(2), u(12), true, kValue, side ? "PLAYER 2" : "PLAYER 1");
-    int right = width - u(12);
-    if (!side) c.Text(u(98), u(4), u(10), false, kLabel, ResetPrompt());        // the panel covers the game's own hint
-    const auto badge = [&](const char* text, uint32_t rgb) { right -= c.Text(right, u(2), u(12), true, rgb, text, 2) + u(12); };
-    if (p.contact == Contact::Counter) badge("COUNTER HIT", kGold);
-    if (p.punish) badge("PUNISH", kGold);
-    if (p.hits > 1) badge((std::to_string(p.hits) + " HITS").c_str(), kValue);
-    else if (p.contact == Contact::Hit && !p.punish) badge("HIT", kValue);
-    if (p.contact == Contact::Block) badge("BLOCKED", kLabel);
-
-    const auto cell = [&](float at, const char* label, const std::string& value) {
-        c.Text(u(at), u(26), u(10), false, kLabel, label);
-        c.Text(u(at), u(39), u(18), true, kValue, value);
-    };
-    static const char* const kLevels[] = { "-", "HIGH", "MID", "LOW", "S.LOW", "OTHER" };
-    const bool any = p.startup > 0;
-    cell(12, "STARTUP", any ? "i" + std::to_string(p.startup) : "-");
-    cell(80, "ACTIVE", !any ? "-" : p.activeEnd > p.startup ? std::to_string(p.startup) + "-" + std::to_string(p.activeEnd) : std::to_string(p.startup));
-    cell(152, "LEVEL", kLevels[int(p.level)]);
-    cell(224, "DAMAGE", p.hitDamage ? std::to_string(p.hitDamage) + (p.hits > 1 ? " / " + std::to_string(p.comboDamage) : "") : "-");
-    char metres[16];
-    std::snprintf(metres, sizeof(metres), "%.1f m", p.metres);
-    cell(314, "DISTANCE", metres);
-
-    const int mid = u(424);
-    const uint32_t rgb = !p.hasAdvantage || !p.advantage ? kValue : p.advantage > 0 ? kAhead : kBehind;
-    c.Text(mid, u(17), u(34), true, rgb, !p.hasAdvantage ? "-" : (p.advantage > 0 ? "+" : "") + std::to_string(p.advantage), 1);
-    c.Text(mid, u(57), u(11), true, p.knockdown ? kGold : kLabel, p.knockdown ? "KNOCKDOWN" : "ADVANTAGE", 1);
+    c.Round(0, 0, float(width), float(height), float(u(5)), 0x070B14, .74f);
+    c.Box(side ? width - u(3) : 0, u(5), side ? width : u(3), height - u(5), accent, 1);
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        const float top = 4 + 19 * float(i);
+        if (i) c.Box(u(10), u(top), width - u(10), u(top) + 1, 0xFFFFFF, .07f);
+        c.Text(u(12), u(top + 1), u(12.5f), false, kLabel, rows[i].label);
+        c.Text(width - u(12), u(top), u(13.5f), true, rows[i].rgb, rows[i].value, 2);
+    }
     pixels = std::move(c.Pixels());
     return true;
 }

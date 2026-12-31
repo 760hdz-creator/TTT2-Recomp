@@ -94,6 +94,9 @@ void SetWeather(bool on);
 // left, top right, bottom left, bottom right. [Display] FpsCounter=0..4.
 enum FpsCorner : int { FpsOff = 0, FpsTopLeft = 1, FpsTopRight = 2, FpsBottomLeft = 3, FpsBottomRight = 4 };
 int GetFpsCounter();
+int GetWetLook();                      // Graphics::wetLook, cheap to read
+bool GetNetOverlay();                   // Graphics::netOverlay and comboCounter, cheap to read
+bool GetComboCounter();
 void SetFpsCounter(int corner);
 
 // Options -> Display Settings -> QUICK START: the game starts on the Press Start screen, without the logos and the intro
@@ -171,7 +174,10 @@ struct Graphics
     int sharpen = 0;            // 0 OFF, 1 LOW, 2 MEDIUM, 3 HIGH (contrast-adaptive)
     bool shadows = true;        // OFF: the game's shadow map is not drawn (lighter on the GPU)
     int brightness = 5;         // 0..10, 5 = unchanged
+    int wetLook = 35;           // 0..100: how much of the water's film a wet fighter shows (100 = the console's; settings.ini only)
     bool fpsCounter = false;    // frames per second in the top-left corner
+    bool netOverlay = true;     // the connection's bar in online fights (fight_overlay.cpp)
+    bool comboCounter = true;   // hits and damage of a combo in every mode (fight_overlay.cpp)
     bool depthOfField = true;   // the game's depth of field (post_dof.cpp); OFF draws the scene sharp
     bool bloom = true;          // the game's glare around bright light (post_dof.cpp)
     bool lightShafts = true;    // the game's sun shafts (post_dof.cpp)

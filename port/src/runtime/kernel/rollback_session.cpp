@@ -10,6 +10,7 @@
 //
 // TTT2_RB_NACETRACE=1: one line per update during online fights (the first 400 of each fight, then
 // every update with a rollback, a stall or a prediction change).
+#include "fight_overlay.h"
 #include "online_2v2.h"
 #include "kernel_shared.h"
 #include "guest_heap.h"
@@ -406,6 +407,7 @@ void SteerDelay(PPCContext& ctx, uint8_t* base)
     g_steerAskedAgo = 0;
 }
 
+void NoteNet(PPCContext& ctx, uint8_t* base, int depth);        // below
 // The frame pump for this update. Returns the misprediction depth (0: none); `ready`: a record is
 // loaded (otherwise the battle stalls this update); `real`: its frame when it is a real one, else -1
 // (after a misprediction it is: the oldest predicted frame's real record).
@@ -423,6 +425,7 @@ int SessionPrePump(PPCContext& ctx, uint8_t* base, int32_t& real, bool& ready)
     FlowTrace("pump");
     ArmPeerWatch();
     SteerDelay(ctx, base);
+    NoteNet(ctx, base, n > 0 ? n : 0);
     return n > 0 ? n : 0;
 }
 // NACE node 0's confirmed frame (the newest record whose inputs are all real; -9 without a node).
@@ -1244,6 +1247,31 @@ void TimeSyncStop() { TsSetStretch(0); }
 double SessionTimeSyncGiven() { return g_tsGiven; }
 namespace {
 } // namespace
+
+// The connection's bar (fight_overlay.h), once an update: the ping again twice a second, the delay in use, the deepest rewind of the
+// last second, and the other side's speed from the frames its time sync reports name (none outside rounds, none from a spectator).
+void NoteNet(PPCContext& ctx, uint8_t* base, int depth)
+{
+    static uint32_t updates = 0;
+    static int depths[60] = {}, fps = -1;
+    static double ping = -1;
+    static int32_t frame0 = -1;
+    static int64_t ms0 = 0;
+    if (!RollbackSessionOn()) { ping = -1; fps = frame0 = -1; std::fill(std::begin(depths), std::end(depths), 0); return; }
+    depths[updates++ % 60] = depth;
+    if (updates % 30 == 1)
+    {
+        PPCContext c = ctx;
+        __imp__sub_82667CD8(c, base);                  // the RTT (ms), read-only
+        if (c.f1.f64 >= 0 && c.f1.f64 < 5000) ping = c.f1.f64;
+    }
+    const int32_t frame = g_tsRemoteFrame.load();
+    const int64_t ms = g_tsRemoteMs.load();
+    if (frame < 0 || TsNowMs() - ms > 700 || frame < frame0) { fps = -1; frame0 = -1; }
+    else if (frame0 < 0) { frame0 = frame; ms0 = ms; }
+    else if (ms - ms0 >= 1000) { fps = int((frame - frame0) * 1000. / double(ms - ms0) + .5); frame0 = frame; ms0 = ms; }
+    fight_overlay::SetNet({ ping < 0 ? -1 : int(ping + .5), R32(kSync + 5640), *std::max_element(std::begin(depths), std::end(depths)), fps });
+}
 
 // xsocket.cpp, the network thread: the other side's report.
 void RollbackTimeSyncReceive(const uint8_t* data, size_t size)

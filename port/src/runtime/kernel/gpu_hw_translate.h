@@ -29,6 +29,7 @@ struct PsTranslation
     bool writesDepth = false;    // exports oDepth (export 61, X): the function sets eDepth / wroteDepth
     uint32_t constRegs = 256;    // p105: the ALU constants it reads are [0, constRegs) (256: relative addressing)
     std::string unsupported;     // non-empty: the shader cannot be translated
+    bool wetness = false;        // blends by interpolator 6's w, as the fighters' shaders do for water (statePad, PixelShaderHlsl)
 };
 
 // Shared declarations for every translated pixel shader. Register map:
@@ -954,6 +955,7 @@ inline PsTranslation TranslatePixelShader(const std::vector<uint32_t>& code, boo
       << (branching ? "    }\n" : "    } while (false);\n")
       << "    XOut o; o.color = e0; o.killed = killed; return o;\n}\n";
     result.function = f.str();
+    result.wetness = result.function.find("vb = (r6).wwww") != std::string::npos && result.function.find("r6 = inputs[6]") != std::string::npos;
     result.textureSlots = w.textures;
     result.cubeSlots = w.cubeSlots;
     result.writesDepth = w.depthExport;
@@ -969,7 +971,7 @@ inline std::string PixelShaderHlsl(const PsTranslation& t)
     return std::string(PsPrelude()) + t.function + R"(
 struct PSIn { float4 pos : SV_Position; float4 a[16] : TEXCOORD0; };
 )" + (t.writesDepth ? "float4 main(PSIn input, out float oDepth : SV_Depth) : SV_Target" : "float4 main(PSIn input) : SV_Target") + R"(
-{
+{)" + (t.wetness ? "\n    input.a[6].w *= 1 - asfloat(statePad);       // a wet fighter: how much of the water's film is left out" : "") + R"(
     XOut o = XenosPs(input.a);)" + (t.writesDepth ? "\n    oDepth = wroteDepth ? saturate(eDepth.x) : input.pos.z;" : "") + R"(
     if (o.killed) discard;
     if (alphaTest != 0)

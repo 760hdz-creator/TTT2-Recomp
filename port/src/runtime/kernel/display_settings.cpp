@@ -24,7 +24,7 @@
 //   [Graphics]
 //   VSync=0|1  RenderScale=100|125|150|200  Upscaler=0|1  FsrMode=100|77|67|59|50
 //   AntiAliasing=0|1|2 (FXAA=0|1 before it)  Anisotropy=1|2|4|8|16  Sharpen=0..3
-//   Shadows=0|1  Brightness=0..10  FpsCounter=0|1
+//   Shadows=0|1  Brightness=0..10  FpsCounter=0|1  NetOverlay=0|1  ComboCounter=0|1  WetLook=0..100
 //   DepthOfField=0|1  Bloom=0|1  LightShafts=0|1  Weather=0|1   (the game's own effects drawn / not)
 //   [Online]
 //   Netcode=0..3          (STANDARD, PRIORITIZE RESPONSE, PRIORITIZE GRAPHICS, CUSTOM)
@@ -76,6 +76,7 @@ std::atomic<int> g_loungeFighter{ 0 };                    // lounge_fighters::Pa
 // The game's own effects (post_dof.cpp, stage_fx.cpp: every frame) - copies of g_graphics too - and LOW LATENCY
 // (low_latency.cpp, gpu_hw_d3d11.h) and QUICK START (online_2v2_select.cpp).
 std::atomic<int> g_depthOfField{ 1 }, g_bloom{ 1 }, g_lightShafts{ 1 }, g_weather{ 1 }, g_fpsCounter{ FpsOff };
+std::atomic<int> g_wetLook{ 35 }, g_netOverlay{ 1 }, g_comboCounter{ 1 };
 std::atomic<int> g_lowLatency{ LowLatencyOff }, g_quickStart{ 0 };
 bool g_rematchMenu = true;
 std::atomic<bool> g_loadedFlag{ false };
@@ -94,6 +95,9 @@ void MirrorLocked()
     g_bloom = g.bloom ? 1 : 0;
     g_lightShafts = g.lightShafts ? 1 : 0;
     g_weather = g.weather ? 1 : 0;
+    g_wetLook = g.wetLook;
+    g_netOverlay = g.netOverlay ? 1 : 0;
+    g_comboCounter = g.comboCounter ? 1 : 0;
     g_fpsCounter = g.fpsCounter ? FpsTopLeft : FpsOff;    // the presenter's own counter (top left)
 }
 
@@ -145,6 +149,7 @@ Graphics Clamped(Graphics g)
     g.antiAliasing = std::clamp(g.antiAliasing, 0, 2);
     g.sharpen = std::clamp(g.sharpen, 0, 3);
     g.brightness = std::clamp(g.brightness, 0, 10);
+    g.wetLook = std::clamp(g.wetLook, 0, 100);
     return g;
 }
 
@@ -205,6 +210,9 @@ void LoadLocked()
     g.shadows = GetPrivateProfileIntA("Graphics", "Shadows", d.shadows, ini.c_str()) != 0;
     g.brightness = GetPrivateProfileIntA("Graphics", "Brightness", d.brightness, ini.c_str());
     g.fpsCounter = GetPrivateProfileIntA("Graphics", "FpsCounter", d.fpsCounter, ini.c_str()) != 0;
+    g.wetLook = GetPrivateProfileIntA("Graphics", "WetLook", d.wetLook, ini.c_str());
+    g.netOverlay = GetPrivateProfileIntA("Graphics", "NetOverlay", d.netOverlay, ini.c_str()) != 0;
+    g.comboCounter = GetPrivateProfileIntA("Graphics", "ComboCounter", d.comboCounter, ini.c_str()) != 0;
     g.depthOfField = GetPrivateProfileIntA("Graphics", "DepthOfField", d.depthOfField, ini.c_str()) != 0;
     g.bloom = GetPrivateProfileIntA("Graphics", "Bloom", d.bloom, ini.c_str()) != 0;
     g.lightShafts = GetPrivateProfileIntA("Graphics", "LightShafts", d.lightShafts, ini.c_str()) != 0;
@@ -295,6 +303,9 @@ void SaveLocked()
     WritePrivateProfileStringA("Graphics", "OnlineCrowds", nullptr, ini.c_str()); // 0.2.4 only: crashed online stage loads
     put("Brightness", g.brightness);
     put("FpsCounter", g.fpsCounter);
+    put("WetLook", g.wetLook);
+    put("NetOverlay", g.netOverlay);
+    put("ComboCounter", g.comboCounter);
     put("DepthOfField", g.depthOfField);
     put("Bloom", g.bloom);
     put("LightShafts", g.lightShafts);
@@ -493,7 +504,7 @@ void SetGraphics(const Graphics& wanted)
     const Graphics& o = g_graphics;
     if (g.vsync == o.vsync && g.renderScale == o.renderScale && g.upscaler == o.upscaler && g.fsrMode == o.fsrMode &&
         g.antiAliasing == o.antiAliasing && g.anisotropy == o.anisotropy && g.sharpen == o.sharpen &&
-        g.shadows == o.shadows && g.brightness == o.brightness && g.fpsCounter == o.fpsCounter && g.depthOfField == o.depthOfField &&
+        g.shadows == o.shadows && g.brightness == o.brightness && g.wetLook == o.wetLook && g.fpsCounter == o.fpsCounter && g.netOverlay == o.netOverlay && g.comboCounter == o.comboCounter && g.depthOfField == o.depthOfField &&
         g.bloom == o.bloom && g.lightShafts == o.lightShafts && g.weather == o.weather)
         return;
     g_graphics = g;
@@ -612,6 +623,9 @@ bool GetLightShafts() { return GetAtomic(g_lightShafts) != 0; }
 void SetLightShafts(bool on) { Graphics g = GetGraphics(); g.lightShafts = on; SetGraphics(g); }
 bool GetWeather() { return GetAtomic(g_weather) != 0; }
 void SetWeather(bool on) { Graphics g = GetGraphics(); g.weather = on; SetGraphics(g); }
+int GetWetLook() { return GetAtomic(g_wetLook); }
+bool GetNetOverlay() { return GetAtomic(g_netOverlay) != 0; }
+bool GetComboCounter() { return GetAtomic(g_comboCounter) != 0; }
 int GetFpsCounter() { return GetAtomic(g_fpsCounter); }
 void SetFpsCounter(int corner) { Graphics g = GetGraphics(); g.fpsCounter = corner != FpsOff; SetGraphics(g); }
 bool GetQuickStart() { return GetAtomic(g_quickStart) != 0; }

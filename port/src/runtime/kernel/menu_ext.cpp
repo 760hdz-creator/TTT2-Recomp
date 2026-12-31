@@ -413,7 +413,7 @@ void HideDialog(PPCContext& ctx, uint8_t* base)
 enum GraphicsRow
 {
     kPreset, kVsync, kLowLatency, kRenderScale, kUpscaler, kFsrMode, kAntiAliasing, kFiltering, kSharpen, kShadows,
-    kDepthOfField, kBloom, kLightShafts, kWeather, kBrightness, kFps, kDefault, kGraphicsRows
+    kDepthOfField, kBloom, kLightShafts, kWeather, kBrightness, kFps, kCombo, kNet, kDefault, kGraphicsRows
 };
 void BuildGraphics(Ui& ui)
 {
@@ -449,6 +449,8 @@ void BuildGraphics(Ui& ui)
         { "WEATHER EFFECTS", g.weather ? "ON" : "OFF", "OFF: no falling rain or other stage particles. Lighter on the CPU." },
         { "BRIGHTNESS", std::to_string(g.brightness), "Adjust the brightness of the picture." },
         { "FPS COUNTER", g.fpsCounter ? "ON" : "OFF", "Show frames per second in the corner. The game runs at a fixed 60." },
+        { "COMBO COUNTER", g.comboCounter ? "ON" : "OFF", "Show a combo's hits and damage in every mode, online too." },
+        { "ONLINE OVERLAY", g.netOverlay ? "ON" : "OFF", "Show ping, input delay, rollback and the opponent's fps in online fights." },
         { "DEFAULT", "", "Reset to default settings." },
     };
 }
@@ -480,6 +482,8 @@ void ChangeGraphics(int row, int dir)
     case kWeather: g.weather = !g.weather; break;
     case kBrightness: g.brightness = std::clamp(g.brightness + dir, 0, 10); break;
     case kFps: g.fpsCounter = !g.fpsCounter; break;
+    case kCombo: g.comboCounter = !g.comboCounter; break;
+    case kNet: g.netOverlay = !g.netOverlay; break;
     case kDefault:
         if (dir <= 0) break;
         g = {};
