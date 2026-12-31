@@ -3,7 +3,7 @@
 The converter (ttt2char, from Petexy's Golden-Fist-Launcher, MIT) was written for the Wii U release. Nearly every file it needs
 is in the 360 release too, with the texture words in another byte order, other sampler numbers and the vertex colours reversed;
 the tables it reads from the executable are the same, at other addresses. use(folder) puts these classes in place of its own."""
-import collections, os, re, struct, sys
+import collections, os, pkgutil, re, struct, sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'wiiu_costumes'))
@@ -91,6 +91,21 @@ def wiiu_form(d):
     return FORMS.get(bytes(d[:4]), bytes)(d)
 
 
+# The Wii U has more customize parts than ours, so a part's number, and with it its key, can be another part's there. The keys
+# our item tables give are right; these are the ones written in the converter: the Wii U's -> the same file's in ours.
+PART_KEYS = {0x285AE2C4: 0x2300EDEF, 0x900FD8C4: 0x6B1F8168, 0xAD9B60F0: 0x2557DB4E}
+
+SPRING_TEMPLATE = (0x66C4E6AD, 9)            # Lars's coat tails' springs (convert/cloth.py TEMPLATE): part 8 there
+
+
+def _our_keys(value):
+    if isinstance(value, dict):
+        return {_our_keys(k): _our_keys(v) for k, v in value.items()}
+    if type(value) in (tuple, list, set, frozenset):
+        return type(value)(_our_keys(v) for v in value)
+    return PART_KEYS.get(value, value) if type(value) is int else value
+
+
 # Most tones whose audio is XMA have these flags and, before its format, {1.0, 0, 1}; the format's third number is the size of
 # the audio's data as 16-bit samples per channel, not the number of samples. bank_form() writes the number of samples there,
 # which tells bank_back() the tones it has to turn back.
@@ -163,7 +178,7 @@ def use(game):
     """The converter reads the 360 game in the folder `game` from now on. Call after ttt2char can be imported."""
     import importlib
     from ttt2char import importer
-    from ttt2char.convert import art, wardrobe
+    from ttt2char.convert import art, cloth, wardrobe
     from ttt2char.ttt2 import archive
 
     class Archives(archive.Archives):
@@ -180,9 +195,26 @@ def use(game):
                 self.indices[name] = archive.parse_index(d[at:at + size])
                 for j, e in enumerate(self.indices[name]):
                     self.where[e[0]] = (name, j)
+            # the title update's files go before the disc's (as they were before anything of ours was added to them)
+            self.update = os.path.join(game, 'update', 'data100')
+            self.kept = '.before-wiiu' if os.path.exists(self.update + '.ofs.before-wiiu') else ''
+            if os.path.exists(self.update + '.ofs' + self.kept):
+                with open(self.update + '.ofs' + self.kept, 'rb') as f:
+                    self.indices['update'] = archive.parse_index(f.read())
+                for j, e in enumerate(self.indices['update']):
+                    self.where[e[0]] = ('update', j)
+
+        def _bin(self, name):
+            if name == 'update' and name not in self._files:
+                self._files[name] = open(self.update + '.bin' + self.kept, 'rb')
+            return super()._bin(name)
+
+        def disc(self, key):
+            """the file as our game has it"""
+            return super().raw(key)
 
         def raw(self, key):
-            d = super().raw(key)
+            d = self.disc(key)
             return bank_form(d) if d[:4] == b'NUS3' else d
 
         def entry(self, name, index):
@@ -211,5 +243,15 @@ def use(game):
         m = importlib.import_module('ttt2char.' + module)
         assert hasattr(m, name), name
         setattr(m, name, address)
-    art.PORTRAIT_FILES = [(f, PORTRAITS[t], mirrored) for f, t, mirrored in art.PORTRAIT_FILES]
+    for package in ('characters', 'convert'):
+        folder = importlib.import_module('ttt2char.' + package)
+        for found in pkgutil.iter_modules(folder.__path__):
+            m = importlib.import_module('%s.%s' % (folder.__name__, found.name))
+            for name, value in list(vars(m).items()):
+                if not name.startswith('__') and type(value) in (int, dict, tuple, list, set, frozenset):
+                    new = _our_keys(value)
+                    if new != value:
+                        setattr(m, name, new)
+    cloth.TEMPLATE = SPRING_TEMPLATE
+    art.PORTRAIT_FILES = [(f, PORTRAITS.get(t, t), mirrored) for f, t, mirrored in art.PORTRAIT_FILES]
     return Archives, Image

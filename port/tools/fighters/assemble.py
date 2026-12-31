@@ -1,0 +1,358 @@
+"""Puts converted fighters into the Xbox 360 game: <game>/update/data100, added-fighters.txt and <game>/fighters.
+
+The packs are the converter's (Petexy's Golden-Fist-Launcher, MIT), made with game360.py from the player's own games. Here their
+files become the 360's again, get the numbers of the fighter's place, and are added to the update archive behind the game's own.
+Costumes of the Wii U version that are in the archive stay. The runtime side is port/src/runtime/kernel/added_fighters*.cpp."""
+import io, json, os, shutil, struct, sys, wave
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'wiiu_costumes'))
+import bxmlw
+import game360
+import import_wiiu as W
+
+MOST = 19                       # places of the select screen's three rows (added_fighters.cpp)
+LIMIT = 2 ** 31                 # the update archive's offsets are signed 32 bit numbers
+KEYS = 'added-fighters.keys'    # in <game>/update: the archive entries that are ours, for the next time and for the launcher
+PORTRAITS = 0x6CCDFC60
+
+# The numbers the converter gives a pack's files for its place (model.py GIDX_BASE >> 12, outfits.py, art.py, voice.py)
+BODY, OUTFIT, PREVIEW, OUR_PREVIEW, SOUND = 0x10408, 0x10500, 0xCD, 0x74, 1000
+
+
+def read(*path):
+    with open(os.path.join(*path), 'rb') as f:
+        return f.read()
+
+
+# ---- the Wii U's file forms -> ours
+def item_table(d):
+    """an item table (UTF-8) as ours (cp932)"""
+    head, nodes, attrs, pool, gap = bxmlw.read(d)
+    new, at = bytearray(), {}
+
+    def text(o):
+        if o not in at:
+            at[o] = len(new)
+            new.extend(pool[o:pool.index(b'\0', o)].decode('utf-8').encode('cp932') + b'\0')
+        return at[o]
+    nodes = [[text(n[0])] + n[1:] for n in nodes]
+    attrs = [(text(a), text(b)) for a, b in attrs]
+    new.extend(bytes(-len(new) % 16))
+    return bxmlw.write(head, nodes, attrs, bytes(new), gap)
+
+
+def ours(d):
+    if d[:4] == b'NTP3':
+        return W.texture_file(d, lambda t: t)
+    if d[:4] == b'NDP3':
+        return W.known_shaders(W.model_file(d, {}, {}))
+    if d[:4] == b'BXML':
+        return item_table(d)
+    return d
+
+
+def portraits(d):
+    """the container of the big portraits"""
+    b = bytearray(d)
+    for i in range(struct.unpack_from('>I', d)[0]):
+        o, size = struct.unpack_from('>II', d, 4 + 8 * i)
+        if d[o:o + 4] == b'NTP3':
+            b[o:o + size] = ours(d[o:o + size])
+    return bytes(b)
+
+
+def with_textures(old, add):
+    """our texture file with those of a new one behind its own"""
+    add, at = ours(add), 16
+    n, m = (struct.unpack_from('>H', d, 6)[0] for d in (old, add))
+    for _ in range(n):
+        at += struct.unpack_from('>I', old, at)[0]
+    at = (at + 15) & ~15
+    return old[:6] + struct.pack('>H', n + m) + old[8:at] + add[16:] + old[at:]
+
+
+# ---- the numbers of a place: two fighters with the same ones would draw each other's skin or stay silent
+def texture_ids(d):
+    at = 16
+    for _ in range(struct.unpack_from('>H', d, 6)[0]):
+        yield d.index(b'GIDX', at) + 8
+        at += struct.unpack_from('>I', d, at)[0]
+
+
+def texture_id(t, a, b):
+    page, rest = t >> 12, t & 0xFFF
+    if page == BODY + a:
+        page = BODY + b
+    elif OUTFIT + 16 * a <= page < OUTFIT + 16 * a + 16:
+        page += 16 * (b - a)
+    elif page >= BODY:
+        raise ValueError('texture %x is not one of place %d' % (t, a))
+    return page << 12 | rest
+
+
+def moved(d, a, b):
+    """a model or texture file of place a as one of place b"""
+    o = bytearray(d)
+    if d[:4] == b'NTXR':
+        places = list(texture_ids(d))
+    elif d[:4] == b'NDXR':
+        places = [m + 0x20 + 0x18 * k for m in W.conv.mats(d) for k in range(struct.unpack_from('>H', d, m + 0xA)[0])]
+    else:
+        places = ()
+    for p in places:
+        struct.pack_into('>I', o, p, texture_id(struct.unpack_from('>I', d, p)[0], a, b))
+    return bytes(o)
+
+
+def moveset(d, a, b):
+    from ttt2char.ttt2 import motbin
+    tables = motbin.read(d).tables
+    want = sum(r['id'] == 0x8180 and r['value'] >> 8 == 64 + a
+               for t in ('extra_move_properties', 'move_begin_props', 'move_end_props') for r in tables[t])
+    old, new = (struct.pack('>IBBB', 0x8180, 0, 0, 64 + n) for n in (a, b))
+    if d.count(old) != want:
+        raise ValueError('the moveset names its place %d times, not %d' % (d.count(old), want))
+    return d.replace(old, new)
+
+
+def preview(d, a, b):
+    """The costume pictures. The converter counts on from the highest number of the game it reads: 0x73 in ours, 0xCC in the
+    Wii U's. Always from the Wii U's here, so that they stay clear of the pictures of the Wii U costumes."""
+    o = bytearray(d)
+    for p in texture_ids(d):
+        t, = struct.unpack_from('>I', d, p)
+        for base in (OUR_PREVIEW, PREVIEW):
+            if t == base + a:
+                t = PREVIEW + b
+                break
+            if 0 <= t - base - 128 - 16 * a < 16:
+                t += PREVIEW - base + 16 * (b - a)
+                break
+        else:
+            raise ValueError('costume picture %x is not one of place %d' % (t, a))
+        struct.pack_into('>I', o, p, t)
+    return bytes(o)
+
+
+def sound(d, a, b):
+    j = d.rindex(b'BINF')
+    p = j + 8 + struct.unpack_from('<I', d, j + 4)[0] - 4
+    n, = struct.unpack_from('<I', d, p)
+    if not 0 <= n - SOUND - 4 * a < 4:
+        raise ValueError('sound bank %d is not one of place %d' % (n, a))
+    o = bytearray(d)
+    struct.pack_into('<I', o, p, n + 4 * (b - a))
+    return bytes(o)
+
+
+# ---- one fighter
+def name_call(start, code, donor, clip):
+    """the select screen's bank with the fighter's name call -> (bank, its tone)"""
+    from ttt2char.ttt2 import nus3bank
+    bank = nus3bank.Bank(start)
+    names = {bank.name(i): i for i in range(len(bank.tones))}
+    link = names['sel_syvo_name_' + donor]
+    tone = bank.renamed(link, 'sel_syvo_name_' + code)
+    with wave.open(io.BytesIO(clip)) as w:
+        form = w.getframerate(), w.getnchannels(), w.getnframes()
+    for at, i in bank.links(link):
+        j = bank.append(bank.renamed(i, bank.name(i).replace('_' + donor, '_' + code)), audio=clip)
+        bank.replace(j, clip, *form)
+        struct.pack_into('<I', tone, at, j)
+    n = bank.append(tone)
+    return bank.write(), n
+
+
+def marked(d, props):
+    """The corners of an object say in their weights which object they are (added_fighters_props.cpp): the game may number the
+    bones anew."""
+    lines = [x for x in (l.split() for l in props.splitlines()) if x[:1] in (['prop'], ['held'], ['puppet'])]
+    for n in sorted({int(x[1]) for x in lines}):
+        old, new = (struct.pack('>4I4f', *[n] * 4, 1 - w, w, 0, 0) for w in (0, n / 1024))
+        if ['puppet', str(n)] in [x[:2] for x in lines]:
+            old, new = old[:24], new[:24]                  # (its third and fourth weight: its own joints)
+        if not d.count(old):
+            raise ValueError('object %d has no corners' % n)
+        d = d.replace(old, new)
+    return d
+
+
+def weapons(ini):
+    out = ''
+    for w in ini.get('weapons', '').split():
+        x = w.split(':') + [''] * 7
+        if x[5] or x[6]:
+            raise ValueError('weapon %s: channels and anchors are not known here' % w)
+        points = [p.split('>')[:2] if '>' in p else (p, p) for p in x[2].split(',') if p]
+        out += 'weapon %s %s %d%s\n' % (x[0], x[1], int(x[3]) if x[3] else -1, ''.join(' %s>%s' % tuple(p) for p in points))
+    return out + ('rest %s\n' % ini['rest_summons'] if 'rest_summons' in ini else '')
+
+
+def settings(pack):
+    with open(os.path.join(pack, 'character.ini'), encoding='utf-8') as f:
+        return dict(l.strip().split(' = ', 1) for l in f if ' = ' in l)
+
+
+def fighter(pack, place, archives, start, extra):
+    """-> (archive entries, the lines for added-fighters.txt, the select screen's bank); extra: the folder for loose files"""
+    from ttt2char.ttt2 import nut
+    k, ini = W.key_of, settings(pack)
+    code, donor, made, new = ini['code'], ini['donor'], int(ini.get('slot', 0)), {}
+    has = lambda *f: os.path.exists(os.path.join(pack, *f))
+    listed = lambda *f: sorted(os.listdir(os.path.join(pack, *f))) if has(*f) else ()
+    props = read(pack, 'props.txt').decode() if has('props.txt') else ''
+    for x in ('nud', 'nut', 'bon', 'mop', 'xml', 'motion', 'moveset', 'mvl'):
+        if x != 'mop' or has(code + '.mop'):
+            new[k('%s.%s' % (code, x))] = ours(read(pack, '%s.%s' % (code, x)))
+    new[k(code + '.moveset')] = moveset(new[k(code + '.moveset')], made, place)
+    for x in ('nud', 'nut'):
+        new[k('%s.%s' % (code, x))] = moved(new[k('%s.%s' % (code, x))], made, place)
+    new[k(code + '.nud')] = marked(new[k(code + '.nud')], props)
+    if archives.has(k(donor + '.havok.xml')):              # some of our fighters have none (Lars)
+        new[k(code + '.havok.xml')] = archives.raw(k(donor + '.havok.xml'))
+    for n in ('se_Chr_', 'rm_Dst_', 'rm_Dwi_'):
+        name = '%s%s.nus3bank' % (n, code)
+        new[k(name)] = sound(game360.bank_back(read(pack, name)), made, place)
+    start, call = name_call(start, code, donor, read(pack, 'source', 'name_call.wav'))
+    text = '%s %s %d\nvoice %s' % (code, donor, 1 if ini['sex'] == 'female' else 2, ini['chr_tones'])
+    for n in ('voice_extra', 'sound_extra'):
+        tones = [int(x) for x in ini.get(n, '').split()]
+        if tones != list(range(tones[0], tones[0] + len(tones)) if tones else ()):
+            raise ValueError('%s are not one behind the other' % n)
+        text += ' %d %d' % ((tones or [0])[0], len(tones))
+    text += ' %d\n' % call
+    if has('colours.json'):
+        for n, (a, b) in json.loads(read(pack, 'colours.json')).items():
+            text += 'colour %s %s\n' % (n, ' '.join('%.5f' % x for x in a + b))
+    if 'body' in ini:
+        text += 'giant %s %s\n' % (ini['body'], ini['camera'])
+    to = os.path.join(extra, code)
+    if 'gauge' in ini:
+        text += 'gauge %s\n' % ini['gauge']
+        os.makedirs(to, exist_ok=True)
+        shutil.copyfile(os.path.join(pack, 'gauge', 'gauge.ini'), os.path.join(to, 'gauge.ini'))
+        picture = nut.decode(nut.read(read(pack, 'gauge', 'gauge.nut'))['textures'][0])
+        with open(os.path.join(to, 'gauge.rgba'), 'wb') as f:
+            f.write(struct.pack('<II', picture.shape[1], picture.shape[0]) + picture.tobytes())
+    text += weapons(ini) + props
+    for f in listed('puppets'):
+        os.makedirs(to, exist_ok=True)
+        shutil.copyfile(os.path.join(pack, 'puppets', f), os.path.join(to, f))
+    for kind in ('model', 'texture', 'bone', 'mop'):
+        for f in listed('parts', kind):
+            new[W.member(k('%s/parts/%s' % (code, kind)), int(f.split('.')[0]))] = moved(ours(read(pack, 'parts', kind, f)), made, place)
+    for f in listed('art'):
+        d = ours(read(pack, 'art', f))
+        new[k('%s/art/%s' % (code, f))] = preview(d, made, place) if f == 'costumes.nut' else d
+    for folder, folders, files in os.walk(os.path.join(pack, 'alo')):
+        folders.sort()
+        for f in sorted(files):
+            p = os.path.join(folder, f)
+            new[k('%s/%s' % (code, os.path.relpath(p, pack).replace(os.sep, '/')))] = ours(read(p))
+    return new, text, start
+
+
+def shared_pictures(packs, archives, log=None):
+    """the pictures all added fighters share: names, cells, portraits, the fight's display -> {key: our file}"""
+    from ttt2char import characters, pack as packs_of, shared
+    from ttt2char.convert import art
+    known = {d.CODE: d for d in map(characters.definition, characters.CHARACTERS)}
+    listed = []
+    for place, p in enumerate(packs):
+        listed.append((place, known[settings(p)['code']], p))
+    sources, _ = shared.own_sources(listed, lambda d: None)
+    files = art.shared_files(lambda d: sources[d.CODE], archives, None, [(place, d) for place, d, _ in listed], log=log,
+                             new_row=packs_of.needs_new_row(range(len(listed))))
+    new = {}
+    for name, d in files.items():
+        if not name.startswith('keys/'):
+            continue
+        key = int(name[5:13], 16)
+        if name.endswith('.add'):
+            new[key] = with_textures(archives.disc(key), d)
+        else:
+            new[key] = portraits(d) if key == PORTRAITS else d
+    return new
+
+
+# ---- the game folder
+def entries(folder, kept=''):
+    """the update archive's files {key: bytes}"""
+    index = os.path.join(folder, 'update', 'data100.ofs' + kept)
+    d = read(folder, 'update', 'data100.bin' + kept)
+    return {key: d[0x100 + at:0x100 + at + size] for key, _, at, size in W.archive.parse_index(read(index))}
+
+
+def others(game):
+    """What is in the update archive that is neither the game's nor ours: the Wii U costumes."""
+    kept = os.path.join(game, 'update', 'data100.ofs.before-wiiu')
+    if not os.path.exists(kept):
+        return {}
+    own, keys = entries(game, '.before-wiiu'), os.path.join(game, 'update', KEYS)
+    mine = {int(x, 16) for x in read(keys).split()} if os.path.exists(keys) else set()
+    if not mine and os.path.exists(os.path.join(game, 'added-fighters.txt')):
+        raise ValueError('This game has added fighters this importer did not make. Remove them first.')
+    return {key: d for key, d in entries(game).items() if key not in own and key not in mine}
+
+
+def build(game, packs, log=print):
+    """These packs, in this order, are the game's added fighters from now on. All or nothing: the game changes at the end."""
+    from ttt2char.convert import subtitles
+    if len(packs) > MOST:
+        raise ValueError('%d fighters: there is room for %d' % (len(packs), MOST))
+    costumes, update = others(game), os.path.join(game, 'update')
+    archives = game360.use(game)[0]()
+    new, lines, text = {}, {}, '# code donor sex\n'
+    extra = os.path.join(game, 'fighters.new')
+    shutil.rmtree(extra, ignore_errors=True)
+    start_key = W.key_of('se_Slt_StartChar.nus3bank')
+    start = archives.disc(start_key)
+    for place, p in enumerate(packs):
+        files, more, start = fighter(p, place, archives, start, extra)
+        if set(files) & set(new):
+            raise ValueError('two fighters have the same file')
+        new.update(files)
+        text += more
+        lines[64 + place] = subtitles.read_lines(p)
+        log('%s: %d files' % (settings(p)['code'], len(files)))
+    new[start_key] = start
+    new[subtitles.KEY] = subtitles.table(archives.disc(subtitles.KEY), lines, subtitles.glyph_codes(archives.disc(subtitles.FONT)))
+    new.update(shared_pictures(packs, archives, log))
+    archives.close()
+    both = set(new) & set(costumes)
+    if both:
+        raise ValueError('%d files are both of a fighter and of a costume' % len(both))
+    size = os.path.getsize(os.path.join(update, 'data100.bin' + ('.before-wiiu' if costumes else '')))
+    size += sum((len(d) + 15) & ~15 for part in (new, costumes) for d in part.values())
+    if size >= LIMIT:
+        raise ValueError('These fighters need %.2f GB, the game takes 2 GB. Choose fewer.' % (size / 2 ** 30))
+    # from here on the game changes: without its list first, so that a game stopped in between has no fighters, not broken ones
+    listed = os.path.join(game, 'added-fighters.txt')
+    if os.path.exists(listed):
+        os.remove(listed)
+    with open(os.path.join(update, KEYS), 'w', newline='\n') as f:
+        f.write(''.join('%08x\n' % key for key in new))
+    W.Game(game).write({**new, **costumes})
+    shutil.rmtree(os.path.join(game, 'fighters'), ignore_errors=True)
+    if os.path.isdir(extra):
+        os.rename(extra, os.path.join(game, 'fighters'))
+    with open(listed + '.new', 'w', newline='\n') as f:
+        f.write(text)
+    os.replace(listed + '.new', listed)
+
+
+def remove(game):
+    """no added fighters any more; the Wii U costumes stay"""
+    update, costumes = os.path.join(game, 'update'), others(game)
+    for f in ('added-fighters.txt',):
+        if os.path.exists(os.path.join(game, f)):
+            os.remove(os.path.join(game, f))
+    if costumes:
+        W.Game(game).write(costumes)
+    elif os.path.exists(os.path.join(update, 'data100.ofs.before-wiiu')):
+        for e in ('bin', 'ofs'):
+            os.replace(os.path.join(update, 'data100.%s.before-wiiu' % e), os.path.join(update, 'data100.' + e))
+    if os.path.exists(os.path.join(update, KEYS)):
+        os.remove(os.path.join(update, KEYS))
+    shutil.rmtree(os.path.join(game, 'fighters'), ignore_errors=True)
