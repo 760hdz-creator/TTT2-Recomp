@@ -1230,6 +1230,28 @@ def rev32(v):
     return int('{:032b}'.format(v)[::-1], 2)
 
 
+def summon_rows7(k, rows):
+    """Tekken 7 moveset k's properties of a fighter's own objects, {property: {value: ((summon, True to show / False to hide),
+    ..)}} (a definition's SUMMON_ROWS), made summons and dismissals in place, a row for each; -> how many rows changed. A
+    table grows where a row becomes two, and the moves' places in it move along."""
+    show, hide = 0x82a7, 0x82a8
+    count = 0
+    for field, table in (('extraprops', 'extra_move_properties'), ('begin_props', 'move_begin_props'), ('end_props', 'move_end_props')):
+        out, place = [], []
+        for r in k.tables.get(table) or ():
+            place.append(len(out))
+            to = rows.get(r['id'], {}).get(r['value'])
+            count += to is not None
+            out += [r] if to is None else [dict(r, id=show if on else hide, value=n) for n, on in to]
+        if out:
+            k.tables[table][:] = out
+            for mv in k.tables['moves']:
+                at = mv.get(field)
+                if at is not None and 0 <= at < len(place):
+                    mv[field] = place[at]
+    return count
+
+
 def hit_location(game, x, hit_locations, hitbox):
     """A hit location code of `game` (a byte of a move's hitbox) -> TTT2's: a weapon's point (its bone's number) or
     the definition's HIT_LOCATIONS (hit_locations), else a Tekken 8 limb point's (HIT_POINT8), else the id maps'

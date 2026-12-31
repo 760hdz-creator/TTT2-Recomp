@@ -389,6 +389,21 @@ def bake_stubble(eff, textures):
     return np.clip(root + r[..., None] * (tip - root), 0, 1).astype(np.float32), r
 
 
+FUR_CARD_BASES = ('M_CH_fur_for_haircards',)
+
+
+def bake_fur_cards(eff, textures):
+    """Tufts of fur (King's ears and neck): the cards' strands are the Alpha map's; each card has the colour of the skin it
+    grows from, read there through its second UV set. TTT2 has one set, so all of them get the skin texture's mean."""
+    t, s = eff['textures'], eff['scalars']
+    rgb, _ = _texture(textures, t['Base Color (UV1)'], False)
+    alpha = textures.image(t['Alpha'])[0][..., 0].astype(np.float32) / 255.0
+    colour = rgb.reshape(-1, 3).mean(0)
+    if 'Base Color Multiply' in eff['vectors']:
+        colour = colour * _col(eff['vectors']['Base Color Multiply'])
+    return np.broadcast_to(np.clip(colour, 0, 1).astype(np.float32), alpha.shape + (3,)).copy(), np.clip(alpha * s.get('Alpha Multiply', 1.0), 0, 1)
+
+
 def hair_look(rgb, adi, alpha, eff):
     """Tekken 8 head hair's base colour (hair_colour) -> a TTT2 hair texture's colours: the measured TTT2 look of a
     hair colour, then the strands' shading from the ADI map's green (their depth), its mean kept."""
@@ -603,7 +618,12 @@ def bake_albedo(eff, textures, grey=False):
         return bake_eye(eff, textures)
     if base.startswith(SKIN_BASES) and textures.exists(t.get('tx01_BaseColor')):
         return bake_skin(eff, textures, grey)
-    for slot in ('BaseColor', 'tx01_BaseColor', 'BaseColor_A', 'Diffuse', 'Color'):
+    if base.startswith(FUR_CARD_BASES) and textures.exists(t.get('Base Color (UV1)')) and textures.exists(t.get('Alpha')):
+        return bake_fur_cards(eff, textures)
+    if base.startswith('M_CH_fur_pom') and 'BaseColor' in eff['vectors']:      # (a parallax height map over two colours)
+        two = [_col(eff['vectors'][k]) for k in ('BaseColor', 'BaseColor2') if k in eff['vectors']]
+        return np.full((32, 32, 3), np.clip(np.mean(two, 0), 0, 1), np.float32), None
+    for slot in ('BaseColor', 'tx01_BaseColor', 'BaseColor_A', 'Diffuse', 'Color', 'Base Color'):      # ('Base Color': King's fur)
         if textures.exists(t.get(slot)):
             rgb, a = _texture(textures, t[slot], grey)
             return rgb, None

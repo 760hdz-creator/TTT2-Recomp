@@ -14,7 +14,8 @@ import bxmlw
 import game360
 import import_wiiu as W
 
-MOST = 19                       # places of the select screen's three rows (added_fighters.cpp)
+MOST = 45                       # places of their own on the select screen (added_fighters.cpp kPlaces)
+ALL = 120                       # with the versions of TTT2's own fighters, which share his place (kMostFighters: 128)
 LIMIT = 2 ** 31                 # an archive's offsets are signed 32 bit numbers
 KEYS = 'added-fighters.keys'    # in <game>/update: the archive entries that are ours, for the next time and for the launcher
 PORTRAITS = 0x6CCDFC60
@@ -241,7 +242,7 @@ def fighter(pack, place, archives, start, extra):
         picture = nut.decode(nut.read(read(pack, 'gauge', 'gauge.nut'))['textures'][0])
         with open(os.path.join(to, 'gauge.rgba'), 'wb') as f:
             f.write(struct.pack('<II', picture.shape[1], picture.shape[0]) + picture.tobytes())
-    text += weapons(ini) + props + version_line(code)
+    text += weapons(ini) + props + version_line(code) + face_lines(code, read(pack, code + '.bon'), archives)
     # his other costumes: bodies of their own under codes of their own (the first is the body above)
     others = ini.get('outfits', '').split()[1:]
     for c in others:
@@ -293,6 +294,24 @@ def version_of(code):
 def version_line(code):
     d = version_of(code)
     return ' version %d %s\n' % (d.VERSION, d.BASE) if d else ''
+
+
+def face_lines(code, bones, archives):
+    """how far a version's face joints are from those of TTT2's own fighter, for the costumes the versions share"""
+    from ttt2char.convert import skeleton
+    from ttt2char.ttt2 import bone
+    d = version_of(code)
+    if not d:
+        return ''
+    places = []
+    for b in (bones, archives.read_name(d.BASE + '.bon')):
+        s = bone.read(b)
+        names = [n[4:] if n.startswith('cha:') else n for n in s['names']]
+        places.append(np.array([s['t'][names.index(j)] for j in skeleton.FACE], np.float64))
+    away = places[0] - places[1]
+    if np.abs(away).max() < 0.05:
+        return ''
+    return ''.join(' face %d %s\n' % (k, ' '.join('%.2f' % v for v in away[k:k + 4].ravel())) for k in range(0, len(away), 4))
 
 
 def badged(pictures, code):
@@ -425,8 +444,9 @@ def others(game):
 def build(game, packs, log=print):
     """These packs, in this order, are the game's added fighters from now on. All or nothing: the game changes at the end."""
     from ttt2char.convert import subtitles
-    if len(packs) > MOST:
-        raise ValueError('%d fighters: there is room for %d' % (len(packs), MOST))
+    own = sum(version_of(settings(p)['code']) is None for p in packs)
+    if own > MOST or len(packs) > ALL:
+        raise ValueError('%d fighters, %d with a place of their own: there is room for %d and %d' % (len(packs), own, ALL, MOST))
     costumes, update = others(game), os.path.join(game, 'update')
     archives = game360.use(game)[0]()
     new, seen, lines, text, listed_files = {}, set(), {}, '# code donor sex\n', {}

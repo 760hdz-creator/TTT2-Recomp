@@ -80,6 +80,10 @@ def definition(paks, base, costume):
             'KOSHI_jnt' if category in ('bdf', 'bdl', 'tail') else
             'MUNE2_jnt' if category == 'bdu' else 'ATAMA_jnt_assist')
         meshes.setdefault(tag, (base.CODE + '_' + tag, parent, 0 if category == 'bdf' else 50 + len(parts)))
+    # (a fighter's objects that no costume names, or that are drawn as weapons: characters/versions.py)
+    without = {p.lower() for p in getattr(base, 'WITHOUT', ())}
+    parts = [(t, p) for t, p in parts if p.lower() not in without]
+    parts += [(t, p) for t, p in getattr(base, 'WITH', ()) if p.lower() not in seen]
     if not parts:
         raise ValueError('preset has no skeletal meshes: %s' % costume)
     order = [t for t in base.TEKKEN7['merge_order'] if any(t == tag for tag, _ in parts)]

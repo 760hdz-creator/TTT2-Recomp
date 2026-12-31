@@ -379,8 +379,9 @@ def bake_albedo(eff, textures, grey=False):
         M, Ma = textures.linear(t['MaskMap'])
         M, Ma = _resize_to(M, D.shape[:2]), _resize_to(Ma, D.shape[:2])
         C = _col(v['Color02'])[None, None] + M[..., 0:1] * (_col(v['Color01']) - _col(v['Color02']))
-        C = C + M[..., 1:2] * (_col(v['Color03']) - C)
-        C = C + M[..., 2:3] * (_col(v['Color04']) - C)
+        for k, name in ((1, 'Color03'), (2, 'Color04')):        # (M_CH_KumBase, the bears' fur, has two colours)
+            if name in v:
+                C = C + M[..., k:k + 1] * (_col(v[name]) - C)
         k = np.maximum(1.0, 1.0 + 20.0 * (M.max(-1, keepdims=True) - 0.9))
         out = D * (1 - Ma[..., None]) + k * D * C * Ma[..., None]
         if 'machieru' in base and t.get('DetalDiffuse'):
@@ -412,6 +413,9 @@ def bake_albedo(eff, textures, grey=False):
     for slot in ('DiffuseMap', 'Diffuse', 'Diffuse_Map', 'Color', 'ColorTexture'):    # (Diffuse_Map: M_CH_Prop's)
         if textures.exists(t.get(slot)):
             return textures.linear(t[slot])
+    for x in eff.get('fixed', []):               # a material without parameters (Alisa's wings and saws): 'asa_.._dcl'
+        if str(x).lower().endswith('_dcl') and textures.exists(x):
+            return textures.linear(x)
     for name in sorted(v):                       # no texture but a glow: its colour (Akuma's eyes)
         if 'emissive' in name.lower():
             return np.clip(np.full((32, 32, 3), _col(v[name]), np.float32), 0, 1), None

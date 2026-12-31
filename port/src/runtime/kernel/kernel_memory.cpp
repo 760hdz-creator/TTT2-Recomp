@@ -167,6 +167,24 @@ PPC_FUNC(sub_82AD4488)
     __imp__sub_82AD4488(ctx, base);
 }
 
+// Textures come from one block (sub_82AD42F8, r3 = its size) cut into numbered parts (sub_82AD3C68: number, size). All the
+// pictures of menus and of the fight's display share part 6, 28 MB, and an added fighter brings three for the display.
+// MEASURED 2026-12-31: with 37 fighters it was full, the display's file was read up to there only (the answer 8007000E is
+// dropped) and the fighters behind it showed the last one's picture for their own. 120 fighters need about 10 MB.
+constexpr uint32_t kPictures = 6, kPicturesSize = 0x01C00000u, kPicturesMore = 16u << 20;
+extern "C" PPC_FUNC(__imp__sub_82AD42F8);
+PPC_FUNC(sub_82AD42F8)
+{
+    if (added_fighters::Installed()) ctx.r3.u32 += kPicturesMore;
+    __imp__sub_82AD42F8(ctx, base);
+}
+extern "C" PPC_FUNC(__imp__sub_82AD3C68);
+PPC_FUNC(sub_82AD3C68)
+{
+    if (ctx.r3.u32 == kPictures && ctx.r4.u32 == kPicturesSize && added_fighters::Installed()) ctx.r4.u32 += kPicturesMore;
+    __imp__sub_82AD3C68(ctx, base);
+}
+
 // The effect library has room for 200 effect files, 200 models and 500 textures (set once at start-up, sub_824ECC50), for
 // the common effects, the stage's and four loads of a fighter's (a solo match loads each fighter twice). Past the end a
 // file is left out without an error, and the stage's come last: MEASURED 2026-12-29 with a fighter of 73, 98 and 80, the

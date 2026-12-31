@@ -241,6 +241,8 @@ class Materials:
             if eff['textures'].get(n):
                 eff['textures'].setdefault('Normal', eff['textures'][n])
                 break
+        if eff['textures'].get('Base Normal'):            # (M_CH_RT_skin_for_gFur, which has a flat 'Normal' besides)
+            eff['textures']['Normal'] = eff['textures']['Base Normal']
         if props['BlendMode'] == BLEND_MASKED:
             eff['scalars']['AlphaThreshold'] = float(props['OpacityMaskClipValue'])
         return eff

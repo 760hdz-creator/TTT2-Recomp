@@ -63,6 +63,7 @@ revision) are ASCII digits only, else none.
 import hashlib
 import json
 import os
+import time
 import re
 import shutil
 import stat
@@ -634,6 +635,17 @@ def make_room(real, name):
     return _working(real)[0]
 
 
+def _moved(a, b, tries=40):
+    """os.replace, again for some seconds while another program (an antivirus) has a file of the folder open."""
+    for n in range(tries):
+        try:
+            return os.replace(a, b)
+        except PermissionError:
+            if n + 1 == tries:
+                raise
+            time.sleep(0.25)
+
+
 def put_in_place(targets):
     """The packs made whole in the hidden folders of pack folders `targets` (make_room) take their places, all of them
     or none: the earlier packs go and the new ones come by renames only, which a signal waits for; one that fails
@@ -644,16 +656,16 @@ def put_in_place(targets):
             try:
                 for real in targets:
                     if os.path.lexists(real):
-                        os.replace(real, _working(real)[1])
+                        _moved(real, _working(real)[1])
                         old.append(real)
                 for real in targets:
-                    os.replace(_working(real)[0], real)
+                    _moved(_working(real)[0], real)
                     put.append(real)
             except OSError:
                 for real in put:
-                    os.replace(real, _working(real)[0])
+                    _moved(real, _working(real)[0])
                 for real in old:
-                    os.replace(_working(real)[1], real)     # (the earlier pack back)
+                    _moved(_working(real)[1], real)     # (the earlier pack back)
                 raise
     finally:
         for real in targets:

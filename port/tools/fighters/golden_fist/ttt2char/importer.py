@@ -638,6 +638,8 @@ def _converted_moveset(paks, archives, d, slot, place, k, heihachi, donor_xml, e
     del ttt2_movesets
 
     step('moveset: converting')
+    if getattr(d, 'SUMMON_ROWS', None):
+        log('         %d property rows made summons and dismissals' % moveset.summon_rows7(k, d.SUMMON_ROWS))
     c = moveset.Converter(k, h7, motbin.read(archives.entry('data006', d.DONOR_ROW)),
                           archives.entry('data005', d.DONOR_ROW), motbin.read(archives.entry('data006', 13)),
                           archives.entry('data004', 0), maps, usage, place['row'], d)

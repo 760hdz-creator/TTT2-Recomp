@@ -30,7 +30,43 @@ _PARTS = {'bdf': ('KOSHI_jnt', 0), 'fac': ('ATAMA_Joint', 0), 'bdl': ('KOSHI_jnt
 _PARTS8 = {'bdf': ('KOSHI_jnt', 0), 'fac': ('ATAMA_Joint', 2), 'har': ('ATAMA_jnt_assist', 3), 'fah': ('ATAMA_jnt_assist', 4), 'hed': ('ATAMA_jnt_assist', 5),
            'hef': ('ATAMA_jnt_assist', 5), 'gla': ('ATAMA_jnt_assist', 6), 'ex0': ('KOSHI_jnt', 7)}
 
-FIXES = {}                      # {name: {field: value}}; a dict's entries are added to the field's
+# Objects (convert/weapons.py). Tekken 7 keeps them in a mesh of their own, all drawn at once, and its moves show and hide
+# them with properties that TTT2 has too under other numbers (0x8230 .. 0x8233, 0x823b and 0x81a4 there).
+_SAWS = _ITEM + '/Meshes/asa/Base/asa_base/Meshes/SK_CH_asa_exp_1P'
+_KATANA = _ITEM + '/Meshes/yos/extra/yos_exp_1p/Meshes/SK_CH_yos_exp_1p'
+_WINGS = _ITEM + '/Meshes/dvj/extra/dvj_exp_1p/Meshes/SK_CH_dvj_exp_1p'
+FIXES = {                       # {name: {field: value}}; a dict's entries are added to the field's
+    # Alisa: 0 and 1 the saws, 2 and 3 the rockets' fins on her forearms; the pack on her back is always there
+    'alisa7': {
+        'WEAPONS': [
+            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_chainsaw_left', 'parent': 'UDE_L_jnt', 'pair': None, 'summon': 0,
+             'points': {0x51: 63}},
+            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_chainsaw_right', 'parent': 'UDE_R_jnt', 'pair': None, 'summon': 1,
+             'points': {0x52: 63}},
+            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_wing_L', 'parent': 'UDE_L_jnt', 'pair': None, 'summon': 2},
+            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_wing_R', 'parent': 'UDE_R_jnt', 'pair': None, 'summon': 3},
+            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_burnier_back1', 'parent': 'MUNE2_jnt', 'pair': None},
+            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_burnier_back2', 'parent': 'MUNE2_jnt', 'pair': None},
+        ],
+        'SUMMON_ROWS': {0x8389: {0: ((0, True),), 1: ((1, True),), 2: ((0, True), (1, True))},
+                        0x838a: {0: ((0, False),), 1: ((1, False),), 2: ((0, False), (1, False))},
+                        0x8392: {42: ((2, True),), 43: ((2, False),), 44: ((3, True),), 45: ((3, False),)}},
+        'WITHOUT': (_SAWS,)},
+    # Yoshimitsu: the sword in his left hand is always out; 1 the second one in his right hand, 2 the same in its sheath
+    'yoshimitsu7': {
+        'WEAPONS': [
+            {'mesh': _KATANA, 'draw': True, 'bone': 'ATH_katanaL_1st', 'parent': 'TE_L_jnt', 'pair': 0, 'points': {0x3d: 94, 0x3e: 94}},
+            {'mesh': _KATANA, 'draw': True, 'bone': 'ATH_katanaR_1st', 'parent': 'TE_R_jnt', 'pair': 1, 'summon': 1,
+             'points': {0x3f: 94}},
+            {'mesh': _KATANA, 'draw': True, 'bone': 'ATH_katasaya_1st', 'parent': 'MUNE2_jnt', 'pair': None},
+            {'mesh': _KATANA, 'draw': True, 'bone': 'ATH_katatuka', 'parent': 'MUNE2_jnt', 'pair': None, 'summon': 2},
+            {'mesh': _KATANA, 'draw': True, 'bone': 'ATH_tuka_top', 'parent': 'KOSHI_jnt', 'pair': None},
+        ],
+        'SUMMON_ROWS': {0x8265: {1: ((1, True), (2, False)), 0: ((1, False), (2, True))}},
+        'REST_SUMMONS': (2,), 'HANDS': 4},
+    # Devil Jin's wings are no part of any costume's list
+    'deviljin7': {'WITH': (('ext', _WINGS),)},
+}
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'versions.json'), encoding='utf-8') as _f:
     TABLE = json.load(_f)
@@ -47,8 +83,12 @@ def definition(name):
 
 
 def _make(name, v):
+    fixes = FIXES.get(name, {})
+    with_, without = fixes.get('WITH', ()), {p.lower() for p in fixes.get('WITHOUT', ())}
+    if with_ or without:
+        v = dict(v, parts=[p for p in v['parts'] if p[1].lower() not in without] + [list(p) for p in with_])
     d = _make8(name, v) if v['game'] == 8 else _make7(name, v)
-    for field, value in FIXES.get(name, {}).items():
+    for field, value in fixes.items():
         have = getattr(d, field, None)
         setattr(d, field, dict(have, **value) if isinstance(have, dict) else value)
     return d
@@ -114,6 +154,7 @@ def _make8(name, v):
         MOVESET={
             'name': '[%s]' % v['short'],
             'keep_body_handoffs': True,
+            'own_moves': r'^%s_[sw]\d' % own,         # (intros and win poses go by his code, not by his letters)
             'drop_moves': '^(%s|%s|%s)_Direct$' % (v['prefix'], v['direct'], own.capitalize()),
             'direct': [(r'^%s_sKAM00_$' % theirs, 'move', [v['prefix'] + '_sKAM00_']),
                        (r'^(%s|mk)_s' % scenes, 'anim', ['%s_s%02d' % (own, k) for k in v['intros']]),
