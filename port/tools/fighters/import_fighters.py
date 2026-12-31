@@ -24,6 +24,14 @@ ORDER = ('reina victor azucena azazel kazumi chloe claudio akuma gigas josie kat
          'leroy8 kunimitsu8 eliza fahkumram leroy lidia kunimitsu2 negan miary_zo clive').split()
 UNTESTED = set('miary_zo clive'.split())        # DLC nobody could try here yet
 
+
+def everyone_there():
+    """whose moves are read: the fighters players can choose; with TTT2_FIGHTERS_ALL (the developer's) every one there is a definition of"""
+    if not os.environ.get('TTT2_FIGHTERS_ALL'):
+        return ORDER
+    from ttt2char.characters import versions
+    return tuple(ORDER) + tuple(n for n in versions.NAMES if n not in ORDER)
+
 # The converter's numbers have to be the same on every PC, to the last digit: skeletons and motions decide a fight, and a match
 # needs the same ones on both sides. So one kind of arithmetic, on one core, whatever the processor.
 SAME = {'OPENBLAS_CORETYPE': 'Haswell', 'OPENBLAS_NUM_THREADS': '1', 'NPY_DISABLE_CPU_FEATURES': 'X86_V4', 'PYTHONHASHSEED': '0',
@@ -261,7 +269,7 @@ def main():
                     os.environ.setdefault('TTT2_' + helper.upper(), os.path.join(HERE, 'native', helper + '.exe'))
             with open(os.path.join(a.data, 'logs', 'save.txt'), 'w', encoding='utf-8') as log:
                 try:
-                    session.save(a.data, ORDER, lambda *x: print(*x, file=log, flush=True))
+                    session.save(a.data, everyone_there(), lambda *x: print(*x, file=log, flush=True))
                 except session.Problem as e:
                     print(e, file=log)
                     raise Problem(e)
