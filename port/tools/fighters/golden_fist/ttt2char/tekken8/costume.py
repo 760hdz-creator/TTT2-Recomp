@@ -56,6 +56,9 @@ def set_path(store, code, which):
                      'Steam if it should' % (which, code, ', '.join(have) or 'none'))
 
 
+NECK = '_faceneck_'
+
+
 def costume(store, code, which='1p', materials=None):
     """A costume's parts and colours -> {'parts': [(tag, skeletal mesh path)], 'merge_order': [tags], 'colours': the
     object material.Materials.effective takes, 'set': the CustomizeSet path, 'static': [(tag, static mesh path)]
@@ -69,7 +72,8 @@ def costume(store, code, which='1p', materials=None):
     # (a set may name a prefab the game does not ship, which it then leaves out: Miary Zo's 2P earrings)
     prefabs = [p for p in (props.get('ItemPrefabSet') or []) + (props.get('ItemPrefabAccSet') or [])
                if p and store.exists(material.package_of(p))]
-    items, forced, static, sizes = [], {}, [], {}
+    items, forced, static, sizes, necks = [], [], [], {}, {}
+    folder = lambda mesh: material.package_of(mesh).rsplit('/', 1)[0].lower()
     for ip in prefabs:
         _, prefab = _props(store, ip)
         slot = material.package_of(ip).rsplit('/', 2)[-2]
@@ -77,8 +81,8 @@ def costume(store, code, which='1p', materials=None):
         if prefab.get('BaseCharacterItemRef'):
             for a in _props(store, prefab['BaseCharacterItemRef'])[1].get('AssignTargetDependencyMeshArray') or []:
                 pos, mesh = a.get('TargetMeshPos'), a.get('TargetDependencyMuscleRigMesh')
-                if mesh and (pos not in forced or a.get('Priority', 0) > forced[pos][0]):
-                    forced[pos] = (a.get('Priority', 0), mesh)
+                if mesh:
+                    forced.append((pos, a.get('Priority', 0), mesh))
         mesh = (base.get('SourceSkeletalMeshSet') or {}).get('SourceMuscleRigMesh')
         if base.get('MeshType') == STATIC_MESH or (not mesh and base.get('SourceStaticMesh')):
             static.append((slot, material.package_of(base.get('SourceStaticMesh'))))
@@ -86,15 +90,25 @@ def costume(store, code, which='1p', materials=None):
             continue
         if mesh:
             items.append((slot, base.get('SetItemPositionId'), mesh))
+            # (a full head brings the neck between it and its own set's body: Yoshimitsu's)
+            neck = next((m for _, _, m in forced if NECK in m.lower() and folder(m) == folder(mesh)), None)
+            if neck:
+                necks[mesh] = neck
     parts, seen, faces = [], {}, []
     for slot, pos, mesh in items:
-        if pos in forced:                         # (worn under another item: its variant)
-            mesh = forced[pos][1]
+        # (worn under another item: its variant; one of another set's item is for who wears that one)
+        neck = necks.get(mesh)
+        variants = [(p, m) for at, p, m in forced if at == pos and NECK not in m.lower() and folder(m) == folder(mesh)]
+        if variants:
+            mesh = max(variants, key=lambda v: v[0])[1]
         seen[slot] = seen.get(slot, 0) + 1
         tag = slot if seen[slot] == 1 else '%s%d' % (slot, seen[slot])
         parts.append((tag, material.package_of(mesh)))
         if pos == FACE_POSITION:
             faces.append(material.package_of(mesh))
+        if neck:
+            seen[slot] += 1
+            parts.append(('%s%d' % (slot, seen[slot]), material.package_of(neck)))
 
     def rank(order):
         return lambda tag: (order.index(tag.rstrip('0123456789')) if tag.rstrip('0123456789') in order

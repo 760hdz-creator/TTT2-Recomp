@@ -119,6 +119,9 @@ def apply(c):
         move['hit_condition'] = TS.write(c.T, 'hit_conditions', hits)
         c.stats['explicit move damage overrides'] += 1
     for name, bound in c.defn.MOVESET.get('bounds', {}).items():
+        if getattr(c.defn, 'VERSION', None) and c.kn.get(name) not in c.newidx:
+            c.stats['bound moves nothing in the converted fighter leads to'] += 1      # (a version's list is made by name)
+            continue
         set_bound(c, name, bound)
     for name, damage in c.defn.MOVESET.get('juggle_throw_damage', {}).items():
         juggle_throw_damage(c, name, damage)

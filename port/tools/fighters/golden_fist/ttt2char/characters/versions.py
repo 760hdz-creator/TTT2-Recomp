@@ -36,7 +36,8 @@ _SAWS = _ITEM + '/Meshes/asa/Base/asa_base/Meshes/SK_CH_asa_exp_1P'
 _KATANA = _ITEM + '/Meshes/yos/extra/yos_exp_1p/Meshes/SK_CH_yos_exp_1p'
 _WINGS = _ITEM + '/Meshes/dvj/extra/dvj_exp_1p/Meshes/SK_CH_dvj_exp_1p'
 FIXES = {                       # {name: {field: value}}; a dict's entries are added to the field's
-    # Alisa: 0 and 1 the saws, 2 and 3 the rockets' fins on her forearms; the pack on her back is always there
+    # Alisa: 0 and 1 the saws, 2 and 3 the rockets' fins on her forearms, 4 and 5 the pack on her back she
+    # flies with
     'alisa7': {
         'WEAPONS': [
             {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_chainsaw_left', 'parent': 'UDE_L_jnt', 'pair': None, 'summon': 0,
@@ -45,10 +46,11 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
              'points': {0x52: 63}},
             {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_wing_L', 'parent': 'UDE_L_jnt', 'pair': None, 'summon': 2},
             {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_wing_R', 'parent': 'UDE_R_jnt', 'pair': None, 'summon': 3},
-            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_burnier_back1', 'parent': 'MUNE2_jnt', 'pair': None},
-            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_burnier_back2', 'parent': 'MUNE2_jnt', 'pair': None},
+            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_burnier_back1', 'parent': 'MUNE2_jnt', 'pair': None, 'summon': 4},
+            {'mesh': _SAWS, 'draw': True, 'bone': 'ATH_alisa_burnier_back2', 'parent': 'MUNE2_jnt', 'pair': None, 'summon': 5},
         ],
-        'SUMMON_ROWS': {0x8389: {0: ((0, True),), 1: ((1, True),), 2: ((0, True), (1, True))},
+        'SUMMON_ROWS': {0x8387: {2: ((4, True), (5, True))}, 0x8388: {2: ((4, False), (5, False))},
+                        0x8389: {0: ((0, True),), 1: ((1, True),), 2: ((0, True), (1, True))},
                         0x838a: {0: ((0, False),), 1: ((1, False),), 2: ((0, False), (1, False))},
                         0x8392: {42: ((2, True),), 43: ((2, False),), 44: ((3, True),), 45: ((3, False),)}},
         'WITHOUT': (_SAWS,)},
@@ -63,7 +65,9 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
             {'mesh': _KATANA, 'draw': True, 'bone': 'ATH_tuka_top', 'parent': 'KOSHI_jnt', 'pair': None},
         ],
         'SUMMON_ROWS': {0x8265: {1: ((1, True), (2, False)), 0: ((1, False), (2, True))}},
-        'REST_SUMMONS': (2,), 'HANDS': 4},
+        'REST_SUMMONS': (2,), 'HANDS': 4,
+        # (his mask and shell are called skin, but take none of the colours a person's does)
+        'MATERIALS': {'MI_CH_yos_skin_%s' % part: ('cloth', True, False) for part in ('face', 'neck', 'body')}},
     # Devil Jin's wings are no part of any costume's list
     'deviljin7': {'WITH': (('ext', _WINGS),)},
 }
@@ -142,7 +146,7 @@ def _make8(name, v):
         STAND_IN=(v['base'], v['row']) if v['row'] is not None else ('hei', 13),        # his TTT2 self when his moves cannot be had
         PRESETS=tuple((p, _label(p)) for p in v['presets']),
         TEKKEN8={'costume': '1p', 'costume_2p': '2p'},
-        MESHES={t: ('%s_%s' % (code, t),) + _PARTS8.get(t, ('KOSHI_jnt', 8)) for t, _ in v['parts']},
+        MESHES={t: ('%s_%s' % (code, t),) + (_PARTS8.get(t) or _PARTS8.get(t.rstrip('0123456789'), ('KOSHI_jnt', 8))) for t, _ in v['parts']},
         MATERIALS=dict.fromkeys(v['hidden'] + ['MI_Cal_Mesh']),     # the wet line at the eyelids, the eyes' shadow, a measuring mesh
         TEMPLATES=dict(_TEMPLATES),
         TEMPLATE_TEXTURES=['jun.nut', 0x24F8AE59, 0x277C7A37, 0xAD9B60F0, 0x900FD8C4],

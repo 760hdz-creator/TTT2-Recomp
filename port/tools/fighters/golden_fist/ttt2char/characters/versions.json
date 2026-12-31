@@ -1457,16 +1457,20 @@
   ],
   "parts": [
    [
-    "bdf",
-    "/Game/Character/Item/model/unique/cml/full_head/cml_hef_1p/meshes/SK_CH_cml_hef_faceneck_1p_msl"
-   ],
-   [
     "ex0",
     "/Game/Character/Item/model/unique/cml/extra/cml_exp_1p/meshes/SK_CH_cml_exp_1p_msl"
    ],
    [
+    "bdf",
+    "/Game/Character/Item/model/unique/cml/full_body/cml_bdf_1p/meshes/SK_CH_cml_bdf_1p_msl"
+   ],
+   [
     "hef",
-    "/Game/Character/Item/model/unique/cml/full_head/cml_hef_1p_p/meshes/SK_CH_cml_hef_1p_p_A_msl"
+    "/Game/Character/Item/model/unique/cml/full_head/cml_hef_1p/meshes/SK_CH_cml_hef_1p_msl"
+   ],
+   [
+    "hef2",
+    "/Game/Character/Item/model/unique/cml/full_head/cml_hef_1p/meshes/SK_CH_cml_hef_faceneck_1p_msl"
    ]
   ],
   "presets": [

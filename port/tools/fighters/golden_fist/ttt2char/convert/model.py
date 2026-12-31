@@ -616,6 +616,8 @@ def classify(name, base, alpha):
         return ('mouth', False, False)
     if 'mouth' in n or 'tongue' in n:
         return ('mouth', True, False)
+    if base == 'M_CH_KumBase':                         # the bears' fur, which Panda's calls skin: no person's colours
+        return ('cloth', True, False)
     if base == 'M_CH_skin_wet_SSP' or '_skin_' in n:
         return ('skin', True, False)
     if base in ('M_CH_trans', 'M_CH_simple_trans', 'M_CH_lip'):
