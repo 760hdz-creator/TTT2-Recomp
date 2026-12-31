@@ -209,15 +209,20 @@ void ReadWritten(std::vector<uint32_t>& out)
 // Words of hot pages that change BETWEEN updates (the draw, worker threads: job states, heap block
 // headers, render lists) are not the fight's: a rewind leaves them as they are. MEASURED: rewinding
 // a render job's state word (job+144 = pending) hung the draw in sub_824F58B8. Learned all the time:
-// each update's result against the next update's start. One bit per 64-bit word, 8 x u64 per page.
+// each update's result against the next update's start. One bit per 32-bit word, 16 x u64 per page.
+// MEASURED 2026-12-30, with one bit per 64-bit word: an object to leave alone that starts 4 bytes into one took the word
+// before it along. The loading job in the stage's scene object (+0x10000-6724) hid the countdown before it (-6728,
+// sub_8250BDC8), which was never rewound while everything around it was.
+constexpr size_t kMaskWords = 16;
 std::vector<uint64_t> g_outside;
 std::vector<uint8_t> g_lastPost;                  // the hot pages after the last update
 size_t g_lastPostPages = 0;
 uint32_t g_keepWord = 0;                           // a word that is the fight's even so (the RNG state)
 bool Outside(size_t page, uint32_t word)
 {
-    return page * 8 + word / 64 < g_outside.size() && (g_outside[page * 8 + word / 64] >> (word % 64) & 1);
+    return page * kMaskWords + word / 64 < g_outside.size() && (g_outside[page * kMaskWords + word / 64] >> (word % 64) & 1);
 }
+bool OutsidePair(size_t page, uint32_t word) { return Outside(page, word) && Outside(page, word + 1); }
 // The job system's objects are never the fight's either, and their counters often read the same
 // at every frame boundary (the learning above misses them). MEASURED hangs: a job group's pending
 // count (+8, waited on by sub_82ACFF90) and a render job's state (+144, sub_824F58B8) rewound. Every
@@ -278,13 +283,13 @@ void PruneJobObjects()
 }
 void MaskRange(uint32_t addr, uint32_t size)
 {
-    if (g_outside.size() < g_hot.size() * 8) g_outside.resize(g_hot.size() * 8, 0);
-    for (uint32_t a = addr & ~7u; a < addr + size; a += 8)
+    if (g_outside.size() < g_hot.size() * kMaskWords) g_outside.resize(g_hot.size() * kMaskWords, 0);
+    for (uint32_t a = addr & ~3u; a < addr + size; a += 4)
     {
         const int32_t i = (a >> 12) < g_hotIndex.size() ? g_hotIndex[a >> 12] : -1;
         if (i < 0) continue;
-        const uint32_t k = (a & (kPage - 1)) / 8;
-        g_outside[size_t(i) * 8 + k / 64] |= 1ull << (k % 64);
+        const uint32_t k = (a & (kPage - 1)) / 4;
+        g_outside[size_t(i) * kMaskWords + k / 64] |= 1ull << (k % 64);
     }
 }
 // The job system's static objects: the job group 0x82F4BF00 (queues out to +0x249C4), the singletons
@@ -372,7 +377,7 @@ void ApplyJobMasks(bool all)
 
 uint32_t LearnOutside()
 {
-    if (g_outside.size() < g_hot.size() * 8) g_outside.resize(g_hot.size() * 8, 0);
+    if (g_outside.size() < g_hot.size() * kMaskWords) g_outside.resize(g_hot.size() * kMaskWords, 0);
     uint32_t added = 0;
     for (size_t i = 0; i < g_lastPostPages; ++i)
     {
@@ -380,9 +385,9 @@ uint32_t LearnOutside()
         const uint64_t* now = reinterpret_cast<const uint64_t*>(g_base + g_hot[i]);
         if (std::memcmp(was, now, kPage) == 0) continue;
         for (uint32_t k = 0; k < kPage / 8; ++k)
-            if (was[k] != now[k] && !Outside(i, k) && g_hot[i] + k * 8 != (g_keepWord & ~7u))
+            if (was[k] != now[k] && !OutsidePair(i, k * 2) && g_hot[i] + k * 8 != (g_keepWord & ~7u))
             {
-                g_outside[i * 8 + k / 64] |= 1ull << (k % 64);
+                g_outside[i * kMaskWords + k / 32] |= 3ull << (k % 32 * 2);
                 ++added;
             }
     }
@@ -445,12 +450,12 @@ uint32_t Restore(const Image& img)
         const uint8_t* saved = img.data.data() + i * kPage;
         if (std::memcmp(live, saved, kPage) == 0) continue;
         ++copied;
-        const bool masked = i * 8 + 7 < g_outside.size() &&
-            (g_outside[i * 8] | g_outside[i * 8 + 1] | g_outside[i * 8 + 2] | g_outside[i * 8 + 3] |
-             g_outside[i * 8 + 4] | g_outside[i * 8 + 5] | g_outside[i * 8 + 6] | g_outside[i * 8 + 7]);
+        uint64_t masked = 0;
+        if ((i + 1) * kMaskWords <= g_outside.size())
+            for (size_t m = 0; m < kMaskWords; ++m) masked |= g_outside[i * kMaskWords + m];
         if (!masked) { std::memcpy(live, saved, kPage); continue; }
-        for (uint32_t k = 0; k < kPage / 8; ++k)
-            if (!Outside(i, k)) reinterpret_cast<uint64_t*>(live)[k] = reinterpret_cast<const uint64_t*>(saved)[k];
+        for (uint32_t k = 0; k < kPage / 4; ++k)
+            if (!Outside(i, k)) reinterpret_cast<uint32_t*>(live)[k] = reinterpret_cast<const uint32_t*>(saved)[k];
     }
     CheckJobLocks("right after a restore");
     NoteEvent("a restore");
@@ -1137,7 +1142,7 @@ uint32_t Compare(const Image& post, uint64_t frame, int& logged, bool detail, ui
         uint32_t words = 0, first = kPage;
         for (uint32_t k = 0; k < kPage; k += 4)
         {
-            if (std::memcmp(now + k, was + k, 4) == 0 || Outside(i, k / 8)) continue;
+            if (std::memcmp(now + k, was + k, 4) == 0 || Outside(i, k / 4)) continue;
             ++words;
             if (first == kPage) first = k;
             uint32_t off = 0;
@@ -2428,7 +2433,7 @@ void SessionSelfTest(PPCContext& ctx, uint8_t* base, const PPCContext& entry)
         uint32_t pageWords = 0;
         for (uint32_t k = 0; k < kPage; k += 4)
         {
-            if (std::memcmp(now + k, was + k, 4) == 0 || Outside(i, k / 8)) continue;
+            if (std::memcmp(now + k, was + k, 4) == 0 || Outside(i, k / 4)) continue;
             const Diff d{ g_hot[i] + k, _byteswap_ulong(*reinterpret_cast<const uint32_t*>(was + k)),
                           _byteswap_ulong(*reinterpret_cast<const uint32_t*>(now + k)), -1, 0 };
             uint32_t off = 0;
@@ -2649,7 +2654,7 @@ bool SessionStep(PPCContext& ctx, uint8_t* base, const PPCContext& entry)
         {
             if (std::memcmp(g_base + p + w, known->before.data() + w, 8) == 0) continue;
             const int32_t hi = g_hotIndex[p >> 12];
-            if (hi >= 0 && Outside(size_t(hi), w / 8)) continue;
+            if (hi >= 0 && OutsidePair(size_t(hi), w / 4)) continue;
             NotePumpWord(p + w, known->before.data() + w, "rewound page");
             MaskRange(p + w, 8);
             ++added;
@@ -2673,7 +2678,7 @@ bool SessionStep(PPCContext& ctx, uint8_t* base, const PPCContext& entry)
             {
                 if (std::memcmp(g_base + p + w, before.data() + w, 8) == 0) continue;
                 const int32_t hi = g_hotIndex[p >> 12];
-                if (hi < 0 || Outside(size_t(hi), w / 8)) continue;
+                if (hi < 0 || OutsidePair(size_t(hi), w / 4)) continue;
                 NotePumpWord(p + w, before.data() + w, "new page");
                 MaskRange(p + w, 8);
                 ++added;
@@ -3046,7 +3051,7 @@ bool RollbackIsRewound(uint32_t addr)
     const uint32_t p = addr >> 12;
     if (p >= g_isHot.size() || !g_isHot[p] || g_excluded[p]) return false;
     const int32_t i = p < g_hotIndex.size() ? g_hotIndex[p] : -1;
-    return i >= 0 && !Outside(size_t(i), (addr & (kPage - 1)) / 8);
+    return i >= 0 && !Outside(size_t(i), (addr & (kPage - 1)) / 4);
 }
 
 // diag_hooks.cpp's task runner hook (sub_82A80AD8): the tasks a session's live updates run (main
@@ -3150,7 +3155,7 @@ void RollbackOnlineStep(bool begin, uint32_t step)
         if (hi < 0) continue;
         for (uint32_t w = 0; w < kPage; w += 8)
         {
-            if (std::memcmp(g_base + p + w, known->before.data() + w, 8) == 0 || Outside(size_t(hi), w / 8)) continue;
+            if (std::memcmp(g_base + p + w, known->before.data() + w, 8) == 0 || OutsidePair(size_t(hi), w / 4)) continue;
             MaskRange(p + w, 8);
             if (g_onlineMasked++ < 40)
                 std::fprintf(stderr, "[rb-session] online word %08X (task %08X): %08X %08X -> %08X %08X\n", p + w, step,
@@ -3185,7 +3190,7 @@ const char* MemKind(uint32_t a)
     if (g_foreign[p]) return "foreign";
     if (!g_isHot[p]) return "untracked";
     const int32_t i = p < g_hotIndex.size() ? g_hotIndex[p] : -1;
-    return i >= 0 && Outside(size_t(i), (a & (kPage - 1)) / 8) ? "masked" : "rewound";
+    return i >= 0 && Outside(size_t(i), (a & (kPage - 1)) / 4) ? "masked" : "rewound";
 }
 bool LbaCheckOn()
 {
@@ -3274,7 +3279,7 @@ bool RollbackPageRewound(uint32_t page)
     if (page >= g_isHot.size() || !g_isHot[page] || g_excluded[page]) return false;
     const int32_t i = page < g_hotIndex.size() ? g_hotIndex[page] : -1;
     if (i < 0) return false;
-    for (uint32_t k = 0; k < kPage / 8; ++k)
+    for (uint32_t k = 0; k < kPage / 4; ++k)
         if (!Outside(size_t(i), k)) return true;
     return false;
 }
@@ -3491,7 +3496,7 @@ static void FrameWatchdog()
             if (g_foreign[p]) return "foreign";
             if (!g_isHot[p]) return "untracked";
             const int32_t i = p < g_hotIndex.size() ? g_hotIndex[p] : -1;
-            return i >= 0 && Outside(size_t(i), (a & (kPage - 1)) / 8) ? "masked" : "rewound";
+            return i >= 0 && Outside(size_t(i), (a & (kPage - 1)) / 4) ? "masked" : "rewound";
         };
         // Every register that looks like an address, and how its memory is kept.
         {

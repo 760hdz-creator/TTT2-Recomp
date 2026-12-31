@@ -149,9 +149,20 @@ PPC_FUNC(sub_82AC3C38)
     }
     __imp__sub_82AC3C38(ctx, base);
 }
+// The effects' scene shaders stay loaded next to the fight's (shader_packs.cpp): up to 280 shaders more, with three copies
+// of each vertex shader. Both places a shader takes memory from were full (MEASURED 2026-12-30): the shader block of
+// 4.5 MB (sub_82566348 -> sub_82AC5500, r3 = its size, r4 = how many shaders) and the pool itself, for the microcode.
+constexpr uint32_t kShaderBlock = 0x00480000u, kShaderBlockMore = 2u << 20;
+extern "C" PPC_FUNC(__imp__sub_82AC5500);
+PPC_FUNC(sub_82AC5500)
+{
+    if (ctx.r3.u32 == kShaderBlock) ctx.r3.u32 += kShaderBlockMore;
+    __imp__sub_82AC5500(ctx, base);
+}
 extern "C" PPC_FUNC(__imp__sub_82AD4488);
 PPC_FUNC(sub_82AD4488)
 {
+    ctx.r3.u32 += kShaderBlockMore;
     if (added_fighters::Installed()) ctx.r3.u32 += kSkinSourceMore;
     __imp__sub_82AD4488(ctx, base);
 }
