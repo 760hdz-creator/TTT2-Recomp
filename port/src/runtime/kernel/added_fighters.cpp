@@ -2019,6 +2019,27 @@ PPC_FUNC(sub_82331B50)
 {
     const uint32_t record = ctx.r5.u32, at = Record(base, record);
     const Fighter* f = at ? ById(base, GRead32(base, at + kId)) : nullptr;
+    // TTT2_FIGHTERS_LOOK=<fighter>:<body> (development): that fighter with another one's body
+    static const std::string look = [] { const char* e = std::getenv("TTT2_FIGHTERS_LOOK"); return std::string(e ? e : ""); }();
+    if (look.size() == 7 && !g_fighters.empty())
+    {
+        PPCContext c = ctx;
+        c.r3.u64 = record;
+        sub_822762E0(c, base);
+        const int whose = FighterOf(base, look.substr(0, 3)), id = int(c.r3.u32);
+        if (f ? f->code == look.substr(0, 3) : whose >= 0 && id == whose)
+        {
+            static const uint32_t body = String(base, look.substr(4));
+            const uint32_t entry = kCodes + 4 * (f ? 0 : id), name = GRead32(base, entry);
+            GWrite32(base, entry, body);
+            t_loading = f != nullptr;
+            __imp__sub_82331B50(ctx, base);
+            t_loading = false;
+            GWrite32(base, entry, name);
+            std::fprintf(stderr, "[fighters] look %s\n", look.c_str());
+            return;
+        }
+    }
     if (!f) { __imp__sub_82331B50(ctx, base); return; }
     static const bool trace = std::getenv("TTT2_FIGHTERS_TRACE") != nullptr;
     const uint32_t loader = ctx.r3.u32, slot = ctx.r4.u32, name = GRead32(base, kCodes);
