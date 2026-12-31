@@ -80,6 +80,10 @@ PREFIXES = {v['code']: v['outfits'] for v in TABLE.values()}    # of the costume
 _made = {}
 
 
+# the codes of the added fighters who have a version of their own (versions.json has their names)
+ADDED = {'claudio': 'ita', 'shaheen': 'arb', 'lidia': 'nsd', 'fahkumram': 'nsc'}
+
+
 def definition(name):
     if name not in _made:
         _made[name] = _make(name, TABLE[name])
@@ -140,7 +144,7 @@ def _make8(name, v):
     motbin.OLD_PREFIXES[own] = v['prefix']            # his moves keep the letters they had before Tekken 8
     return types.SimpleNamespace(
         __name__=__name__ + '.' + name,
-        NAME=v['name'], SHORT_NAME=v['short'], VERSION=8, BASE=v['base'],
+        NAME=v['name'], SHORT_NAME=v['short'], VERSION=8, BASE=ADDED.get(v['base'], v['base']),
         TEKKEN8_ID=v['id'], TEKKEN8_CODE=own, CODE=code, REVISION=1, SEX=v['sex'],
         DONOR=donor, DONOR_ROW=row, RETURNING=True, MOVESET_SOURCE='tekken8',
         STAND_IN=(v['base'], v['row']) if v['row'] is not None else ('hei', 13),        # his TTT2 self when his moves cannot be had

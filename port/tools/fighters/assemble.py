@@ -212,7 +212,7 @@ def settings(pack):
         return dict(l.strip().split(' = ', 1) for l in f if ' = ' in l)
 
 
-def fighter(pack, place, archives, start, extra):
+def fighter(pack, place, archives, start, extra, packs):
     """-> (archive entries, the lines for added-fighters.txt, the select screen's bank); extra: the folder for loose files"""
     from ttt2char.ttt2 import nut
     k, ini = W.key_of, settings(pack)
@@ -253,13 +253,12 @@ def fighter(pack, place, archives, start, extra):
         picture = nut.decode(nut.read(read(pack, 'gauge', 'gauge.nut'))['textures'][0])
         with open(os.path.join(to, 'gauge.rgba'), 'wb') as f:
             f.write(struct.pack('<II', picture.shape[1], picture.shape[0]) + picture.tobytes())
-    text += weapons(ini, read(pack, code + '.bon')) + props + version_line(code) + face_lines(code, read(pack, code + '.bon'), archives)
+    text += weapons(ini, read(pack, code + '.bon')) + props + version_line(code) + face_lines(code, read(pack, code + '.bon'), archives, packs)
     # his other costumes: bodies of their own under codes of their own (the first is the body above)
     others = ini.get('outfits', '').split()[1:]
     for c in others:
         for x in ('nud', 'nut', 'bon', 'mop', 'xml'):
             new[k('%s.%s' % (c, x))] = moved(ours(read(pack, '%s.%s' % (c, x))), made, place)
-        new[k(c + '.nud')] = marked(new[k(c + '.nud')], props)
     if others:
         text += ' outfits %s\n' % ' '.join(others)
     for f in listed('puppets'):
@@ -307,15 +306,17 @@ def version_line(code):
     return ' version %d %s\n' % (d.VERSION, d.BASE) if d else ''
 
 
-def face_lines(code, bones, archives):
-    """how far a version's face joints are from those of TTT2's own fighter, for the costumes the versions share"""
+def face_lines(code, bones, archives, packs):
+    """how far a version's face joints are from those of the fighter it is a version of (TTT2's, or one of the added: packs), for the
+    costumes the versions share"""
     from ttt2char.convert import skeleton
     from ttt2char.ttt2 import bone
     d = version_of(code)
-    if not d:
+    added = next((p for p in packs if d and settings(p)['code'] == d.BASE), None)
+    if not d or not added and not archives.has(W.key_of(d.BASE + '.bon')):      # (the fighter is not there: no costumes to share)
         return ''
     places = []
-    for b in (bones, archives.read_name(d.BASE + '.bon')):
+    for b in (bones, read(added, d.BASE + '.bon') if added else archives.read_name(d.BASE + '.bon')):
         s = bone.read(b)
         names = [n[4:] if n.startswith('cha:') else n for n in s['names']]
         places.append(np.array([s['t'][names.index(j)] for j in skeleton.FACE], np.float64))
@@ -470,7 +471,7 @@ def build(game, packs, log=print):
     start_key = W.key_of('se_Slt_StartChar.nus3bank')
     start = archives.disc(start_key)
     for place, p in enumerate(packs):
-        files, more, start = fighter(p, place, archives, start, extra)
+        files, more, start = fighter(p, place, archives, start, extra, packs)
         if set(files) & seen:
             raise ValueError('two fighters have the same file')
         seen |= set(files)

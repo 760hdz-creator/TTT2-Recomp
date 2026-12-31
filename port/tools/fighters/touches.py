@@ -698,15 +698,16 @@ def lidia(folder, tekken8, tekken7, movesets):
 
 
 # ---- eyelids
-def eyelids(folder, shadow):
+def eyelids(folder, shadow, body=None):
     """The upper lids' paint lifted. A closed lid stretches the few rows of dark liner over the whole eye, and TTT2's skin shader
     turns that black. The rows get the eyeshadow's colour, the edge at the lashes stays dark."""
     from ttt2char.convert import face
     from ttt2char.ttt2 import bone, nud, nut
-    code = next(f[:-4] for f in sorted(os.listdir(folder)) if re.fullmatch(r'\w{3}\.nud', f))
+    own = next(f[:3] for f in sorted(os.listdir(folder)) if re.fullmatch(r'\w{3}\.moveset', f))
+    code = body or own
     read = lambda e: open('%s/%s.%s' % (folder, code, e), 'rb').read()
     names, textures = face._names(bone.read(read('bon'))), nut.read(read('nut'))
-    part = next(m for m in nud.read(read('nud'))['meshes'] if m['name'] == code + '_fac')['polys'][0]
+    part = next(m for m in nud.read(read('nud'))['meshes'] if re.fullmatch(r'\w{3}_fac', m['name']))['polys'][0]
     t = next(x for x in textures['textures'] if x['gidx'] == part['materials'][0]['textures'][0]['id'])
     image = np.asarray(nut.decode(t)).astype(float)
     h, w = image.shape[:2]
@@ -737,6 +738,55 @@ def eyelids(folder, shadow):
         f.write(nut.write(textures))
 
 
+SHADOWS = {'rei': (190, 134, 130), 'azu': (126, 96, 74)}         # whose lids are lifted, and the colour
+
+
+def outfits_of(folder):
+    with open(folder + '/character.ini', encoding='utf-8') as f:
+        return next((l.split(' = ', 1)[1].split()[1:] for l in f if l.startswith('outfits = ')), [])
+
+
+def dress(folder, code):
+    """The fighter's other costumes, bodies of their own, get what his first one got. An object keeps its number (in the second
+    weight, as assemble.py's `marked` writes it) and hangs on a bone that costume draws nothing with."""
+    from ttt2char.ttt2 import bone, nud, nut
+    def read(name):
+        with open('%s/%s' % (folder, name), 'rb') as f:
+            return f.read()
+    model, pictures = nud.read(read(code + '.nud')), {t['gidx']: t for t in nut.read(read(code + '.nut'))['textures']}
+    objects = [m for m in model['meshes'] if m['name'].startswith(code + '_prop')]
+    for body in outfits_of(folder):
+        if code in SHADOWS:
+            eyelids(folder, SHADOWS[code], body)
+        worn, textures = nud.read(read(body + '.nud')), nut.read(read(body + '.nut'))
+        if any('_prop' in m['name'] for m in worn['meshes']):
+            continue                                        # (dressed before)
+        drawn = {int(b) for m in worn['meshes'] for p in m['polys'] for b in np.unique(p['verts']['bones'][p['verts']['w'] > 0])}
+        free = [b for b in range(23, len(bone.read(read(body + '.bon'))['names'])) if b not in drawn]
+        used = first = max(t['gidx'] for t in textures['textures'])
+        new, hangs = {}, {}
+        for m in copy.deepcopy(objects):
+            number = int(m['polys'][0]['verts']['bones'][0, 0])
+            if number not in hangs:
+                hangs[number] = free.pop()
+            m['name'] = m['name'].replace(code, body, 1)
+            for p in m['polys']:
+                p['verts']['bones'], p['verts']['w'][:, 0], p['verts']['w'][:, 1] = hangs[number], 1 - number / 1024, number / 1024
+                for t in (t for x in p['materials'] for t in x['textures']):
+                    if t['id'] in pictures:
+                        if t['id'] not in new:
+                            new[t['id']] = used = used + 1
+                        t['id'] = new[t['id']]
+            worn['meshes'].append(m)
+        if used >> 12 != first >> 12:
+            raise ValueError('%s has no room for the textures of objects' % body)
+        textures['textures'] += [dict(copy.deepcopy(pictures[i]), gidx=j) for i, j in new.items()]
+        worn['bone_last'] = max([worn['bone_last']] + list(hangs.values()))
+        for name, d in (('.nud', nud.write(worn)), ('.nut', nut.write(textures))):
+            with open('%s/%s%s' % (folder, body, name), 'wb') as f:
+                f.write(d)
+
+
 TOUCHES = {'rei': reina, 'azu': azucena, 'lry': leroy, 'mrz': noctis, 'nsb': leroy7, 'nsd': lidia}
 
 
@@ -744,3 +794,4 @@ def touch(folder, code, tekken8, tekken7, movesets):
     """tekken8, tekken7: functions that open the player's games (Store, Paks); movesets: the folder of the saved Tekken 8 moves"""
     if code in TOUCHES and not os.path.exists(folder + '/props.txt'):
         TOUCHES[code](folder, tekken8, tekken7, movesets)
+        dress(folder, code)
