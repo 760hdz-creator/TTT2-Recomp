@@ -149,6 +149,15 @@ def save(data, order, log=print):
     local = os.environ['LOCALAPPDATA']
     settings = {'8': (local + '/TEKKEN 8/Saved', 'Config/Windows'), '7': (local + '/TekkenGame/Saved', 'Config')}
     fighters, there, owned = {'7': {}, '8': {}}, {}, {}
+    missed = []
+
+    def unread(text):
+        """a fighter a game did not hand over: the end of it for players, whose fighters must all be there; the developer's
+        reading of everyone (TTT2_FIGHTERS_ALL) goes on with the others and names them at the end"""
+        if not os.environ.get('TTT2_FIGHTERS_ALL'):
+            raise Problem(text)
+        missed.append(text)
+        log('NOT READ: ' + text)
     for kind, find, wrong in (('7', dump7.find_tekken7, dump7.DumpError), ('8', dump8.find_tekken8, dump8.DumpError)):
         try:
             there[kind] = find()
@@ -191,10 +200,10 @@ def save(data, order, log=print):
             for i, name in fighters['8'].items():
                 owned[name] = i in done
                 if i in not_done and not_done[i] != dump8.NOT_OWNED:
-                    raise Problem('%s could not be read from Tekken 8: %s' % (name, not_done[i]))
+                    unread('%s could not be read from Tekken 8: %s' % (name, not_done[i]))
             for i in ids:
                 if i not in fighters['8'] and i not in done:
-                    raise Problem('A fighter others are made with could not be read from Tekken 8: %s' % not_done.get(i))
+                    unread('A fighter others are made with (%s) could not be read from Tekken 8: %s' % (i, not_done.get(i)))
         if '7' in there:
             say('progress', 60, 'Tekken 7 runs by itself')
             paks, names, files = Paks(importer.tekken7_paks(there['7'].game), saved=dump7.FILES), {}, {}
@@ -211,7 +220,7 @@ def save(data, order, log=print):
             for i, name in fighters['7'].items():
                 owned[name] = i in done
                 if i in not_done and 'not owned' not in str(not_done[i]):
-                    raise Problem('%s could not be read from Tekken 7: %s' % (name, not_done[i]))
+                    unread('%s could not be read from Tekken 7: %s' % (name, not_done[i]))
         out = connections()
         if out:
             log('connected at the end: %s' % out)
@@ -237,4 +246,6 @@ def save(data, order, log=print):
         say('unblock', 'clean')
         if not answers.stopped:
             log('block gone: %s, internet again: %s' % (answers.wait('cleared', 90), online()))
+    if missed:
+        log('%d not read: %s' % (len(missed), '; '.join(missed)))
     return owned
