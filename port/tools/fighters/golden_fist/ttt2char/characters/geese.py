@@ -174,6 +174,6 @@ MOVESET = {
     # reach, so link by link (Tekken 7's 8 frames apart) lands 2 of 5 (convert/moveset.py PROJ_AT_ONCE)
     'projectile_chains_at_once': ('My_EX_SPReppuu',),
     'drop_moves': r'^My_Direct$',
-    'direct': [(r'^(la|mk)_s', 'anim', ['my_s%02d' % k for k in range(7)]),     # the donor's intros -> his
+    'direct': [(r'^(la|mk)_s', 'anim', ['my_s%02d' % k for k in (0, 2, 3, 4, 5)]),     # the donor's intros -> his; 1 and 6 need the sliding door, happi and glass (PROPS.md)
                (r'^la_w', 'anim', ['my_w%02d' % k for k in range(3)])],         # win poses
 }

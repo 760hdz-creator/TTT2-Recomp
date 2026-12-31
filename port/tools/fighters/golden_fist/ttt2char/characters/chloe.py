@@ -133,6 +133,6 @@ MOVESET = {
     'own_reactions': ('c_y00L',),
     'drop_moves': r'^Dc_Direct$',
     'direct': [(r'^Ju_sKAM00_$', 'move', ['Dc_sKAM00_']),                       # Jun's stance -> hers
-               (r'^(ju|mk)_s', 'anim', ['dc_s%02d' % k for k in range(3)]),     # intros
+               (r'^(ju|mk)_s', 'anim', ['dc_s01', 'dc_s01', 'dc_s02']),          # intros (s00 ends in a bridge on the floor, too near the donor's camera)
                (r'^ju_w', 'anim', ['dc_w%02d' % k for k in range(3)])],         # win poses
 }

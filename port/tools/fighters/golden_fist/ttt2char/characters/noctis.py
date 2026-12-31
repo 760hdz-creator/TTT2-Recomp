@@ -104,7 +104,11 @@ MOVESET = {
     'name': '[NOCTIS]',
     'drop_moves': r'^Mz_Direct$',
     'direct': [(r'^(la|mk)_s', 'anim', ['mz_s%02d' % k for k in range(5)]),     # the donor's intros -> his
-               (r'^la_w', 'anim', ['mz_w%02d' % k for k in range(6)])],         # win poses
+               # win poses, each where the donor's camera has him: the bench for two is his alone, from where he comes
+               # to it (pose_from); w00 only walks past
+               (r'^la_wns_1$', 'anim', ['mz_w01']), (r'^la_wnm_1$', 'anim', ['mz_w04']), (r'^la_wem_1$', 'anim', ['mz_w05']),
+               (r'^la_w', 'anim', ['mz_w02'])],
+    'pose_from': {'mz_w01': 200},
 }
 
 # His weapons, summoned for the moves that use them (Tekken 7's 0x82a7 n .. 0x82a8 n; convert/weapons.py): one mesh

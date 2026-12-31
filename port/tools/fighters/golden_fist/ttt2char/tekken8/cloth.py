@@ -69,7 +69,7 @@ import struct
 
 import numpy as np
 
-from ..convert import cloth as cloth_chains, model as convert_model, skeleton
+from ..convert import chains as hanging, cloth as cloth_chains, model as convert_model, skeleton
 from ..tekken7 import mesh as t7mesh
 from . import mesh as t8mesh, uprops
 
@@ -808,6 +808,10 @@ def find(k, parts, log=print, drawn_sims=None):
 # such joints stay as they were (their weights go to their parent's bone, rigid). TTT2 has no floor for them: a chain
 # with a 'floor' (mm) rests as Tekken 8's lies in the fighter's stance (lay_on_floor): its links bent down from where
 # they are modelled, each at most FLOOR_BEND more than the one before (the DYB's down limit), till they lie that high.
+# Hair modelled standing out from the head, which only the physics lets fall (Leroy's dreadlocks), is posed hanging
+# first: 'hang' its links' directions (convert/chains.py drape: x the fighter's left, y up, z front), 'out' the way away
+# from the body, which its spring's limits about Z then swing it (+) or back (-); 'joints' how many of its joints get a
+# spring (an end joint nothing is skinned to needs none); without 'spring' the chain hangs still on its parent.
 CHAIN_JOINT = re.compile(r'^(.*?)(\d+)$')
 FLOOR_BEND = np.radians(20.0)
 CHAIN_CLOTH = 90                # the joints are named as the cloth's bones (convert/cloth.py NAME: cloth, chain,
@@ -823,8 +827,8 @@ def bone_chains(k, specs, log=print):
     names, parents = list(k['bones']['names']), list(k['bones']['parents'])
     world = k['bones']['world']
     s0 = k['prims'][0]
-    out = []
-    for n, spec in enumerate(specs):
+    out, found = [], []
+    for spec in specs:
         root = spec['root']
         if root not in names:
             raise ValueError('the costume has no joint %s for a dynamic-bone chain' % root)
@@ -838,11 +842,20 @@ def bone_chains(k, specs, log=print):
             chain.append(kids[0])
         if len(chain) < 2:
             raise ValueError('the dynamic-bone chain %s has one joint' % root)
+        found.append(chain)
+    hung = [(chain, spec['hang']) for chain, spec in zip(found, specs) if spec.get('hang')]
+    if hung:
+        log('  %d chains of joints Tekken 8 lets fall: posed hanging (%d vertices moved)' % (
+            len(hung), hanging.drape(k, hung)))
+    for n, (chain, spec) in enumerate(zip(found, specs)):
+        if not spec.get('spring'):
+            continue
+        root, chain = spec['root'], chain[:spec.get('joints')]
         at = [world[b][:3, 3].copy() for b in chain]
         for i, b in enumerate(chain):
             x = at[i + 1] - at[i] if i + 1 < len(chain) else at[i] - at[i - 1]
             m = np.eye(4)
-            m[:3, :3] = cloth_chains._frame(x, np.array([0.0, 1.0, 0.0]))
+            m[:3, :3] = cloth_chains._frame(x, np.array(spec.get('out', (0.0, 1.0, 0.0)), np.float64))
             m[:3, 3] = at[i]
             world[b] = m
         held = (np.isin(s0['joints'], chain) * s0['weights']).sum(1)

@@ -228,7 +228,14 @@ def weapons(d, k=None):
     return out
 
 
-def split_masks(k, d, stats):
+def split_rows(k, d, stats):
+    """Definition d's SUMMON_ROWS, {a Tekken 8 property: {its value: ((summon, True to show / False to hide), ..)}}: the
+    rows of a fighter whose objects have properties of their own (Kunimitsu, Leroy) -> SUMMON / DISMISS rows, as
+    split_masks does."""
+    split_masks(k, d, stats, d.SUMMON_ROWS)
+
+
+def split_masks(k, d, stats, named=None):
     """Definition d's SUMMON_MASKS: the MASK_SHOW / MASK_HIDE rows of Tekken 8 moveset k's moves -> a SUMMON / DISMISS
     row per bit its WEAPONS summon, in copies of the moves' property lists (the tables' ends: other lists stay)."""
     known = {w['summon'] for w in getattr(d, 'WEAPONS', []) if w.get('summon') is not None}
@@ -243,11 +250,16 @@ def split_masks(k, d, stats):
                 continue
             if start not in made:
                 rows = [r for _, r in k.iter_list(table, start, end)]
-                if any(r['id'] in (MASK_SHOW, MASK_HIDE) for r in rows):
+                if any(r['id'] in (named or (MASK_SHOW, MASK_HIDE)) for r in rows):
                     out = []
                     for r in rows:
-                        if r['id'] not in (MASK_SHOW, MASK_HIDE):
+                        if r['id'] not in (named or (MASK_SHOW, MASK_HIDE)):
                             out.append(r)
+                            continue
+                        if named:
+                            to = named[r['id']].get(r['value'], ())
+                            stats['%#x rows of values no weapon takes' % r['id']] += not to
+                            out += [dict(r, id=SUMMON if show else DISMISS, value=n) for n, show in to]
                             continue
                         bits = [n for n in range(32) if r['value'] >> n & 1]
                         stats['%#x rows\' bits no weapon takes' % r['id']] += sum(n not in known for n in bits)
@@ -612,6 +624,8 @@ def prepare(k, d, log=print, place=None, poses=None):
     vars_as_slots(k, d, stats)
     if getattr(d, 'SUMMON_MASKS', False):
         split_masks(k, d, stats)
+    if getattr(d, 'SUMMON_ROWS', None):
+        split_rows(k, d, stats)
     if place is not None:
         at_root = uses_roots(k)                 # (as the model step found it: its root points, or none)
         wide = getattr(d, 'TEKKEN8', {}).get('wide_root_boxes', False)

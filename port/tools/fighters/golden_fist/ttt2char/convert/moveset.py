@@ -5002,6 +5002,9 @@ class Converter:
                     summons = self.summon_reset() + summons
                 if summons:                              # the weapons its pose holds (Noctis's sword)
                     row['extraprops'] = self.with_props(row['extraprops'], summons)
+                start = self.defn.MOVESET.get('pose_from', {}).get(self.k.move_name(t7))
+                if start:                                # a long walk up to the scene is left out
+                    row['extraprops'] = self.with_props(row['extraprops'], [dict(frame=arcs.BAKED_FRAME, id=TT_CONTINUE, value=start)])
                 self.posed_hands[m] = (t7, False)
             elif not name.startswith('co_') or re.search(r'_%s\(' % re.escape(prefix), name):
                 frames = self.donor_anim_frames(d.tables['moves'][m]['anim'])

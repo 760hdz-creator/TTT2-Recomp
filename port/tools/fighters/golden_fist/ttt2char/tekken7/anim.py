@@ -8,7 +8,8 @@ What a cooked AnimSequence holds after its properties (NumFrames, SequenceLength
     stream the offsets point into. With variable keys a track of more than one key stores, after its keys, the frame
     of each key (u8, or u16 from 256 frames on), padded to 4 bytes. Between keys the value is interpolated linearly
     (rotations: normalised linear interpolation).
-Only the formats Tekken 7's tiger uses are read (variable keys, f32 translations, 96-bit rotations).
+Only the formats Tekken 7's tiger and scene objects use are read (variable keys, or key encoding 0: keys spread
+evenly over the clip without a frame table; f32 translations, 96-bit rotations).
 
 Written for this project from the files themselves (no third-party code).
 """
@@ -20,11 +21,24 @@ from .. import InputError
 from .uasset import read_object
 
 
-def _locate_stream(d, o, need):
-    """The byte stream: the first TArray<u8> after o whose length covers what the offsets need."""
+def _plausible(d, start, offs):
+    """Whether the keys read at start are ones: finite, no farther than 1 km, rotations' x y z no longer than 1."""
+    for k in range(0, len(offs), 2):
+        v = np.frombuffer(d, '<f4', 3 * offs[k + 1], start + offs[k]).reshape(-1, 3)
+        a = np.abs(v)
+        if not np.isfinite(v).all() or a.max(initial=0) > 1e5 or ((a > 0) & (a < 1e-20)).any():
+            return False
+        if k % 4 == 2 and ((v.astype(np.float64) ** 2).sum(1) > 1.001).any():
+            return False
+    return True
+
+
+def _locate_stream(d, o, need, offs):
+    """The byte stream: the first TArray<u8> after o whose length covers what the offsets need and whose keys are
+    plausible."""
     for q in range(o, min(len(d) - 4, o + 4096)):
         n, = struct.unpack_from('<I', d, q)
-        if need <= n <= need + 4096 and q + 4 + n <= len(d):
+        if need <= n <= need + 4096 and q + 4 + n <= len(d) and _plausible(d, q + 4, offs):
             return q + 4, n
     raise InputError('animation: its compressed data was not found')
 
@@ -40,7 +54,7 @@ def decode(pkg):
     o += 16 + 2 + 4
     key_format, tformat, rformat, _ = d[o:o + 4]
     o += 4
-    if key_format != 1 or tformat != 0 or rformat != 1:
+    if key_format not in (0, 1) or tformat != 0 or rformat != 1:
         raise InputError('animation %s: compression %d/%d/%d is not read yet' % (export.name, key_format, tformat,
                                                                                rformat))
     n, = struct.unpack_from('<i', d, o)
@@ -49,15 +63,15 @@ def decode(pkg):
     table = 1 if frames < 256 else 2
 
     def size(keys):
-        return 12 * keys + ((keys * table + 3) & ~3 if keys > 1 else 0)
+        return 12 * keys + ((keys * table + 3) & ~3 if keys > 1 and key_format else 0)
     need = max(offs[k] + size(offs[k + 1]) for k in range(0, n, 2))
-    start, _ = _locate_stream(d, o, need)
+    start, _ = _locate_stream(d, o, need, offs)
 
     def track(off, keys):
         vals = np.frombuffer(d, '<f4', 3 * keys, start + off).reshape(keys, 3).astype(np.float64)
         if keys == 1:
             return np.repeat(vals, frames, 0)
-        at = np.frombuffer(d, np.uint8 if table == 1 else '<u2', keys, start + off + 12 * keys).astype(np.float64)
+        at = np.linspace(0, frames - 1, keys) if not key_format else np.frombuffer(d, np.uint8 if table == 1 else '<u2', keys, start + off + 12 * keys).astype(np.float64)
         out = np.empty((frames, 3))
         for c in range(3):
             out[:, c] = np.interp(np.arange(frames), at, vals[:, c])

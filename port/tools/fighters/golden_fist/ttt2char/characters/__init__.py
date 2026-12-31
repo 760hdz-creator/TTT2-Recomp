@@ -10,7 +10,7 @@ from .. import InputError
 
 CHARACTERS = ('kazumi', 'chloe', 'eliza', 'claudio', 'akuma', 'gigas', 'josie', 'katarina', 'master_raven', 'shaheen',
               'fahkumram', 'leroy', 'lidia', 'kunimitsu2', 'negan', 'geese', 'noctis', 'reina', 'azucena', 'miary_zo', 'victor', 'clive',
-              'azazel', 'gon', 'angel_jin')
+              'azazel', 'gon', 'angel_jin', 'leroy8', 'kunimitsu8')
 GAMES = {'tekken7': 'Tekken 7', 'tekken8': 'Tekken 8', 'tekken3': 'Tekken 3'}  # (the players' names of the games)
 
 

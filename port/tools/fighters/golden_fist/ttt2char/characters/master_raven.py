@@ -82,6 +82,7 @@ MOVESET = {
                              'Nj_lprp00F'), True),
     'drop_moves': r'^Fr_Direct$',
     'direct': [(r'^(ju|mk)_s', 'anim', ['fr_s%02d' % k for k in range(4)]),     # the donor's intros -> her
+               (r'^ju_wes_1$', 'anim', ['fr_w01']),      # the tag partner's win (the rule goes by the scene's first move): its last frame stays in the closing picture (fr_w02 ends with her leap away)
                (r'^ju_w', 'anim', ['fr_w%02d' % k for k in range(3)])],         # win poses
 }
 

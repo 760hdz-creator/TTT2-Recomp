@@ -261,6 +261,9 @@ def name_moves(m, ttt2, tekken7=(), rounds=ROUNDS, log=None):
     found = keys.check(names)
     stats['dictionary'] = len(found)
     found += keys.check(prefixed(names, [x for own in owns for x in (own, own.lower())]))
+    # intros and win poses, always under the fighter's code: 'jly_s00', also when the moves kept a Tekken 7 prefix
+    if getattr(m, 'code', None):
+        found += keys.check({('%s_%s%02d' % (m.code.lower(), kind, k)).encode('latin1') for kind in 'sw' for k in range(10)})
     stats['prefix'] = len(found) - stats['dictionary']
     n = len(found)
     for own in owns:

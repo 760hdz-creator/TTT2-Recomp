@@ -478,9 +478,14 @@ def _drop_commands(m, nseq):
             c['move_id'] = link('group_cancels', c['move_id'])
 
 
+# fighters whose moves kept their Tekken 7 names (their stance's name key is that of Nb_sKAM00_, Kt_sKAM00_)
+OLD_PREFIXES = {'jly': 'Nb', 'ker': 'Kt'}
+
+
 def own_prefix(code):
-    """The prefix of a fighter's own move names: its code with a capital ('zbr' -> 'Zbr', as in 'Zbr_sKAM00_')."""
-    return code[:1].upper() + code[1:].lower()
+    """The prefix of a fighter's own move names: its code with a capital ('zbr' -> 'Zbr', as in 'Zbr_sKAM00_'), or the
+    one it had in Tekken 7 (OLD_PREFIXES)."""
+    return OLD_PREFIXES.get(code.lower()) or code[:1].upper() + code[1:].lower()
 
 
 def read(data, fields, code):
