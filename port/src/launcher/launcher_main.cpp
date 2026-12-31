@@ -5,7 +5,7 @@
 // ("--worker <pid> import|remove|fighters|nofighters|block|unblock <data folder> [file, codes, folders]"), started as
 // administrator only when the folder cannot be written, and always for the internet block (net_block.h). It always works on the
 // folder beside itself, and reports through a shared block of memory named after the window's process.
-//   --shot <file.png> [play|hit|update|loading|toast|steam|notes|live|extras|installed|working|error|confirm|fighters|fighters-new|fighters-ask|fighters-work] [seconds]   draws a page into a file (tests)
+//   --shot <file.png> [play|hit|update|loading|toast|steam|notes|live|extras|installed|working|error|confirm|fighters|fighters-new|fighters-ask|fighters-work|fighters-versions] [seconds]   draws a page into a file (tests)
 //   TTT2_LAUNCHER_ROOT=<folder>                         instead of the launcher's own folder (tests; not as administrator)
 #include <windows.h>
 #include <shellapi.h>
@@ -233,6 +233,19 @@ public:
                 all_.push_back(f);
                 want_.push_back(f.ready && f.tested);
             }
+            const wchar_t* const versions[] = { L"Heihachi", L"Paul", L"Marshall Law", L"King", L"Yoshimitsu", L"Hwoarang", L"Xiaoyu", L"Jin", L"Bryan", L"Kazuya", L"Steve", L"Jack-7", L"Asuka", L"Devil Jin", L"Feng", L"Lili", L"Dragunov", L"Leo",
+                                                L"Lars", L"Alisa", L"Nina", L"Lee", L"Bob", L"Kuma", L"Panda", L"Eddy", L"Miguel", L"Anna", L"Lei", L"Marduk", L"Armor King", L"Julia", L"Zafina", L"Ganryu" };
+            for (const wchar_t* name : versions)
+            {
+                fighters::Fighter f;
+                f.title = name;
+                f.game = L"Tekken 7";
+                f.version = f.tested = true;
+                f.ready = p != L"fighters-new";
+                all_.push_back(f);
+                want_.push_back(f.ready);
+            }
+            if (p == L"fighters-versions") { list_ = 1; in_ = { "rei" }; set_ = L"3F0A91C2"; }
             if (p == L"fighters") { in_ = { "rei" }; set_ = L"3F0A91C2"; }
             if (p == L"fighters-ask") ask_ = AskSave;
             if (p == L"fighters-work") { busy_ = true; s_->percent = 41; strcpy_s(s_->what, "Kazumi Mishima"); }
@@ -466,6 +479,7 @@ private:
                 fighters::Fighter f;
                 f.name = w[0]; f.code = w[1]; f.title = FromUtf8(w[2]); f.game = FromUtf8(w[3]); f.why = FromUtf8(w[8]);
                 f.dlc = w[4] == "1"; f.ready = w[5] == "1"; f.made = w[6] == "1"; f.tested = w[7] == "1";
+                f.version = w.size() > 9 && w[9] == "1";
                 found_.push_back(std::move(f));
             }
             else if (kind == "block")
@@ -511,9 +525,8 @@ private:
             for (const fighters::Fighter& f : found_)
             {
                 bool w = false;
-                if (first) w = f.ready && (in_.empty() || job == SaveMoves ? f.tested : std::find(in_.begin(), in_.end(), f.code) != in_.end());
+                if (first) w = f.ready && (in_.empty() || job == SaveMoves ? f.tested && !f.version : std::find(in_.begin(), in_.end(), f.code) != in_.end());
                 else for (size_t i = 0; i < all_.size(); ++i) if (all_[i].name == f.name) w = f.ready && want_[i];
-                if (first && std::count(want.begin(), want.end(), true) >= 19) w = false;     // no more fit
                 want.push_back(w);
             }
             all_ = std::move(found_);
@@ -557,7 +570,7 @@ private:
         if (!s_->done) Say(L"The work ended unexpectedly. Try again.", true);
         else if (!s_->ok) Say(Utf16(s_->error), true);
         else if (what_ == L"unblock") Say(L"The internet block of an import that was cut off is removed.", false);
-        else if (what_ == L"fighters") Say(L"The fighters are in the game, at the right end of the select screen's rows.", false);
+        else if (what_ == L"fighters") Say(L"The fighters are in the game. A Tekken 7 or 8 version is in its fighter's costume list (X on the select screen).", false);
         else if (what_ == L"nofighters") Say(L"The added fighters are out of the game.", false);
         else if (removing_) Say(L"Removed. The original files are back.", false);
         else Say(std::to_wstring(s_->suits) + L" costumes installed. Choose a fighter: the costume is the last one in their list.", false);
@@ -840,15 +853,27 @@ private:
         const bool saved = std::any_of(all_.begin(), all_.end(), [](const fighters::Fighter& f) { return f.ready; });
         int chosen = 0;
         for (size_t i = 0; i < all_.size(); ++i) chosen += want_[i] && all_[i].ready;
-        Text(Face::Small, { 76, 160, 696, 44 }, L"Made on this PC from your own Tekken 7 and Tekken 8 on Steam. DLC fighters need their DLC. The number is their game. Up to 19 can be added. "
-                                                L"* = nobody has tried this one yet.", Rgb(kDim));
-        const float y0 = 212, high = 31;
+        Text(Face::Small, { 76, 156, 696, 24 }, L"Made on this PC from your own Tekken 7 and Tekken 8. DLC needs its DLC. * = not tried yet.", Rgb(kDim), OneLine);
+        // three lists: who TTT2 does not have, and its own fighters as they are in Tekken 7 and in Tekken 8
+        static const wchar_t* const tabs[] = { L"NEW FIGHTERS", L"TEKKEN 7 VERSIONS", L"TEKKEN 8 VERSIONS" };
+        for (int t = 0; t < 3; ++t)
+            if (Button(60 + t, { 76 + 190 * float(t), 184, 182, 32 }, tabs[t], t == list_ ? stage::Look::Blue : stage::Look::Quiet)) list_ = t;
+        const auto listed = [&](const fighters::Fighter& f) { return list_ == (!f.version ? 0 : f.game == L"Tekken 8" ? 2 : 1); };
+        bool every = true, any = false;
+        for (size_t i = 0; i < all_.size(); ++i) if (listed(all_[i]) && all_[i].ready) { any = true; every = every && want_[i]; }
+        if (Button(63, { 650, 184, 122, 32 }, any && every ? L"NONE" : L"ALL", stage::Look::Plain, any && !busy_))
+            for (size_t i = 0; i < all_.size(); ++i) if (listed(all_[i]) && all_[i].ready) want_[i] = !every;
+        const float y0 = 224, high = 30;
+        int at = 0;
         for (size_t i = 0; i < all_.size(); ++i)
         {
             const fighters::Fighter& f = all_[i];
+            if (!listed(f)) continue;
             bool want = want_[i] && f.ready;
-            const Box c = { 76 + 234 * float(i / 9), y0 + high * float(i % 9), 228, 29 };
-            if (Check(100 + int(i), c, f.title + (f.game == L"Tekken 8" ? L"  8" : L"  7") + (f.tested ? L"" : L" *"), want, f.ready && !busy_)) want_[i] = want;
+            const float wide = list_ ? 175.f : 234.f;
+            const Box c = { 76 + wide * float(at / 9), y0 + high * float(at % 9), wide - 4, 28 };
+            ++at;
+            if (Check(100 + int(i), c, f.title + (f.version ? L"" : f.game == L"Tekken 8" ? L"  8" : L"  7") + (f.tested ? L"" : L" *"), want, f.ready && !busy_)) want_[i] = want;
         }
         const Box line = { 76, 502, 696, 76 };
         if (busy_)
@@ -862,13 +887,13 @@ private:
             const std::wstring t = !message_.empty() ? message_ : all_.empty() ? L"Tekken 7 and Tekken 8 were not looked for yet."
                 : !saved ? L"First their moves have to be read from your running games. That takes about 3 minutes."
                 : !in_.empty() ? std::to_wstring(in_.size()) + L" added. Your set: " + set_ + L". Only players with the same set can meet these fighters online."
-                : std::to_wstring(chosen) + L" chosen.";
+                : std::to_wstring(chosen) + L" chosen." + (chosen > 30 ? L" That many take hours to make and about " + std::to_wstring(chosen / 4) + L" GB." : L"");
             Text(Face::Body, line, t, Rgb(!message_.empty() ? bad_ ? kBad : kGood : kText), stage::Middle);
         }
         if (busy_) { if (!removing_ && !worker_ && Button(43, { 48, 604, 200, 50 }, L"STOP")) stopWork_ = true; }
         else
         {
-            if (saved) { if (Button(41, { 48, 604, 260, 50 }, in_.empty() ? L"ADD THEM" : L"CHANGE THE SET", stage::Look::Blue, chosen > 0 && chosen <= 19)) Work(MakeThem); }
+            if (saved) { if (Button(41, { 48, 604, 260, 50 }, in_.empty() ? L"ADD THEM" : L"CHANGE THE SET", stage::Look::Blue, chosen > 0)) Work(MakeThem); }
             else if (Button(41, { 48, 604, 260, 50 }, L"READ MY GAMES\x2026", stage::Look::Blue, !all_.empty())) { ask_ = AskSave; Focus(901); }
             if (saved && Button(42, { 324, 604, 230, 50 }, L"READ AGAIN\x2026", stage::Look::Quiet)) { ask_ = AskSave; Focus(901); }
             if (!in_.empty() && Button(44, { 570, 604, 230, 50 }, L"REMOVE THEM", stage::Look::Quiet)) { ask_ = AskTake; Focus(901); }
@@ -920,6 +945,7 @@ private:
     std::atomic<bool> steamDone_ = false;
     std::wstring steamError_;
     std::vector<fighters::Fighter> all_, found_;                               // the fighters the importer knows; found_ is the thread's
+    int list_ = 0;                                                            // the shown tab of the fighters' page
     std::vector<char> want_;
     std::vector<std::string> in_;                                              // the codes of those in the game
     std::wstring set_, what_;

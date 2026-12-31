@@ -31,6 +31,15 @@ STAND_IN = ('hei', 13)        # Heihachi Mishima
 # spin on the ground as they go down; her select cell's and fight faces' colours as her whole body's; 4: the beta
 # testers' fixes: Tekken 8's own hit reactions where TTT2's would float, land or guard otherwise, counter-hit tests
 # (4); hits reach as far as Tekken 8's (convert/summons8.py FAR BOXES)
+# Tekken 8's costumes of this fighter, for the costume chooser
+PRESETS = (
+    ('1p', 'Default'),
+    ('2p', 'Default 2P'),
+    ('1p_v1', '1p v1'),
+    ('1p_v2', '1p v2'),
+    ('sp01', 'Sp01'),
+    ('street', 'Street'),
+)
 REVISION = 5
 
 # ------------------------------------------------------------------------------------------------ model

@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace fighters {
-struct Fighter { std::string name, code; std::wstring title, game, why; bool dlc = false, ready = false, made = false, tested = false; };
+struct Fighter { std::string name, code; std::wstring title, game, why; bool dlc = false, ready = false, made = false, tested = false, version = false; };
 
 std::filesystem::path Importer(const std::filesystem::path& root);                  // its folder
 std::filesystem::path Python(const std::filesystem::path& root);

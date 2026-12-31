@@ -31,6 +31,16 @@ STAND_IN = ('hei', 13)        # Heihachi Mishima
 # victims no longer spin on the ground as they go down; her select cell's and fight faces' colours as her whole body's;
 # 8: the beta testers' fixes: Tekken 8's own hit reactions where TTT2's would float, land or guard otherwise,
 # counter-hit and facing tests, tornado hits that launch; (9) Tekken 8's hit zone under her fists and feet (FAR BOXES)
+# Tekken 8's costumes of this fighter, for the costume chooser
+PRESETS = (
+    ('1p', 'Default'),
+    ('2p', 'Default 2P'),
+    ('1p_v1', '1p v1'),
+    ('1p_v2', '1p v2'),
+    ('1p_v3', '1p v3'),
+    ('kimono', 'Kimono'),
+    ('sp01', 'Sp01'),
+)
 REVISION = 9
 
 # ------------------------------------------------------------------------------------------------ model

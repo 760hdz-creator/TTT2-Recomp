@@ -396,10 +396,11 @@ def shared_pictures(packs, archives, log=None):
 
 
 # ---- the game folder
-def entries(folder, kept=''):
-    """the update archive's files {key: bytes}"""
-    index = os.path.join(folder, 'update', 'data100.ofs' + kept)
-    d = read(folder, 'update', 'data100.bin' + kept)
+def entries(folder, kept='', own=''):
+    """the files {key: bytes} of the update archive, or of the added fighter `own`'s"""
+    name = os.path.join('added', own) if own else 'data100'
+    index = os.path.join(folder, 'update', name + '.ofs' + kept)
+    d = read(folder, 'update', name + '.bin' + kept)
     return {key: d[0x100 + at:0x100 + at + size] for key, _, at, size in W.archive.parse_index(read(index))}
 
 

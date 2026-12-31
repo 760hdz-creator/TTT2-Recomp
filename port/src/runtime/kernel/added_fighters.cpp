@@ -684,6 +684,8 @@ static uint32_t Compute()
         if (f.giant.height > 0) line += " giant " + std::to_string(f.giant.body) + " " + std::to_string(f.giant.height);
         if (f.gauge.most)
             for (const int v : { f.gauge.most, f.gauge.stock, f.gauge.gain[0], f.gauge.gain[1], f.gauge.gain[2], f.gauge.gain[3] }) line += " " + std::to_string(v);
+        if (f.version) line += " version " + std::to_string(f.version) + " " + f.of;
+        for (const std::string& o : f.outfits) line += " " + o;                          // (who owns fewer costumes could not show them)
         add(line.c_str(), line.size() + 1);
         const Archive own(update + "added/" + f.code);
         const auto file = [&](uint32_t key) {

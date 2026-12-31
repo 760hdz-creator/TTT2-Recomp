@@ -13,6 +13,13 @@ DONOR = 'jun'
 DONOR_ROW = 42
 MOVESET_SOURCE = 'tekken8'
 STAND_IN = ('hei', 13)        # the TTT2 fighter whose moveset she fights with while her own is not saved
+# Tekken 8's costumes of this fighter, for the costume chooser
+PRESETS = (
+    ('1p', 'Default'),
+    ('2p', 'Default 2P'),
+    ('1p_p', '1p p'),
+    ('school_uniform', 'School uniform'),
+)
 REVISION = 1
 # (her blades alone are 40000 vertices in Tekken 8; at the usual budget her hair and face were cut to pieces)
 VERTEX_BUDGET = 66000

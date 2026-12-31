@@ -20,7 +20,7 @@ PREFIXES = {
     'kzm': 'kz', 'dnc': 'ob', 'elz': 'oc', 'ita': 'od', 'mrx': 'oe',
     'crz': 'of', 'mut': 'og', 'ltn': 'oh', 'frv': 'oi', 'arb': 'oj',
     'nsc': 'fk', 'nsb': 'ol', 'nsd': 'om', 'kmi': 'on', 'nsa': 'oo',
-    'mry': 'op', 'mrz': 'oq',
+    'mry': 'op', 'mrz': 'oq', 'kut': 'or', 'azu': 'os', 'rei': 'ot', 'vic': 'ov', 'lry': 'ow',
     **versions.PREFIXES,
 }
 
