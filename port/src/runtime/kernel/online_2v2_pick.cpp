@@ -7,6 +7,7 @@
 // partner's (its own controller, which is its game's user 1 there) - and the other PC's cursor is driven to the same cell
 // by the port's presses and confirms when the owner did. The leader's game is the one whose picks count (its side's
 // inputs go to the match); the partner's only shows them.
+#include "added_fighters.h"
 #include "online_2v2.h"
 #include <algorithm>
 #include <atomic>
@@ -509,6 +510,8 @@ PPC_FUNC(sub_8227F108)
     const uint32_t controller = ctx.r3.u32, cursor = ctx.r4.u32;
     const uint32_t before = cursor ? GRead32(base, cursor + 312) : ~0u;
     online2v2::PairPreset(ctx, base, controller, cursor);
+    const added_fighters::RememberedCostume costume = cursor ? added_fighters::ShowRemembered(ctx, base, cursor) : added_fighters::RememberedCostume{};
     __imp__sub_8227F108(ctx, base);
+    added_fighters::HideRemembered(base, costume);
     straight::CursorStepped(base, controller, cursor, before);   // STAGE SELECT: the kept side on to the stage
 }

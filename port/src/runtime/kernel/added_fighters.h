@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+struct PPCContext;
 // Fighters past the game's own roster (added_fighters.cpp).
 namespace added_fighters {
 bool Active();      // some are installed: offline and in ULTIMATE ONLINE (ultimate_online.h) only
@@ -10,6 +11,10 @@ bool Installed();   // their list file is there (asked before it is read)
 uint32_t Fingerprint();   // which, in their order, with the files a fight depends on (0: none)
 bool Has(uint8_t* base, uint32_t id);      // select id of one of them (sub_82276760, classic_offline.cpp: selectable)
 void SideIds(uint8_t* base, uint32_t at, uint32_t side);    // the ids of a side of the match (at), as picked
+// The costume a player took last of an added fighter, in the game's table while it reads it.
+struct RememberedCostume { uint8_t* ours = nullptr; uint32_t at = 0; uint8_t theirs = 0; };
+RememberedCostume ShowRemembered(PPCContext& ctx, uint8_t* base, uint32_t side);
+void HideRemembered(uint8_t* base, const RememberedCostume& kept);
 // Objects in intros and win poses (added_fighters_props.cpp).
 // One that stands (hand 0) at x z, or one held: at each key's frame of the move, the object's space to the model's bind pose
 // (rows x y z and place, a row vector times them), from where the hand bone carries it.

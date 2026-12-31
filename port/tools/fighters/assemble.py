@@ -6,6 +6,8 @@ files become the 360's again, get the numbers of the fighter's place, and are wr
 Costumes of the Wii U version that are in the archive stay. The runtime side is port/src/runtime/kernel/added_fighters*.cpp."""
 import io, json, os, shutil, struct, sys, wave
 
+import numpy as np
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'wiiu_costumes'))
 import bxmlw
@@ -239,7 +241,7 @@ def fighter(pack, place, archives, start, extra):
         picture = nut.decode(nut.read(read(pack, 'gauge', 'gauge.nut'))['textures'][0])
         with open(os.path.join(to, 'gauge.rgba'), 'wb') as f:
             f.write(struct.pack('<II', picture.shape[1], picture.shape[0]) + picture.tobytes())
-    text += weapons(ini) + props
+    text += weapons(ini) + props + version_line(code)
     for f in listed('puppets'):
         os.makedirs(to, exist_ok=True)
         shutil.copyfile(os.path.join(pack, 'puppets', f), os.path.join(to, f))
@@ -257,6 +259,77 @@ def fighter(pack, place, archives, start, extra):
     return new, text, start
 
 
+def cells_of(codes):
+    """{number: place in the select grid, or None for another version of a fighter who has a cell: it is chosen in his costume
+    list} of the fighters with these codes, by the rule of added_fighters.cpp (Load)"""
+    from ttt2char import characters
+    known = {d.CODE: d for d in map(characters.definition, characters.CHARACTERS)}
+    own = {c for c in codes if c in known and not getattr(known[c], 'VERSION', 0)}
+    cells, n = {}, 0
+    for k, c in enumerate(codes):
+        d = known.get(c)
+        if d and getattr(d, 'VERSION', 0) and (d.BASE in own or d.BASE not in known):
+            cells[k] = None
+        else:
+            cells[k], n = n, n + 1
+    return cells
+
+
+def version_line(code):
+    from ttt2char import characters
+    for d in map(characters.definition, characters.CHARACTERS):
+        if d.CODE == code and getattr(d, 'VERSION', 0):
+            return ' version %d %s\n' % (d.VERSION, d.BASE)
+    return ''
+
+
+# the pictures of each of the game's fighters' costume list, by his code (keys at 0x8200C7D0 by id)
+LISTS = dict(x.split('=') for x in """
+    pau=2d96fbc0 law=f7285e1a lei=b36935ef kin=b32c170a yos=0d442ac3 nin=e11438ad hwo=867847cc xia=674a0688
+    chr=ee8ff04b jin=155b1cbe jul=1b8f8d3e kum=8098af3a bry=9d65eb13 hei=472611fc kaz=ca1fa425 lee=7699d8ee
+    ste=2f85e5f7 mar=99bfdade mok=ce454e5d jac=01985a62 rog=9a234f7b ann=0a5978fc wan=ff0163dd gan=98dfff13
+    ask=7df1e6c9 bru=58950612 bae=bd37e1a5 dvj=4264716d rav=fda99039 fen=a539b6b1 aki=e8b4355f lil=0c4b7ae4
+    dra=ae25026a edd=153d6728 bob=351d5cc5 zaf=aea649dc mig=ddec4041 leo=3c29c04f lar=3fc8d16a asa=3741fe68
+    ji8=a20826d5 ogr=d87928ea jun=614fde5e pan=3aa65d53 uju=156924a4 knm=e9895d62 sli=05f08800 flw=efc6128a
+    mih=5fbcd790 cbt=c054268d ang=07491a8d mic=286ce681 pja=d2313a41 alx=a831bbd5 gre=6a4dbe37 vio=8845c3b4
+    bcv=d7bfadfc seb=552fe8d9 tig=2faa995c
+""".split())
+
+
+def badge(rgba, digit):
+    """a costume picture with the number of the game it is from in its corner"""
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.fromarray(rgba).convert('RGBA')
+    size = max(12, im.width // 3)
+    draw, font = ImageDraw.Draw(im), ImageFont.load_default(size)
+    x0, y0, x1, y1 = draw.textbbox((0, 0), str(digit), font=font, stroke_width=max(1, size // 10))
+    draw.text((im.width - (x1 - x0) - size // 5 - x0, size // 6 - y0), str(digit), font=font, fill=(255, 210, 60, 255),
+              stroke_width=max(1, size // 10), stroke_fill=(0, 0, 0, 255))
+    return np.asarray(im)
+
+
+def version_lists(packs, archives, costumes, files):
+    """The lists of the fighters with other versions: the versions' pictures first, then their own as they are.
+    costumes: the Wii U costumes' files, files(code, name): one of an added fighter's -> {key: our file}"""
+    from ttt2char import characters
+    from ttt2char.ttt2 import nut
+    known = {d.CODE: d for d in map(characters.definition, characters.CHARACTERS)}
+    codes = [settings(p)['code'] for p in packs]
+    lists = {}
+    for k, cell in cells_of(codes).items():
+        if cell is not None:
+            continue
+        d = known[codes[k]]
+        t = nut.read(read(packs[k], 'art', 'costumes.nut'))['textures'][0]
+        lists.setdefault(d.BASE, []).append(nut.make_texture(badge(nut.decode(t), d.VERSION), 0x10E00000 + k, t['fmt'], mips=len(t['mips'])))
+    new = {}
+    for code, pictures in lists.items():
+        key = int(LISTS[code], 16) if code in LISTS else None
+        own = files(code, 'art/costumes.nut') if key is None else costumes.get(key) or archives.disc(key)
+        new[W.key_of('versions/%s.nut' % code)] = with_textures(ours(nut.write(pictures)), own)
+    return new
+
+
 def shared_pictures(packs, archives, log=None):
     """the pictures all added fighters share: names, cells, portraits, the fight's display -> {key: our file}"""
     from ttt2char import characters, pack as packs_of, shared
@@ -266,8 +339,9 @@ def shared_pictures(packs, archives, log=None):
     for place, p in enumerate(packs):
         listed.append((place, known[settings(p)['code']], p))
     sources, _ = shared.own_sources(listed, lambda d: None)
+    cells = cells_of([settings(p)['code'] for p in packs])
     files = art.shared_files(lambda d: sources[d.CODE], archives, None, [(place, d) for place, d, _ in listed], log=log,
-                             new_row=packs_of.needs_new_row(range(len(listed))))
+                             new_row=packs_of.needs_new_row(k for k in cells.values() if k is not None), cells=cells)
     new = {}
     for name, d in files.items():
         if not name.startswith('keys/'):
@@ -333,7 +407,7 @@ def build(game, packs, log=print):
         raise ValueError('%d fighters: there is room for %d' % (len(packs), MOST))
     costumes, update = others(game), os.path.join(game, 'update')
     archives = game360.use(game)[0]()
-    new, seen, lines, text = {}, set(), {}, '# code donor sex\n'
+    new, seen, lines, text, listed_files = {}, set(), {}, '# code donor sex\n', {}
     extra = os.path.join(game, 'fighters.new')
     own = os.path.join(update, 'added.new')
     for folder in (extra, own):
@@ -347,12 +421,16 @@ def build(game, packs, log=print):
             raise ValueError('two fighters have the same file')
         seen |= set(files)
         write_archive(game, os.path.join(own, settings(p)['code']), files)
+        pictures = W.key_of('%s/art/costumes.nut' % settings(p)['code'])
+        if pictures in files:
+            listed_files[pictures] = files[pictures]
         text += more
         lines[64 + place] = subtitles.read_lines(p)
         log('%s: %d files' % (settings(p)['code'], len(files)))
     new[start_key] = start
     new[subtitles.KEY] = subtitles.table(archives.disc(subtitles.KEY), lines, subtitles.glyph_codes(archives.disc(subtitles.FONT)))
     new.update(shared_pictures(packs, archives, log))
+    new.update(version_lists(packs, archives, costumes, lambda code, name: listed_files[W.key_of('%s/%s' % (code, name))]))
     archives.close()
     both = (set(new) | seen) & set(costumes)
     if both:

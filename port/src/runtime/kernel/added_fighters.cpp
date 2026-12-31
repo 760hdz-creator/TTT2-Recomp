@@ -61,7 +61,7 @@
 ORIGINAL(sub_822761A0); ORIGINAL(sub_822761D0); ORIGINAL(sub_82276200); ORIGINAL(sub_82276218); ORIGINAL(sub_82276270);
 ORIGINAL(sub_822762A8); ORIGINAL(sub_822762E0); ORIGINAL(sub_82276310); ORIGINAL(sub_82276348); ORIGINAL(sub_82276380);
 ORIGINAL(sub_82276408); ORIGINAL(sub_82276440); ORIGINAL(sub_82276628); ORIGINAL(sub_82331B50); ORIGINAL(sub_82590690); ORIGINAL(sub_825907F8); ORIGINAL(sub_822C9538);
-ORIGINAL(sub_8227DC40); ORIGINAL(sub_8227DB70);
+ORIGINAL(sub_8227A0D8); ORIGINAL(sub_8227DC40); ORIGINAL(sub_8227DB70); ORIGINAL(sub_8227A190); ORIGINAL(sub_8227E400);
 ORIGINAL(sub_82555070); ORIGINAL(sub_82555168); ORIGINAL(sub_82554F08); ORIGINAL(sub_82657DB0); ORIGINAL(sub_82659F48);
 ORIGINAL(sub_8245F628); ORIGINAL(sub_8247C480);
 ORIGINAL(sub_826417A0); ORIGINAL(sub_82386280); ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL(sub_8262BEE0); ORIGINAL(sub_82AC4DE0);
@@ -75,6 +75,9 @@ ORIGINAL(sub_8227CFC0); ORIGINAL(sub_8235E660); ORIGINAL(sub_8263C598); ORIGINAL
 ORIGINAL(sub_823C0190); ORIGINAL(sub_8249FD28); ORIGINAL(sub_82431E70); ORIGINAL(sub_823D4D38); ORIGINAL(sub_823D11B8);
 PPC_EXTERN_FUNC(sub_82653478);   // a side of the match (gin_trace.cpp)
 PPC_EXTERN_FUNC(sub_82276760);   // is a fighter selectable (classic_offline.cpp)
+PPC_EXTERN_FUNC(sub_8227B0A8);   // closes a side's costume list and lets its pictures go
+PPC_EXTERN_FUNC(sub_82254A08);   // the pads
+PPC_EXTERN_FUNC(sub_8228DA18);   // (pads, pad) -> the player's own, 9 to 12
 PPC_EXTERN_FUNC(sub_82535D48);   // vector of 12-byte rows: append(vector, &row)
 PPC_EXTERN_FUNC(sub_82A827F8);   // resource by key: (list, &key) -> {data, ...}
 PPC_EXTERN_FUNC(sub_82429C58);   // CodeString(this, char*)
@@ -115,7 +118,8 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0; };
+// version: the game it is from (7, 8) when it is another version of a fighter with a cell (`of`, select id `base`); place: its cell, -1 for those
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 thread_local const Fighter* t_next = nullptr;     // the one who gets a place in Team Battle's next fight (sub_825BF5A8)
@@ -149,7 +153,7 @@ int FighterOf(const uint8_t* base, const std::string& code)
     return -1;
 }
 
-constexpr size_t kMostProps = 128;
+constexpr size_t kMostProps = 128, kMostFighters = 128;
 
 // A puppet's clip: "PUP1", how many joints, how many frames, then for each frame each joint's 12 numbers (added_fighters.h:
 // PropClip), little-endian. Its joints are numbered as the object's vertices name them, at most 64.
@@ -257,8 +261,16 @@ void Load(uint8_t* base)
             for (int n = 0; added && std::sscanf(line + used, " %u%n", &bit, &n) == 1; used += n) if (bit < 32) g_fighters.back().rest |= 1u << bit;
             continue;
         }
+        // version <7 or 8> <fighter>: chosen in that fighter's costume list, no cell of its own
+        int version = 0;
+        char of[8] = {};
+        if (std::sscanf(line, " version %d %7s", &version, of) == 2)
+        {
+            if (added && version > 0) g_fighters.back().version = version, g_fighters.back().of = of;
+            continue;
+        }
         added = false;
-        if (g_fighters.size() == std::size(kPlaces)) break;
+        if (g_fighters.size() == kMostFighters) break;
         char code[8] = {}, donor[8] = {};
         unsigned sex = 0;
         if (line[0] == '#' || std::sscanf(line, "%7s %7s %u", code, donor, &sex) < 2) continue;
@@ -288,6 +300,25 @@ void Load(uint8_t* base)
         added = true;
     }
     std::fclose(f);
+    // One whose fighter is not there (Tekken 8's Claudio without Tekken 7's) has a cell itself.
+    int cells = 0;
+    for (Fighter& n : g_fighters)
+    {
+        const int from = n.version ? FighterOf(base, n.of) : -1;
+        const auto own = std::find_if(g_fighters.begin(), g_fighters.end(), [&](const Fighter& o) { return n.version && !o.version && o.code == n.of; });
+        if (from >= 0) n.base = uint32_t(from);
+        else if (own != g_fighters.end()) n.base = own->id;
+        else n.version = 0;
+        if (n.version) continue;
+        if (cells < int(std::size(kPlaces))) n.place = cells++;
+        else std::fprintf(stderr, "[fighters] no cell left for %s\n", n.code.c_str());
+    }
+}
+int Cells()
+{
+    int n = 0;
+    for (const Fighter& f : g_fighters) n = std::max(n, f.place + 1);
+    return n;
 }
 
 // The cells: the game's own copied, ours after them, every row and column a ring again (as the game's own are).
@@ -298,7 +329,7 @@ void BuildGrid(uint8_t* base)
     const uint32_t from = GRead32(base, kGrid1);
     for (uint32_t i = 0; i < kGridCells; ++i)
         for (uint32_t j = 0; j < 8; ++j) cells[i].w[j] = GRead32(base, from + 32 * i + 4 * j);
-    if (g_fighters.size() > kRowlessPlaces && GRead32(base, kCursorRowOne) == kCursorAt)
+    if (Cells() > int(kRowlessPlaces) && GRead32(base, kCursorRowOne) == kCursorAt)
     {
         g_newRow = true;
         cells[kRandomCell].w[7] = uint32_t(-1);
@@ -308,8 +339,9 @@ void BuildGrid(uint8_t* base)
     if (!to) return;
     for (const Fighter& f : g_fighters)
     {
+        if (f.place < 0) continue;
         Cell c = cells[0];
-        const auto place = kPlaces[&f - g_fighters.data()];
+        const auto place = kPlaces[f.place];
         c.w[0] = f.id;
         c.w[6] = uint32_t(place.column);
         c.w[7] = uint32_t(place.row);
@@ -1045,9 +1077,152 @@ PPC_FUNC(sub_8231EC80)                                    // where two fighters 
 }
 
 // ---- the select screen -------------------------------------------------------------------------
+// The costume (row + 1) each player took last, by id: 63 bytes for each of four players and other objects right behind
+// them. An added id's byte would be another player's, or theirs. Ours are kept here, and one stands in the game's
+// table only while the game reads it.
+namespace {
+constexpr uint32_t kRemembered = 0x82E70D88, kRememberedSize = 4 * 63;
+uint8_t g_remembered[4][kMostFighters];                   // the game's main thread
+
+// The Tekken 7 and Tekken 8 versions of a fighter are rows of his costume list, behind his costumes. A press on one closes
+// the list as any choice does, then the version's own list opens in its place: while a side is in steps 7 to 9 (wait for
+// the pictures, build the list, input) its cell says the version's id.
+constexpr uint32_t kStep = 316, kWait = 300, kListRows = 92, kListCount = 88, kMostRows = 17, kPadRow = 3;
+struct Chooser
+{
+    uint32_t first = 0, cell = 0, shown = 0;              // the first version's row; our copy of the cell; the side's +60 before
+    std::vector<uint32_t> rows;                           // the versions listed
+    uint32_t pressed = 0, version = 0;                    // chosen, its list not open yet; the one whose list it is
+};
+Chooser g_chooser[2];
+Chooser* t_step = nullptr;                                // of the side whose step runs
+uint32_t t_side = 0;
+bool t_list = false;                                      // the list's input runs
+
+std::vector<uint32_t> VersionsOf(uint32_t id)
+{
+    std::vector<uint32_t> ids;
+    for (const Fighter& f : g_fighters) if (f.version && f.base == id) ids.push_back(f.id);
+    return ids;
+}
+void Step(PPCContext& ctx, uint8_t* base, uint32_t side)  // before a side's step
+{
+    Chooser& c = g_chooser[GRead32(base, side + 320) & 1];
+    t_step = &c;
+    t_side = side;
+    const uint32_t step = GRead32(base, side + kStep);
+    static uint32_t s_step[2];
+    if (std::getenv("TTT2_FIGHTERS_TRACE") && s_step[&c - g_chooser] != step)
+    {
+        s_step[&c - g_chooser] = step;
+        std::fprintf(stderr, "[fighters] step %u cell %u id %u %u wait %u rows %u, pressed %u version %u\n", step, GRead32(base, side + 56), GRead32(base, side + 60),
+                     GRead32(base, side + 64), GRead32(base, side + kWait), GRead8(base, side + kListCount), c.pressed, c.version);
+    }
+    if (c.version && step - 7 > 2)
+    {
+        GWrite32(base, side + 60, c.shown);
+        c.version = 0;
+    }
+    if (!c.pressed) return;
+    if (step != 10) { c.pressed = 0; return; }
+    if (GRead32(base, side + kWait) < 5) return;          // (the sixth frame closes the list)
+    if (!c.cell) c.cell = xlive::GuestAlloc(32);
+    PPCContext call = ctx;
+    call.r1.u32 = (ctx.r1.u32 - 256) & ~15u;
+    call.r3.u64 = side;
+    sub_8227B0A8(call, base);
+    c.version = c.pressed;
+    c.pressed = 0;
+    c.shown = GRead32(base, side + 60);
+    GWrite32(base, side + 60, c.version);                 // ('?' has no fighter of its own and says it here)
+    call = ctx;
+    call.r1.u32 = (ctx.r1.u32 - 256) & ~15u;
+    call.r3.u64 = side;
+    call.r4.u64 = c.version;
+    sub_8227DB70(call, base);
+    GWrite32(base, side + kStep - 4, 7);                  // (the step it is in; kStep: the next one)
+    GWrite32(base, side + kStep, 7);
+}
+int PlayerOf(const PPCContext& ctx, uint8_t* base, uint32_t pad)   // whose row; -1: nobody's
+{
+    PPCContext c = ctx;
+    c.r1.u32 = (ctx.r1.u32 - 256) & ~15u;
+    sub_82254A08(c, base);
+    c.r4.u64 = pad;
+    sub_8228DA18(c, base);
+    return c.r3.u32 - 9 < 4 ? int(c.r3.u32 - 9) : -1;
+}
+}
+
+PPC_FUNC(sub_8227A190)                                    // all forgotten
+{
+    std::memset(g_remembered, 0, sizeof g_remembered);
+    __imp__sub_8227A190(ctx, base);
+}
+
+PPC_FUNC(sub_8227A0D8)                                    // (screen, cell) -> its {id, ..}
+{
+    const uint32_t cell = ctx.r4.u32;
+    __imp__sub_8227A0D8(ctx, base);
+    if (!t_step || !t_step->version || !t_step->cell || cell != GRead32(base, t_side + 56) || GRead32(base, t_side + kStep) - 7 > 2) return;
+    std::memcpy(base + t_step->cell, base + ctx.r3.u32, 32);
+    GWrite32(base, t_step->cell, t_step->version);
+    ctx.r3.u64 = t_step->cell;
+}
+
+PPC_FUNC(sub_8227E400)                                    // the list's input: (side, .., pad in r9); a choice is remembered
+{
+    const uint32_t side = ctx.r3.u32;
+    if (All(base).empty()) { __imp__sub_8227E400(ctx, base); return; }
+    const int player = PlayerOf(ctx, base, ctx.r9.u32);
+    uint8_t before[kMostFighters];
+    const uint32_t row = kRemembered + 63 * std::max(player, 0) + kFirstId;
+    std::memcpy(before, base + row, sizeof before);
+    t_list = true;
+    __imp__sub_8227E400(ctx, base);
+    t_list = false;
+    const Fighter* f = ctx.r3.u32 & 0xFF ? ById(base, GRead32(base, side + 64)) : nullptr;
+    if (!f || player < 0) return;
+    const uint32_t k = f->id - kFirstId;
+    if (!t_step || !t_step->pressed) g_remembered[player][k] = GRead8(base, row + k);
+    GWrite8(base, row + k, before[k]);
+}
+
+// Around a side's step (sub_8227F108, hooked by online_2v2_pick.cpp): step 13 takes the remembered costume.
+added_fighters::RememberedCostume added_fighters::ShowRemembered(PPCContext& ctx, uint8_t* base, uint32_t side)
+{
+    if (g_fighters.empty()) return {};
+    Step(ctx, base, side);
+    const Fighter* f = GRead32(base, side + 316) == 13 ? ById(base, GRead32(base, side + 64)) : nullptr;
+    const int player = f ? PlayerOf(ctx, base, GRead32(base, side + 320) ? 10 : 9) : -1;
+    const uint32_t at = player < 0 ? kRememberedSize : 63 * player + f->id;
+    if (at >= kRememberedSize) return {};
+    uint8_t& ours = g_remembered[player][f->id - kFirstId];
+    const RememberedCostume kept{ &ours, kRemembered + at, GRead8(base, kRemembered + at) };
+    GWrite8(base, kept.at, ours ? ours : 1);
+    return kept;
+}
+void added_fighters::HideRemembered(uint8_t* base, const RememberedCostume& kept)
+{
+    t_step = nullptr;
+    if (!kept.at) return;
+    *kept.ours = GRead8(base, kept.at);
+    GWrite8(base, kept.at, kept.theirs);
+}
+
 PPC_FUNC(sub_8227DC40)
 {
     const uint32_t side = ctx.r4.u32;
+    if (std::getenv("TTT2_FIGHTERS_TRACE"))
+        std::fprintf(stderr, "[fighters] pick: id %u costume %u step %u, list %d, versions' first row %u of %zu, version %u\n", ctx.r7.u32, ctx.r8.u32,
+                     GRead32(base, side + kStep), int(t_list), t_step ? t_step->first : 99, t_step ? t_step->rows.size() : 0, t_step ? t_step->version : 0);
+    if (t_list && t_step && !t_step->version && (ctx.r8.u32 & 0xFF) - 1 - t_step->first < t_step->rows.size())
+    {
+        t_step->pressed = t_step->rows[(ctx.r8.u32 & 0xFF) - 1 - t_step->first];
+        GWrite32(base, side + 64, t_step->pressed);
+        ctx.r3.u64 = 1;
+        return;
+    }
     const Fighter* f = ById(base, ctx.r7.u32);
     for (uint32_t i = 0; f && i < GRead32(base, side + 340) && i < 8; ++i)          // the side has it already: refused
         if (GRead32(base, side + 348 + 4 * i) - FirstRecord(*f) < kSlots) f = nullptr;
@@ -1056,9 +1231,17 @@ PPC_FUNC(sub_8227DC40)
     const uint32_t own = GRead32(base, word) & bit;
     GWrite32(base, word, GRead32(base, word) | bit);
     ctx.r7.u64 = f->donorId;
+    // asked to take the remembered costume (caller's +92, the pad at +84): it reads the donor's
+    const uint32_t wanted = ctx.r1.u32 + 92;
+    const int player = GRead32(base, wanted) ? PlayerOf(ctx, base, GRead32(base, ctx.r1.u32 + 84)) : -1;
+    const uint32_t donors = kRemembered + 63 * std::max(player, 0) + f->donorId;
+    const uint8_t theirs = GRead8(base, donors);
+    if (player >= 0)                                      // (no room to show one past the table: the list opens instead)
+        GWrite8(base, donors, 63 * player + f->id < kRememberedSize ? g_remembered[player][f->id - kFirstId] : 0);
     t_pick = f;
     __imp__sub_8227DC40(ctx, base);
     t_pick = nullptr;
+    if (player >= 0) GWrite8(base, donors, theirs);
     GWrite32(base, word, (GRead32(base, word) & ~bit) | own);
     if (GRead32(base, side + 64) == f->donorId) GWrite32(base, side + 64, f->id);
 }
@@ -1075,6 +1258,7 @@ static std::vector<const Fighter*> Drawable(uint8_t* base, uint32_t side)
         for (uint32_t i = 0; i < GRead32(base, side + 340) && i < 8; ++i)
             has |= GRead32(base, side + 348 + 4 * i) - FirstRecord(f) < kSlots;
         if (t_drawn) for (const uint32_t id : *t_drawn) has |= id == f.id;
+        has |= f.place < 0;                               // (a version is not drawn: its fighter is)
         if (!has) ours.push_back(&f);
     }
     return ours;
@@ -1365,6 +1549,7 @@ PPC_FUNC(sub_825A3CD8)                                    // the announcer's cal
 {
     const Fighter* f = ById(base, ctx.r3.u32);
     if (!f) { __imp__sub_825A3CD8(ctx, base); return; }
+    if (t_list && t_step && t_step->pressed) { ctx.r3.u64 = 8256; return; }   // (not picked yet: the list's own sound)
     const Sounds* s = SoundsOf(ctx, base, f->id);
     const bool select = ctx.r4.u8 != 0;
     ctx.r3.u64 = f->donorId;
@@ -1678,22 +1863,52 @@ PPC_FUNC(sub_82657DB0) { WriteResults<__imp__sub_82657DB0, false>(ctx, base); }
 PPC_FUNC(sub_82659F48) { WriteResults<__imp__sub_82659F48, true>(ctx, base); }
 
 // The costume list (side, id): its pictures' container by id, asked for by sub_8227DB70 and taken by sub_8227ED80, which
-// also takes the costumes from {entries, count} rows by id. An added fighter has one costume: the donor's first.
+// also takes the costumes from {entries, count} rows by id. An added fighter has one costume: the donor's first. One with
+// versions has a container of ours: the versions' pictures first, then his own as they were.
 template <PPCFunc* original> static void CostumeList(PPCContext& ctx, uint8_t* base)
 {
-    const Fighter* f = ById(base, ctx.r4.u32);
-    if (!f) { original(ctx, base); return; }
-    const uint32_t key = kCostumePictures + 4 * f->donorId, count = kCostumeLists + 8 * f->donorId + 4;
+    const uint32_t id = ctx.r4.u32;
+    const Fighter* f = ById(base, id);
+    const bool versions = !Online(base) && !VersionsOf(id).empty() && (f || id < 59);
+    if (!f && !versions) { original(ctx, base); return; }
+    const uint32_t game = f ? f->donorId : id;
+    const uint32_t key = kCostumePictures + 4 * game, count = kCostumeLists + 8 * game + 4;
     const uint32_t theirs[2] = { GRead32(base, key), GRead32(base, count) };
-    GWrite32(base, key, Key(f->code + "/art/costumes.nut"));
-    GWrite32(base, count, 1);
-    ctx.r4.u64 = f->donorId;
+    const std::string code = f ? f->code : reinterpret_cast<const char*>(base + GRead32(base, kCodes + 4 * id));
+    GWrite32(base, key, Key(versions ? "versions/" + code + ".nut" : code + "/art/costumes.nut"));
+    if (f) GWrite32(base, count, 1);
+    ctx.r4.u64 = game;
     original(ctx, base);
     GWrite32(base, key, theirs[0]);
     GWrite32(base, count, theirs[1]);
 }
 PPC_FUNC(sub_8227DB70) { CostumeList<__imp__sub_8227DB70>(ctx, base); }
-PPC_FUNC(sub_8227ED80) { CostumeList<__imp__sub_8227ED80>(ctx, base); }
+PPC_FUNC(sub_8227ED80)
+{
+    const uint32_t side = ctx.r3.u32, id = ctx.r4.u32;
+    CostumeList<__imp__sub_8227ED80>(ctx, base);
+    Chooser& c = g_chooser[GRead32(base, side + 320) & 1];
+    c.rows.clear();
+    if (!(ctx.r3.u32 & 0xFF) || Online(base)) return;
+    c.rows = VersionsOf(id);
+    uint32_t rows = GRead8(base, side + kListCount);
+    const auto at = [&](uint32_t row) { return side + kListRows + 12 * row; };       // {kind, his own costume's number, picture}
+    c.first = 0;
+    while (c.first < rows && GRead32(base, at(c.first)) != kPadRow) ++c.first;
+    if (c.rows.size() > kMostRows - c.first) c.rows.resize(kMostRows - c.first);
+    if (c.rows.empty() || !c.first) { c.rows.clear(); return; }
+    const uint32_t more = uint32_t(c.rows.size()), pictures = GRead32(base, at(0) + 8);
+    rows = std::min(rows + more, kMostRows);
+    for (uint32_t row = rows; row-- > c.first + more;) std::memmove(base + at(row), base + at(row - more), 12);
+    for (uint32_t row = 0; row < c.first; ++row) GWrite32(base, at(row) + 8, pictures + more + row);
+    for (uint32_t k = 0; k < more; ++k)
+    {
+        GWrite32(base, at(c.first + k), 0);
+        GWrite8(base, at(c.first + k) + 4, 0);
+        GWrite32(base, at(c.first + k) + 8, pictures + k);
+    }
+    GWrite8(base, side + kListCount, uint8_t(rows));
+}
 
 // The best 50 of Time Attack and of Survival are in the save data with the two ids of the team, 60 for no partner. Ids
 // above 62 were stored as 62, a mob. The donor's id stands for an added fighter: it also means something to the plain game.

@@ -1594,7 +1594,7 @@ def pack_files(source, archives, rpx, d, slot, log=None):
     return files
 
 
-def shared_files(source, archives, rpx, fighters, log=None, new_row=False, closed=(), progress=None):
+def shared_files(source, archives, rpx, fighters, log=None, new_row=False, closed=(), progress=None, cells=None):
     """What the added fighters share, for fighters [(slot, definition)]: the 2D layouts with every fighter's labels
     and grid cell, the big portraits' container with two frames per place, the HUD's pictures by place, the team
     bars' faces by place (team_bar_files). -> {file name: bytes}. source: the fighters' picture source (one for all, by slot or code, or by definition:
@@ -1602,6 +1602,8 @@ def shared_files(source, archives, rpx, fighters, log=None, new_row=False, close
     row (four_rows), for fighters past pack.CELLS; closed: the codes of the fighters CUSTOMIZE mode cannot be entered
     with (no wardrobe: their packs have no shop list): their faces are grey in the script grids' layout, every one
     of them the same way wherever its cell is, and the cursor passes them (the port: title/customize_grid.h).
+    cells: {slot: which of the grid's places it has, None: none (it is chosen in another fighter's costume list)}; without
+    it a slot is its own.
     progress(done, total): called as it goes (each fighter's pictures read, each layout, the big portraits, the HUD's
     pictures, the team bars' faces: `total` of them)."""
     fighters = sorted(fighters, key=lambda f: f[0])
@@ -1648,12 +1650,13 @@ def shared_files(source, archives, rpx, fighters, log=None, new_row=False, close
     # (the new pages, portraits and HUD pictures are encoded on threads while the next ones are made: Encoder)
     encoder = Encoder(ENCODE_THREADS)
     try:
-        return _shared_layouts(archives, fighters, entries, blobs, sources, codes, new_row, closed, encoder, went, log)
+        return _shared_layouts(archives, fighters, entries, blobs, sources, codes, new_row, closed, encoder, went, log,
+                               cells)
     finally:
         encoder.close()
 
 
-def _shared_layouts(archives, fighters, entries, blobs, sources, codes, new_row, closed, encoder, went, log):
+def _shared_layouts(archives, fighters, entries, blobs, sources, codes, new_row, closed, encoder, went, log, cells=None):
     """shared_files' layouts, big portraits, HUD pictures and team bars' faces, with the fighters' Sources made."""
     files = {}
     count = 0
@@ -1666,15 +1669,17 @@ def _shared_layouts(archives, fighters, entries, blobs, sources, codes, new_row,
         title = Title(encoder)
         pages, changed = [], False
         for slot, d in fighters:
-            cell = place(slot)
-            if cell['anchor'] is None:
+            at = slot if cells is None else cells[slot]
+            cell = place(slot if at is None else at)
+            if cell['anchor'] is None and at is not None:
                 continue                          # no cell left in the grid
-            if not any(code_label(s, d.CODE) for s in lm.symbols) and 'face_panel_' + cell['anchor'] not in lm.symbols:
+            if not any(code_label(s, d.CODE) for s in lm.symbols) and (at is None or 'face_panel_' + cell['anchor'] not in lm.symbols):
                 continue
             layout = Layout(lm, textures, sources[slot], d.CODE, codes, cell, title)
             layout.grey = d.CODE in closed and SCRIPT_GRID in lm.symbols
             layout.add_labels()
-            layout.add_cell()
+            if at is not None:
+                layout.add_cell()
             if not layout.changed:
                 continue
             changed = True
