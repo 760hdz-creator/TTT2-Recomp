@@ -33,6 +33,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [Install](#install)
 - [Launcher](#launcher)
 - [Nintendo costumes (Wii U)](#nintendo-costumes)
+- [Fighters from Tekken 7 and Tekken 8](#added-fighters)
 - [Free camera](#free-camera)
 - [PAIR PLAY with a friend (beta)](#pair-play-with-a-friend)
 - [RecompLauncher](#recomplauncher)
@@ -173,6 +174,26 @@ The Wii U version has Nintendo costumes. The launcher can add them from **your o
 - 53 fighters get one. The other six already have a guest costume in that place.
 - They work offline and online. Each player sees what their own game has: someone without the costumes, or on an older version, sees the normal costume.
 - **Remove** in the launcher puts the original files back.
+
+<a id="added-fighters"></a>
+## Fighters from Tekken 7 and Tekken 8 (in the works)
+
+> [!NOTE]
+> This is on the branch `added-fighters` and not in a release yet.
+
+The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 on Steam. No game files come with this project: everything is made on your PC, and it stays there. Never share the finished files.
+
+1. Close Steam. Open **Extras** in the launcher, then **TEKKEN 7 + 8 FIGHTERS**.
+2. Press **READ MY GAMES**. The launcher starts Steam and your games by itself, reads the fighters' moves and closes them again.
+3. Choose your fighters and add them.
+
+- **Your account stays offline meanwhile.** While your games are read, Windows blocks Steam and both games from the internet. The block is removed at the end, also after an error. After a crash or a power cut, the launcher removes it at its next start.
+- **You only get fighters you own.** Fighters sold as DLC need their DLC.
+- **Up to 19 fighters** fit into the select screen.
+- **Online:** the launcher shows a code for your set. Only players with the same code can use the added fighters in a match against each other.
+- **REMOVE THEM** puts the original files back. Nintendo costumes stay.
+
+The converter is [Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher)'s, by **Petexy / Linexy** (MIT License). See [Credits](#credits).
 
 <a id="free-camera"></a>
 ## Free camera

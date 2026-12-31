@@ -280,6 +280,20 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
         list(APPEND TTT2_OPTIONAL_PAYLOAD_FILES "${TTT2_DISCORD_DLL}")
     endif()
 
+    # The fighter importer, unpacked into the folder "fighter importer" (payload.cpp). Made by hand before a release:
+    #   python tools/fighters/bundle.py <new folder> --llvm <llvm-mingw>/bin --zip tools/fighters/native/importer.zip
+    set(TTT2_IMPORTER_ZIP "${CMAKE_SOURCE_DIR}/tools/fighters/native/importer.zip")
+    if(EXISTS "${TTT2_IMPORTER_ZIP}")
+        string(APPEND TTT2_OPTIONAL_PAYLOAD_RC "IDR_IMPORTER           RCDATA  \"${TTT2_IMPORTER_ZIP}\"\n")
+        list(APPEND TTT2_OPTIONAL_PAYLOAD_FILES "${TTT2_IMPORTER_ZIP}")
+        set(TTT2_PAYLOAD_IMPORTER ON)
+        message(STATUS "installer: with the fighter importer")
+    else()
+        set(TTT2_IMPORTER_ZIP "")
+        set(TTT2_PAYLOAD_IMPORTER OFF)
+        message(STATUS "installer: WITHOUT the fighter importer (tools/fighters/bundle.py --zip)")
+    endif()
+
     # The Fighting Lounge's level (lounge/environments/<name>/: the .glb and its textures), installed next to the game
     # exe under the same paths (lounge_native.cpp looks there). One resource each, ids from 300 in sorted order; the
     # table payload.cpp writes them from is generated (lounge_payload.inc). All of it is original work
@@ -338,7 +352,7 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
         COMMAND ${CMAKE_COMMAND} "-DOUT=${TTT2_PAYLOAD_HASHES}" "-DF101=${TTT2_GAME_EXE}" "-DF102=${TTT2_STEAM_DLL}"
                 "-DF103=${CRT_MSVCP140}" "-DF104=${CRT_MSVCP140_ATOMIC}" "-DF105=${CRT_VCRUNTIME140}"
                 "-DF106=${CRT_VCRUNTIME140_1}" "-DF107=${TTT2_README_TXT}" "-DF112=${TTT2_LAUNCHER_EXE}" "-DF109=${TTT2_HASH_SDL3}"
-                "-DF110=${TTT2_HASH_DISCORD}" ${TTT2_LOUNGE_HASH_ARGS} "-DEXTRA=${TTT2_LOUNGE_ID_LIST}"
+                "-DF110=${TTT2_HASH_DISCORD}" "-DF113=${TTT2_IMPORTER_ZIP}" ${TTT2_LOUNGE_HASH_ARGS} "-DEXTRA=${TTT2_LOUNGE_ID_LIST}"
                 -P "${CMAKE_SOURCE_DIR}/tools/hash_payload.cmake"
         DEPENDS "${TTT2_GAME_EXE}" "${TTT2_STEAM_DLL}" "${CRT_MSVCP140}" "${CRT_MSVCP140_ATOMIC}" "${CRT_VCRUNTIME140}"
                 "${CRT_VCRUNTIME140_1}" "${TTT2_README_TXT}" ttt2_launcher "${TTT2_LAUNCHER_EXE}" ${TTT2_OPTIONAL_PAYLOAD_FILES}
@@ -384,6 +398,7 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
         add_executable(${variant} WIN32
             src/setup/setup_main.cpp
             src/setup/payload.cpp
+            third_party/miniz/miniz.c
             src/ui/stage_ui.cpp
             src/ui/other_pads.cpp
             "${CMAKE_BINARY_DIR}/${variant}.rc")
@@ -393,8 +408,9 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
         target_compile_definitions(${variant} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
                                    TTT2_VERSION_STR="${TTT2_VERSION}"
                                    TTT2_PAYLOAD_SDL3=$<BOOL:${TTT2_HAVE_SDL}>
+                                   TTT2_PAYLOAD_IMPORTER=$<BOOL:${TTT2_PAYLOAD_IMPORTER}>
                                    TTT2_PAYLOAD_DISCORD=$<BOOL:${TTT2_PAYLOAD_DISCORD}>)
-        target_compile_options(${variant} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-O2>")
+        target_compile_options(${variant} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-O2>" "$<$<COMPILE_LANGUAGE:C>:-O2>" "$<$<COMPILE_LANGUAGE:C>:-Wno-everything>")
         target_link_options(${variant} PRIVATE /MANIFEST:NO)   # the manifest is in the .rc
         set_property(TARGET ${variant} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
         set_target_properties(${variant} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/setup")

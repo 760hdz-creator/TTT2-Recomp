@@ -20,7 +20,7 @@ VERSION = 1                 # one more whenever packs come out differently: they
 
 # Everyone the importer knows, in the order of their places. The order is the same for all players, whatever they own: a set is
 # the same set only with the same fighters in the same places. New ones go behind the last.
-ORDER = ('reina victor azucena azazel kazumi noctis claudio akuma geese gigas chloe katarina josie master_raven shaheen angel_jin '
+ORDER = ('reina victor azucena azazel kazumi chloe claudio akuma gigas josie katarina master_raven shaheen geese noctis angel_jin '
          'leroy8 kunimitsu8 eliza fahkumram leroy lidia kunimitsu2 negan miary_zo clive').split()
 UNTESTED = set('eliza fahkumram leroy lidia kunimitsu2 negan miary_zo clive'.split())        # DLC nobody could try here yet
 

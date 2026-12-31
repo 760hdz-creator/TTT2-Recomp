@@ -512,6 +512,8 @@ static bool RunUpdate(InstallJob* job) {
     }
 
     job->Set(70, L"Replacing the game's files\x2026");
+    // The fighter importer is a folder of many files: none of an older version's may stay among them.
+    if (GetFileAttributesW((staging + L"\\fighter importer").c_str()) != INVALID_FILE_ATTRIBUTES) DeleteTree(job->dest + L"\\fighter importer");
     for (const std::wstring& from : staged) {
         const std::wstring to = job->dest + from.substr(staging.size());
         // a file in a folder of its own (the Fighting Lounge's level, lounge\environments\...): new with this version

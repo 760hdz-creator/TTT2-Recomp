@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <bcrypt.h>
 
+#include "../../third_party/miniz/miniz.h"
+
 namespace ttt2::setup {
 
 namespace {
@@ -28,6 +30,9 @@ const Item kItems[] = {
 #endif
     { IDR_LAUNCHER,        L"TTT2 Launcher.exe" },   // starts the game, Wii U costumes (src/launcher)
     { IDR_README,          L"README.txt" },
+#if TTT2_PAYLOAD_IMPORTER
+    { IDR_IMPORTER,        L"fighter importer" },   // fighters from Tekken 7 and 8 (tools/fighters); unpacked
+#endif
 };
 
 // The Fighting Lounge's level files (CMakeLists.txt writes the table): paths with folders, under the install folder.
@@ -136,6 +141,48 @@ std::string FileSha256Hex(const std::wstring& path, bool fromDisk)
     return ok ? Hex(digest, sizeof digest) : std::string();
 }
 
+// One file: written, and read back from the disk.
+bool Put(const wchar_t* destDir, const std::wstring& name, const void* data, size_t size, const std::string& want, std::string& err, std::vector<std::wstring>* written)
+{
+    const std::wstring path = std::wstring(destDir) + L"\\" + name;
+    MakeFolders(destDir, path);
+    if (written) written->push_back(path);
+    if (!WriteFileBytes(path, data, size, err)) return false;
+    if (FileSha256Hex(path, true) != want) {
+        err = Narrow(name.c_str()) + " was changed on its way to the disk (by the disk itself, or by a security program). "
+              "Check the drive, or allow the install folder in your antivirus, and install again.";
+        return false;
+    }
+    return true;
+}
+
+#if TTT2_PAYLOAD_IMPORTER
+constexpr wchar_t kImporterFolder[] = L"fighter importer";
+
+// Every file of the carried zip, whose checksum has been checked as a whole.
+bool Unpack(const wchar_t* destDir, const void* zip, DWORD size, std::string& err, std::vector<std::wstring>* written)
+{
+    mz_zip_archive z{};
+    bool ok = mz_zip_reader_init_mem(&z, zip, size, 0) != 0;
+    for (mz_uint i = 0; ok && i < mz_zip_reader_get_num_files(&z); ++i) {
+        mz_zip_archive_file_stat s{};
+        ok = mz_zip_reader_file_stat(&z, i, &s) != 0;
+        if (!ok || mz_zip_reader_is_file_a_directory(&z, i)) continue;
+        std::wstring name = std::wstring(kImporterFolder) + L"\\";
+        for (const char* p = s.m_filename; *p; ++p) name += *p == '/' ? L'\\' : wchar_t((unsigned char)*p);      // our names are ASCII
+        size_t n = 0;
+        void* d = mz_zip_reader_extract_to_heap(&z, i, &n, 0);
+        static const char none = 0;                                    // an empty file
+        ok = d || !s.m_uncomp_size;
+        if (ok && !Put(destDir, name, d ? d : &none, n, Sha256Hex(d ? d : &none, DWORD(n)), err, written)) { mz_free(d); mz_zip_reader_end(&z); return false; }
+        mz_free(d);
+    }
+    mz_zip_reader_end(&z);
+    if (!ok) err = "The installer is damaged (the fighter importer in it cannot be unpacked). Please download the installer again.";
+    return ok;
+}
+#endif
+
 } // namespace
 
 const wchar_t kGameExeName[] = L"Tekken Tag Tournament 2.exe";
@@ -145,7 +192,7 @@ uint64_t PayloadBytes()
     uint64_t t = 0;
     for (const Item& it : kItems) {
         const void* d = nullptr; DWORD n = 0;
-        if (FindRes(it.id, d, n)) t += n;
+        if (FindRes(it.id, d, n)) t += it.id == IDR_IMPORTER ? uint64_t(n) * 3 : n;      // the importer is a zip
     }
     for (const Item& it : kLoungeItems) {
         const void* d = nullptr; DWORD n = 0;
@@ -173,15 +220,13 @@ bool WritePayload(const wchar_t* destDir, std::string& err, std::vector<std::wst
                   "download the installer again.";
             return false;
         }
-        const std::wstring path = std::wstring(destDir) + L"\\" + it.name;
-        MakeFolders(destDir, path);
-        if (written) written->push_back(path);
-        if (!WriteFileBytes(path, d, n, err)) return false;
-        if (FileSha256Hex(path, true) != want) {
-            err = Narrow(it.name) + " was changed on its way to the disk (by the disk itself, or by a security program). "
-                  "Check the drive, or allow the install folder in your antivirus, and install again.";
-            return false;
+#if TTT2_PAYLOAD_IMPORTER
+        if (it.id == IDR_IMPORTER) {
+            if (!Unpack(destDir, d, n, err, written)) return false;
+            continue;
         }
+#endif
+        if (!Put(destDir, it.name, d, n, want, err, written)) return false;
     }
     return true;
 }

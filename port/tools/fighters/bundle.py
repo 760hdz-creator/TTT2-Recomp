@@ -1,5 +1,6 @@
-"""bundle.py <folder> [--llvm <bin folder>]: the importer as players get it, with everything it needs: Python, numpy, Pillow (their
-own releases, checked against the sums below), the converter's four C helpers, and these scripts. No game file is in it."""
+"""bundle.py <folder> --llvm <bin folder> [--zip <file>]: the importer as players get it, with everything it needs: Python, numpy, Pillow (their
+own releases, checked against the sums below), the converter's four C helpers, and these scripts. No game file is in it. --zip: also as the
+file the installer carries (port/tools/fighters/native/importer.zip, CMakeLists.txt)."""
 import argparse, hashlib, os, shutil, subprocess, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,6 +37,7 @@ def main():
     parser.add_argument('folder')
     parser.add_argument('--llvm', required=True, help='the bin folder of llvm-mingw')
     parser.add_argument('--cache', default=os.path.join(HERE, 'native', 'downloads'))
+    parser.add_argument('--zip')
     a = parser.parse_args()
     out = os.path.abspath(a.folder)
     if os.path.exists(out):
@@ -43,7 +45,10 @@ def main():
     python = os.path.join(out, 'python')
     for path in fetch(a.cache):
         with zipfile.ZipFile(path) as z:
-            z.extractall(python if 'embed' in path else os.path.join(python, 'Lib', 'site-packages'))
+            into = python if 'embed' in os.path.basename(path) else os.path.join(python, 'Lib', 'site-packages')
+            for n in z.namelist():
+                if '/tests/' not in n and not n.endswith(('.pyi', '.lib')):          # nothing that runs needs them
+                    z.extract(n, into)
     for name in os.listdir(python):
         if name.endswith('._pth'):              # with it Python ignores PYTHONHASHSEED (import_fighters.SAME)
             os.remove(os.path.join(python, name))
@@ -66,6 +71,13 @@ def main():
         subprocess.run([os.path.join(a.llvm, 'clang'), '-w', '-O2', '-s', '-o', os.path.join(native, name), source] + options.split(), check=True, cwd=C)
     size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(out) for f in fs)
     print('%s: %.0f MB' % (out, size / 1e6))
+    if a.zip:
+        with zipfile.ZipFile(a.zip, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for folder, _, names in sorted(os.walk(out)):
+                for name in sorted(names):
+                    path = os.path.join(folder, name)
+                    z.write(path, os.path.relpath(path, out).replace(os.sep, '/'))
+        print('%s: %.0f MB' % (a.zip, os.path.getsize(a.zip) / 1e6))
 
 
 if __name__ == '__main__':
