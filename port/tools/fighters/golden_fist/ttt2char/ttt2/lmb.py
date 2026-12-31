@@ -547,9 +547,20 @@ class Lmb:
         """A free character id (between `above` and `below` when given: sprites can only use characters defined
         before them, i.e. with smaller ids)."""
         ids = [i for i in self.free_ids() if i > above and (below is None or i < below)]
+        if not ids and below is None:
+            self.raise_root(256)
+            return self.take_id(below, above)
         if not ids:
             raise ValueError('LMB has no free character id below %#x' % (below or 0))
         return ids[0]
+
+    def raise_root(self, by):
+        """The root sprite, which has the last id, gets one `by` higher: as many more ids for new characters."""
+        p, root = self.props, self.char(self.props[3])
+        if not isinstance(root, Sprite) or p[5] != p[3] or max(self.used_ids()) != p[3]:
+            raise ValueError('LMB: the root is not the last character')
+        p[3] = p[5] = root.id = root.id + by
+        self.__dict__.pop('_char_index', None)
 
     def add_shape(self, cid, graphics, bounds=None):
         """A shape from Graphic objects; its bounds from the vertices unless given."""

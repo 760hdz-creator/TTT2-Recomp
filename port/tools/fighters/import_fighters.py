@@ -190,7 +190,7 @@ def set_code(game, data):
             word = line.split()
             if len(word) == 3 and len(word[0]) == 3 and word[2] in '12':
                 fighters.append(word[0])
-            if word and word[0] not in ('#', 'voice', 'colour', 'prop', 'held', 'key', 'puppet'):
+            if word and word[0] not in ('#', 'voice', 'colour', 'prop', 'held', 'key', 'puppet', 'bind', 'at'):
                 h.update(line.encode())
                 lines.append(line.strip())
     for code in fighters:

@@ -222,7 +222,11 @@ def build(paks, archives, rpx, base, slot, xml, springs, body, standing=None, lo
         files.update({code + '.nud': mesh, code + '.nut': textures, code + '.bon': skeleton, code + '.xml': xml})
         skel = bone.read(skeleton)
         if reference_bon is not None and getattr(base, 'WEAPONS', ()):
-            if weapons.of_skeleton(skel, base.WEAPONS) != weapons.of_skeleton(bone.read(reference_bon), base.WEAPONS):
+            # (the root points' hit-only bones, on the first costume alone, are no difference: the port has their places)
+            def held(s):
+                roots = {name for name in s['names'] if name.startswith('cha:OPT') and '_root_' in name}
+                return [w for w in weapons.of_skeleton(s, base.WEAPONS) if not any(n.startswith('cha:OPT%d_' % (weapons.OPT_FIRST + w[0])) for n in roots)]
+            if held(skel) != held(bone.read(reference_bon)):
                 raise ValueError('preset weapon bindings differ from the base fighter')
         if getattr(base, 'TIGER', None):
             check_tiger_skeleton(skel, bone.read(reference_bon) if reference_bon is not None else None)

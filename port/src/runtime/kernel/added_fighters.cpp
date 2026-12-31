@@ -254,9 +254,24 @@ void Load(uint8_t* base)
         int used = 0;
         if (std::sscanf(line, " weapon %d %u %d%n", reinterpret_cast<int*>(&w.bone), &w.parent, &w.summon, &used) == 3)
         {
-            added_fighters::Weapon::Point at;
+            added_fighters::Weapon::Point at{};
             for (int n = 0; std::sscanf(line + used, " %u>%u%n", &at.number, &at.slot, &n) == 2; used += n) w.points.push_back(at);
             if (added && (w.bone < 50 || int(w.bone) >= -300 && int(w.bone) < 0) && w.parent < 256 && g_fighters.back().weapons.size() < added_fighters::kMostWeapons) g_fighters.back().weapons.push_back(w);
+            continue;
+        }
+        // bind <bone> <turn, 9 numbers> <x> <y> <z>, at <bone> <point> <x> <y> <z>: the weapon's bone and its points on his own skeleton
+        float q[12];
+        int bone = 0;
+        uint32_t point = 0;
+        if (std::sscanf(line, " bind %d %f %f %f %f %f %f %f %f %f %f %f %f", &bone, q, q + 1, q + 2, q + 3, q + 4, q + 5, q + 6, q + 7, q + 8, q + 9, q + 10, q + 11) == 13)
+        {
+            if (added) for (added_fighters::Weapon& o : g_fighters.back().weapons) if (int(o.bone) == bone) { o.placed = true; std::copy(q, q + 12, o.bind); }
+            continue;
+        }
+        if (std::sscanf(line, " at %d %u %f %f %f", &bone, &point, q, q + 1, q + 2) == 5)
+        {
+            if (added) for (added_fighters::Weapon& o : g_fighters.back().weapons) if (int(o.bone) == bone)
+                for (added_fighters::Weapon::Point& p : o.points) if (p.number == point) std::copy(q, q + 3, p.at);
             continue;
         }
         if (!std::strncmp(line, "rest ", 5))
@@ -2248,6 +2263,15 @@ PPC_FUNC(sub_824B7B10)                                    // (figure, out): 70 v
     }
     static bool s_told = false;
     if (!s_told && std::getenv("TTT2_FIGHTERS_TRACE")) s_told = true, std::fprintf(stderr, "[fighters] a face of nobody: %08X\n", c.r3.u32);
+}
+
+uint32_t added_fighters::BodyOf(uint32_t player, uint32_t id)
+{
+    if (player >= 4 || g_wearers[player].code.empty()) return id;
+    const std::string& code = g_wearers[player].code;
+    for (const Fighter& f : g_fighters)
+        if (f.code == code || std::find(f.outfits.begin(), f.outfits.end(), code) != f.outfits.end()) return f.id;
+    return ~0u;                                           // one of TTT2's own
 }
 
 // (loader, slot, record, ..): called again and again until the body is there; it does nothing for the record it has.

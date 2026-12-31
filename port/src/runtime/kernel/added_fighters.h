@@ -34,9 +34,19 @@ PropJob PlaceProp(uint8_t* base, uint32_t job);
 void PropDone(uint8_t* base, const PropJob& kept);
 // Weapons and what moves say of them (added_fighters_weapons.cpp).
 constexpr uint32_t kMostWeapons = 32;
-struct Weapon { struct Point { uint32_t number, slot; }; uint32_t bone, parent; int summon; std::vector<Point> points; };
+// bind, at: where its bone and its points are on the fighter's own skeleton, for the bodies that lack them (placed: known).
+struct Weapon
+{
+    struct Point { uint32_t number, slot; float at[3]; };
+    uint32_t bone, parent;
+    int summon;
+    std::vector<Point> points;
+    bool placed;
+    float bind[12];                                          // the turn (3 rows of 3), then the place
+};
 bool AnyWeapons();                                          // some fighter has one
 const std::vector<Weapon>* WeaponsOf(uint32_t id);
+uint32_t BodyOf(uint32_t player, uint32_t id);               // whose body the fighter in this place wears: his own id, or another's of his name
 uint32_t RestSummons(uint32_t id);                          // the summons that stay out, a bit each
 void MoveProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
 void ArcProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);   // added_fighters_arcs.cpp

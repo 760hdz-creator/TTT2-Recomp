@@ -185,14 +185,25 @@ def marked(d, props):
     return d
 
 
-def weapons(ini):
-    out = ''
+def weapons(ini, bones=None):
+    """his weapons' lines; bones: his skeleton, whose places of the weapons that hit are written too, for the costumes without them"""
+    from ttt2char.ttt2 import bone
+    out, s = '', bone.read(bones) if bones else None
+    number = lambda n: next((i for i, name in enumerate(s['names']) if name.replace('cha:', '').startswith('OPT%d_' % n)), None)
     for w in ini.get('weapons', '').split():
         x = w.split(':') + [''] * 7
         if x[5] or x[6]:
             raise ValueError('weapon %s: channels and anchors are not known here' % w)
         points = [p.split('>')[:2] if '>' in p else (p, p) for p in x[2].split(',') if p]
         out += 'weapon %s %s %d%s\n' % (x[0], x[1], int(x[3]) if x[3] else -1, ''.join(' %s>%s' % tuple(p) for p in points))
+        i = number(800 + int(x[0])) if s and points else None
+        if i is not None and s['parent'][i] == int(x[1]):
+            m = bone.local_matrix(s, i)
+            out += ' bind %s %s\n' % (x[0], ' '.join('%.7g' % (v + 0.) for v in list(m[:3, :3].T.ravel()) + list(m[:3, 3])))
+            for p, _ in points:
+                j = number(850 + int(p))
+                if j is not None and s['parent'][j] == i:
+                    out += ' at %s %s %s\n' % (x[0], p, ' '.join('%.7g' % (v + 0.) for v in s['t'][j]))
     return out + ('rest %s\n' % ini['rest_summons'] if 'rest_summons' in ini else '')
 
 
@@ -242,7 +253,7 @@ def fighter(pack, place, archives, start, extra):
         picture = nut.decode(nut.read(read(pack, 'gauge', 'gauge.nut'))['textures'][0])
         with open(os.path.join(to, 'gauge.rgba'), 'wb') as f:
             f.write(struct.pack('<II', picture.shape[1], picture.shape[0]) + picture.tobytes())
-    text += weapons(ini) + props + version_line(code) + face_lines(code, read(pack, code + '.bon'), archives)
+    text += weapons(ini, read(pack, code + '.bon')) + props + version_line(code) + face_lines(code, read(pack, code + '.bon'), archives)
     # his other costumes: bodies of their own under codes of their own (the first is the body above)
     others = ini.get('outfits', '').split()[1:]
     for c in others:

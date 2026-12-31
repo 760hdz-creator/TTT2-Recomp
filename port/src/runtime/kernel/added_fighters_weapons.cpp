@@ -9,6 +9,11 @@
 // Two PCs and a rewound frame have to agree on all of it, so what is remembered between frames is in the game's own
 // memory, on pages of its own that every update writes: a rewind puts it back with the rest (rollback.cpp).
 //
+// A costume need not have the bones: only a Tekken 8 fighter's first one has the points his moves hit from the ground with, and a
+// body of another version has that one's weapons, whose numbers mean other things. Then the points are worked out from the
+// fighter's own skeleton (Weapon::bind, at), so that a costume never changes what a move hits, and of the body's own weapons
+// those that one keeps out at rest are seen, where they were made.
+//
 // The game functions used: sub_822AA998 (bones, number) -> a bone's record, sub_82397F60 (player) -> its bones.
 //
 // A thrown weapon that hits stays where it hit (Noctis's sword, which his warp takes back): the move a hit leads to asks with 0x822B
@@ -126,6 +131,25 @@ uint32_t ModelAt(uint8_t* base, uint32_t model)
     return at;
 }
 
+uint32_t PlaceOf(uint8_t* base, uint32_t player)          // of the four; 4: none
+{
+    uint32_t i = 0;
+    while (i < kPlayers && GRead32(base, kFighterTable + 4 * i) != player) ++i;
+    return i;
+}
+
+// The weapons of a body that is another fighter's: as that one stands, whatever the wearer's moves say.
+void PoseWorn(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t rest, const std::vector<Weapon>& weapons)
+{
+    const uint32_t bones = GRead32(base, model + kModelBones);
+    for (const Weapon& weapon : weapons)
+    {
+        const uint32_t record = weapon.summon < 0 || (weapon.summon < 32 && rest >> weapon.summon & 1) ? 0 : Ask(sub_822AA998, ctx, base, bones, kFirstBone + weapon.bone);
+        if (!record) continue;
+        for (const uint32_t i : { 0, 1, 2, 4, 5, 6, 8, 9, 10 }) PutF(base, record + 4 * i, 0);
+    }
+}
+
 // Every weapon's bone gets this frame's place, before the model's matrices are made. A weapon put away has no size.
 void Pose(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t player, const std::vector<Weapon>& weapons)
 {
@@ -211,24 +235,35 @@ void Pose(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t player,
 }
 
 // The points of the weapons, after the matrices: of those seen first, then what is left of the others'.
-void Points(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t player, const std::vector<Weapon>& weapons)
+void Points(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t player, const std::vector<Weapon>& weapons, bool worn)
 {
     const uint32_t skeleton = Ask(sub_82397F60, ctx, base, player), bones = GRead32(base, model + kModelBones);
     if (!skeleton || skeleton != bones) return;           // a second model of the same fighter: the first one's count
-    const uint32_t records = GRead32(base, skeleton + kBoneRecords), seen = GRead32(base, ModelAt(base, model) + 4);
-    uint32_t written = 0;
+    const uint32_t records = GRead32(base, skeleton + kBoneRecords);
+    uint32_t written = 0, seen = 0;
+    if (worn)
+    {
+        const uint32_t out = OutAt(base, player), shown = out ? GRead32(base, out) : 0;
+        for (size_t w = 0; w < weapons.size(); ++w)
+            if (weapons[w].summon < 0 || (weapons[w].summon < 32 && shown >> weapons[w].summon & 1)) seen |= 1u << w;
+    }
+    else seen = GRead32(base, ModelAt(base, model) + 4);
     for (const bool first : { true, false })
         for (size_t w = 0; w < weapons.size(); ++w)
         {
             const Weapon& weapon = weapons[w];
             if ((seen >> w & 1) != first || weapon.points.empty()) continue;
-            const uint32_t record = Ask(sub_822AA998, ctx, base, bones, kFirstBone + weapon.bone);
-            if (!record) continue;
+            const uint32_t record = worn ? 0 : Ask(sub_822AA998, ctx, base, bones, kFirstBone + weapon.bone);
+            if (!record && !weapon.placed) continue;
             // Its place again: the record of one put away has lost its axes.
             const Matrix parent = Get(base, records + kRecordSize * weapon.parent + kWorld);
-            Matrix local = Get(base, record);
+            const float* own = weapon.bind;
+            Matrix local = record ? Get(base, record) : Matrix{ { own[0], own[1], own[2], 0, own[3], own[4], own[5], 0, own[6], own[7], own[8], 0, own[9], own[10], own[11], 1 } };
             const uint32_t pairs = GRead32(base, model + kPairsSampled) ? (std::min)(GRead32(base, model + kPairsCount), kMostChannels) / 2 : 0;
-            if (!first && weapon.bone < pairs)
+            const bool moved = weapon.bone < kStill && weapon.bone < pairs;
+            if (!record && moved)
+                for (int i = 0; i < 3; ++i) local.m[12 + i] = GetF(base, model + kPairs + 32 * weapon.bone + 4 * i);
+            if ((!first || !record) && moved)
             {
                 const uint32_t q0 = model + kPairs + 32 * weapon.bone + 16;
                 const float x = GetF(base, q0), y = GetF(base, q0 + 4), z = GetF(base, q0 + 8), q = GetF(base, q0 + 12);
@@ -236,7 +271,7 @@ void Points(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t playe
                                      2 * (y * z - x * q), 2 * (x * z - y * q), 2 * (y * z + x * q), 1 - 2 * (x * x + y * y) };
                 for (int i = 0; i < 9; ++i) local.m[i / 3 * 4 + i % 3] = r[i];
             }
-            else if (!first)
+            else if (!first && record)
             {
                 const Matrix bind = Get(base, ModelAt(base, model) + 8 + uint32_t(w) * kWeaponSize + 4);
                 for (const int i : { 0, 1, 2, 4, 5, 6, 8, 9, 10 }) local.m[i] = bind.m[i];
@@ -244,13 +279,13 @@ void Points(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t playe
             for (const Weapon::Point& p : weapon.points)
             {
                 if (p.slot >= kPoints || (!first && written >> p.slot & 1)) continue;
-                const uint32_t point = Ask(sub_822AA998, ctx, base, bones, kFirstPoint + p.number);
-                if (!point) continue;
+                const uint32_t point = record ? Ask(sub_822AA998, ctx, base, bones, kFirstPoint + p.number) : 0;
+                if (record && !point) continue;
                 float in[3], to[3];
                 for (int c = 0; c < 3; ++c)
                 {
                     in[c] = local.m[12 + c];
-                    for (int r = 0; r < 3; ++r) in[c] += GetF(base, point + 48 + 4 * r) * local.m[4 * r + c];
+                    for (int r = 0; r < 3; ++r) in[c] += (point ? GetF(base, point + 48 + 4 * r) : p.at[r]) * local.m[4 * r + c];
                 }
                 for (int c = 0; c < 3; ++c)
                 {
@@ -263,12 +298,19 @@ void Points(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t playe
         }
 }
 
-const std::vector<Weapon>* WeaponsFor(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t& player)
+struct Arms { uint32_t player = 0, body = 0; bool worn = false; const std::vector<Weapon>* weapons = nullptr; };   // weapons: his own, null: none
+Arms ArmsOf(const PPCContext& ctx, uint8_t* base, uint32_t model)
 {
-    if (!added_fighters::Active() || !added_fighters::AnyWeapons() || !State()) return nullptr;
-    player = PlayerOf(ctx, base, model);
-    const std::vector<Weapon>* weapons = player ? added_fighters::WeaponsOf(GRead32(base, player + kId)) : nullptr;
-    return weapons && !weapons->empty() && GRead32(base, model + kModelBones) ? weapons : nullptr;
+    Arms a;
+    if (!added_fighters::Active() || !added_fighters::AnyWeapons() || !State() || !GRead32(base, model + kModelBones)) return a;
+    a.player = PlayerOf(ctx, base, model);
+    if (!a.player) return a;
+    const uint32_t id = GRead32(base, a.player + kId);
+    a.body = added_fighters::BodyOf(PlaceOf(base, a.player), id);
+    a.worn = a.body != id;
+    a.weapons = added_fighters::WeaponsOf(id);
+    if (a.weapons && a.weapons->empty()) a.weapons = nullptr;
+    return a;
 }
 }
 
@@ -315,15 +357,19 @@ PPC_FUNC(sub_824C2B60)                                    // the fighters' own b
 {
     const PPCContext caller = ctx;
     __imp__sub_824C2B60(ctx, base);
-    uint32_t player;
-    if (const auto* weapons = WeaponsFor(caller, base, caller.r3.u32, player)) Pose(caller, base, caller.r3.u32, player, *weapons);
+    const uint32_t model = caller.r3.u32;
+    const Arms a = ArmsOf(caller, base, model);
+    if (!a.player) return;
+    if (!a.worn) { if (a.weapons) Pose(caller, base, model, a.player, *a.weapons); return; }
+    if (const uint32_t out = a.weapons ? OutAt(base, a.player) : 0; out && GRead32(base, a.player + kMovesInUse) != GRead32(base, a.player + kOwnMoves))
+        GWrite32(base, out, added_fighters::RestSummons(GRead32(base, a.player + kId)));                    // hit: as Pose does
+    if (const auto* theirs = added_fighters::WeaponsOf(a.body)) PoseWorn(caller, base, model, added_fighters::RestSummons(a.body), *theirs);
 }
 
 PPC_FUNC(sub_824C2E88)                                    // updates a model: (model, .., 1 the animation | 2 the matrices)
 {
     const PPCContext caller = ctx;
     __imp__sub_824C2E88(ctx, base);
-    uint32_t player;
     if (!(caller.r5.u32 & 2)) return;
-    if (const auto* weapons = WeaponsFor(caller, base, caller.r3.u32, player)) Points(caller, base, caller.r3.u32, player, *weapons);
+    if (const Arms a = ArmsOf(caller, base, caller.r3.u32); a.weapons) Points(caller, base, caller.r3.u32, a.player, *a.weapons, a.worn);
 }

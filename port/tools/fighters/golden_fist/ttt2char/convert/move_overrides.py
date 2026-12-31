@@ -1070,7 +1070,8 @@ def command_bounds(c):
         return move, start, at
 
     def moves():
-        return {c.newidx[c.kn[name]]: bound for name, bound in named.items()}     # (resolved when walked)
+        there = named if not getattr(c.defn, 'VERSION', None) else [n for n in named if c.kn.get(n) in c.newidx]     # (as apply)
+        return {c.newidx[c.kn[name]]: named[name] for name in there}     # (resolved when walked)
 
     def reaches(move, marked=None, depth=AUTO_DEPTH):
         """The bound of the move a press goes to, or of the first named one its automatic rows (no input, always)
