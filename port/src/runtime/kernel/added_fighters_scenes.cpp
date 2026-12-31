@@ -231,6 +231,9 @@ PPC_FUNC(sub_822EB118)                                    // a move property: (p
     if (added_fighters::Active())
     {
         const uint32_t id = GRead32(base, ctx.r4.u32), value = GRead32(base, ctx.r4.u32 + 4);
+        static const bool props = std::getenv("TTT2_FIGHTERS_PROPS") != nullptr;                           // test switch: every property that fires
+        if (props && !ctx.r5.u32 && id >= 0x8000)
+            std::fprintf(stderr, "[fighters] property %04X %u of %u in %.*s at %d\n", id, value, GRead32(base, ctx.r3.u32 + kId), int(MoveName(base, ctx.r3.u32).size()), MoveName(base, ctx.r3.u32).data(), int(GRead32(base, ctx.r3.u32 + kFrame)));
         added_fighters::MoveProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);
         added_fighters::ArcProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);
         added_fighters::GaugeProperty(base, ctx.r3.u32, id, value, ctx.r5.u32);

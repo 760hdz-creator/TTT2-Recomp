@@ -102,6 +102,9 @@ uint32_t PlayerOf(const PPCContext& ctx, uint8_t* base, uint32_t model)
     return Ask(PPC_LOOKUP_FUNC(base, fn), ctx, base, model);
 }
 
+// TTT2's own fighter in another version's body goes by that body's summons (its "worn" lines); an added fighter by his own always.
+uint32_t Body(uint32_t place, uint32_t id) { return id < 64 ? added_fighters::BodyOf(place, id) : id; }
+
 // The word of a player's summons that are out; 0: not one of the four.
 uint32_t OutAt(uint8_t* base, uint32_t player)
 {
@@ -112,7 +115,7 @@ uint32_t OutAt(uint8_t* base, uint32_t player)
         if (!GRead32(base, at))
         {
             GWrite32(base, at, 1);
-            GWrite32(base, at + 4, added_fighters::RestSummons(GRead32(base, player + kId)));
+            GWrite32(base, at + 4, added_fighters::RestSummons(Body(i, GRead32(base, player + kId))));
         }
         return at + 4;
     }
@@ -139,14 +142,25 @@ uint32_t PlaceOf(uint8_t* base, uint32_t player)          // of the four; 4: non
 }
 
 // The weapons of a body that is another fighter's: as that one stands, whatever the wearer's moves say.
-void PoseWorn(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t rest, const std::vector<Weapon>& weapons)
+void PoseWorn(const PPCContext& ctx, uint8_t* base, uint32_t model, uint32_t rest, const std::vector<Weapon>& weapons)   // rest: what is out
 {
-    const uint32_t bones = GRead32(base, model + kModelBones);
-    for (const Weapon& weapon : weapons)
+    const uint32_t bones = GRead32(base, model + kModelBones), at = ModelAt(base, model);
+    for (size_t w = 0; w < weapons.size(); ++w)
     {
-        const uint32_t record = weapon.summon < 0 || (weapon.summon < 32 && rest >> weapon.summon & 1) ? 0 : Ask(sub_822AA998, ctx, base, bones, kFirstBone + weapon.bone);
+        const Weapon& weapon = weapons[w];
+        const uint32_t record = Ask(sub_822AA998, ctx, base, bones, kFirstBone + weapon.bone), mine = at + 8 + uint32_t(w) * kWeaponSize;
         if (!record) continue;
-        for (const uint32_t i : { 0, 1, 2, 4, 5, 6, 8, 9, 10 }) PutF(base, record + 4 * i, 0);
+        const uint32_t bind = mine + 4, last = mine + 68;
+        if (GRead32(base, mine) != record || std::memcmp(base + record, base + last, 64))     // a new model: how it was made (as Pose)
+        {
+            GWrite32(base, mine, record);
+            std::memcpy(base + bind, base + record, 64);
+        }
+        Matrix local = Get(base, bind);
+        if (!(weapon.summon < 0 || (weapon.summon < 32 && rest >> weapon.summon & 1)))
+            for (const int i : { 0, 1, 2, 4, 5, 6, 8, 9, 10 }) local.m[i] = 0;
+        Put(base, record, local);
+        std::memcpy(base + last, base + record, 64);
     }
 }
 
@@ -326,7 +340,19 @@ void added_fighters::HoldFrame(uint8_t* base)
 // A move property of an added fighter (sub_822EB118, added_fighters_scenes.cpp); each comes twice, pass 1 and pass 0.
 void added_fighters::MoveProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass)
 {
-    if (pass || (id != kContinue && id != kSummon && id != kDismiss && id != kHold) || !Has(base, GRead32(base, player + kId))) return;
+    if (pass) return;
+    if (const uint32_t own = GRead32(base, player + kId); own < 64)
+    {
+        // TTT2's own fighter in a body with weapons: his own properties show and hide them by that body's rules
+        const uint32_t place = PlaceOf(base, player), body = place < kPlayers ? BodyOf(place, own) : own;
+        const std::vector<WornRule>* rules = body != own && AnyWeapons() && State() ? WornOf(body) : nullptr;
+        if (!rules) return;
+        const uint32_t out = OutAt(base, player);
+        for (const WornRule& rule : *rules)
+            if (out && rule.id == id && (rule.any || rule.value == value)) GWrite32(base, out, (GRead32(base, out) | rule.show) & ~rule.hide);
+        return;
+    }
+    if ((id != kContinue && id != kSummon && id != kDismiss && id != kHold) || !Has(base, GRead32(base, player + kId))) return;
     if (id == kContinue)
     {
         if (int32_t(GRead32(base, player + kFrame)) >= int32_t(value)) return;
@@ -361,9 +387,13 @@ PPC_FUNC(sub_824C2B60)                                    // the fighters' own b
     const Arms a = ArmsOf(caller, base, model);
     if (!a.player) return;
     if (!a.worn) { if (a.weapons) Pose(caller, base, model, a.player, *a.weapons); return; }
-    if (const uint32_t out = a.weapons ? OutAt(base, a.player) : 0; out && GRead32(base, a.player + kMovesInUse) != GRead32(base, a.player + kOwnMoves))
-        GWrite32(base, out, added_fighters::RestSummons(GRead32(base, a.player + kId)));                    // hit: as Pose does
-    if (const auto* theirs = added_fighters::WeaponsOf(a.body)) PoseWorn(caller, base, model, added_fighters::RestSummons(a.body), *theirs);
+    const uint32_t own = GRead32(base, a.player + kId);
+    const bool ruled = own < 64 && added_fighters::WornOf(a.body);                                         // TTT2's own fighter: the body's rules
+    const uint32_t out = a.weapons || ruled ? OutAt(base, a.player) : 0;
+    if (out && GRead32(base, a.player + kMovesInUse) != GRead32(base, a.player + kOwnMoves))
+        GWrite32(base, out, added_fighters::RestSummons(ruled ? a.body : own));                             // hit: as Pose does
+    if (const auto* theirs = added_fighters::WeaponsOf(a.body))
+        PoseWorn(caller, base, model, ruled && out ? GRead32(base, out) : added_fighters::RestSummons(a.body), *theirs);
 }
 
 PPC_FUNC(sub_824C2E88)                                    // updates a model: (model, .., 1 the animation | 2 the matrices)

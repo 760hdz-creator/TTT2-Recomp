@@ -48,6 +48,9 @@ bool AnyWeapons();                                          // some fighter has 
 const std::vector<Weapon>* WeaponsOf(uint32_t id);
 uint32_t BodyOf(uint32_t player, uint32_t id);               // whose body the fighter in this place wears: his own id, or another's of his name
 uint32_t RestSummons(uint32_t id);                          // the summons that stay out, a bit each
+// What a property of TTT2's own fighter does to the weapons of the body he wears (a "worn" line of that body's fighter).
+struct WornRule { uint32_t id, value, show, hide; bool any; };
+const std::vector<WornRule>* WornOf(uint32_t body);
 void MoveProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);
 void ArcProperty(uint8_t* base, uint32_t player, uint32_t id, uint32_t value, uint32_t pass);   // added_fighters_arcs.cpp
 // One much taller than the game's fighters (added_fighters_giant.cpp): how many times a man's size, and how high the

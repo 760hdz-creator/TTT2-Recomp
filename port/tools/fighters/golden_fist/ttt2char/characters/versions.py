@@ -53,6 +53,10 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
                         0x8389: {0: ((0, True),), 1: ((1, True),), 2: ((0, True), (1, True))},
                         0x838a: {0: ((0, False),), 1: ((1, False),), 2: ((0, False), (1, False))},
                         0x8392: {42: ((2, True),), 43: ((2, False),), 44: ((3, True),), 45: ((3, False),)}},
+        # TTT2's own Alisa in this body: her moves' 0x8232 n shows a saw, 0x8233 n hides it, 0x8230 2 / 0x8231 2 the pack (seen in the
+        # game: Aa_chainsaw, her stance's Co_Change_Kam, Aa_TsStep_chain). (property, value, changes)
+        'WORN': ((0x8232, 0, ('+0',)), (0x8232, 1, ('+1',)), (0x8233, 0, ('-0',)), (0x8233, 1, ('-1',)),
+                 (0x8230, 2, ('+4', '+5')), (0x8231, 2, ('-4', '-5'))),
         'WITHOUT': (_SAWS,)},
     # Yoshimitsu: the sword in his left hand is always out; 1 the second one in his right hand, 2 the same in its sheath
     'yoshimitsu7': {

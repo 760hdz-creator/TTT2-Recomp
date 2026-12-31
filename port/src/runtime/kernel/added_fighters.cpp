@@ -123,7 +123,7 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0;  std::vector<std::string> outfits; std::vector<std::array<float, 3>> face; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0;  std::vector<std::string> outfits; std::vector<std::array<float, 3>> face; std::vector<added_fighters::WornRule> worn; };
 // version: the game it is from (7, 8) when it is another version of a fighter with a cell (`of`, select id `base`); place: its cell, -1 for those
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
@@ -272,6 +272,23 @@ void Load(uint8_t* base)
         {
             if (added) for (added_fighters::Weapon& o : g_fighters.back().weapons) if (int(o.bone) == bone)
                 for (added_fighters::Weapon::Point& p : o.points) if (p.number == point) std::copy(q, q + 3, p.at);
+            continue;
+        }
+        // worn <property, hex> <value, *: any> <+summon | -summon> ..: what a property of TTT2's own fighter of his name shows and hides
+        // of this body's weapons when that one wears it
+        if (!std::strncmp(line, "worn ", 5))
+        {
+            added_fighters::WornRule rule{};
+            char value[16] = {};
+            int at = 0, n = 0, bit = 0;
+            if (std::sscanf(line, "worn %x %15s%n", &rule.id, value, &at) == 2)
+            {
+                rule.any = value[0] == '*';
+                rule.value = rule.any ? 0 : uint32_t(std::strtoul(value, nullptr, 0));
+                for (char word[8]; std::sscanf(line + at, " %7s%n", word, &n) == 1; at += n)
+                    if ((word[0] == '+' || word[0] == '-') && (bit = std::atoi(word + 1)) >= 0 && bit < 32) (word[0] == '-' ? rule.hide : rule.show) |= 1u << bit;
+                if (added && g_fighters.back().worn.size() < 64) g_fighters.back().worn.push_back(rule);
+            }
             continue;
         }
         if (!std::strncmp(line, "rest ", 5))
@@ -796,6 +813,13 @@ std::string CodeOf(uint32_t id)
     for (const Fighter& f : g_fighters)
         if (f.id == id) return f.code;
     return {};
+}
+
+const std::vector<WornRule>* WornOf(uint32_t body)
+{
+    for (const Fighter& f : g_fighters)
+        if (f.id == body) return f.worn.empty() ? nullptr : &f.worn;
+    return nullptr;
 }
 
 uint32_t RestSummons(uint32_t id)

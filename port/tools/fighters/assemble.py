@@ -204,6 +204,10 @@ def weapons(ini, bones=None):
                 j = number(850 + int(p))
                 if j is not None and s['parent'][j] == i:
                     out += ' at %s %s %s\n' % (x[0], p, ' '.join('%.7g' % (v + 0.) for v in s['t'][j]))
+    # worn: what the properties of TTT2's own fighter of his name show (+n) and hide (-n) of these weapons when that one wears this body
+    for w in ini.get('worn', '').split():
+        x = w.split(',')
+        out += 'worn %s %s %s\n' % (x[0], x[1], ' '.join(x[2:]))
     return out + ('rest %s\n' % ini['rest_summons'] if 'rest_summons' in ini else '')
 
 

@@ -436,6 +436,8 @@ def character_ini(d, slot, chr_tones=0, voice_extra=(), weapons=(), outfits=(), 
             + ('weapons = %s\n' % ' '.join(item(*w) for w in weapons) if weapons else '')
             + ('rest_summons = %s\n' % ' '.join(map(str, d.REST_SUMMONS))
                if isinstance(getattr(d, 'REST_SUMMONS', None), tuple) else '')
+            + ('worn = %s\n' % ' '.join('%x,%s,%s' % (i, '*' if v is None else v, ','.join(c)) for i, v, c in d.WORN)
+               if isinstance(getattr(d, 'WORN', None), tuple) and d.WORN else '')
             + ('unblurred = %s\n' % ' '.join(d.UNBLURRED)
                if isinstance(getattr(d, 'UNBLURRED', None), tuple) and d.UNBLURRED else '')
             + ('camera = %d\n' % d.CAMERA if type(getattr(d, 'CAMERA', None)) is int and d.CAMERA > 0 else '')
