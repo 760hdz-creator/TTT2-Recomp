@@ -3,15 +3,17 @@
 The converter (ttt2char, from Petexy's Golden-Fist-Launcher, MIT) was written for the Wii U release. Nearly every file it needs
 is in the 360 release too, with the texture words in another byte order, other sampler numbers and the vertex colours reversed;
 the tables it reads from the executable are the same, at other addresses. use(folder) puts these classes in place of its own."""
-import collections, os, pkgutil, re, struct, sys
+import collections, os, pkgutil, re, struct, subprocess, sys, tempfile
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'wiiu_costumes'))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'wiiu_costumes'))
 import import_wiiu
 import bxmlw
 from import_wiiu import conv
 
 BASE = 0x82000000
+XMA_START = 576                 # samples the decoder gives before a sound begins
 # the converter's module, its name for the table, our address
 TABLES = (('convert.art', 'COSTUME_PREVIEWS', 0x8200C7D0), ('convert.voice', 'CODES', 0x82DD1CC8),
           ('convert.voice', 'VOICE_LISTS', 0x82DE86F8), ('convert.voice', 'SOUND_TABLE', 0x82DE8C28),
@@ -174,12 +176,31 @@ def bank_back(d):
     return bank.write()
 
 
+def sound(audio):
+    """one of our game's sounds (XMA2 in a RIFF file) -> (rate, its channels' samples), as the converter reads the Wii U's"""
+    import numpy as np
+    with tempfile.TemporaryDirectory() as folder:
+        a, b = os.path.join(folder, 'a'), os.path.join(folder, 'b')
+        with open(a, 'wb') as f:
+            f.write(audio)
+        subprocess.run([os.path.join(HERE, 'native', 'xma.exe'), a, b], check=True, creationflags=0x08000000, stdin=subprocess.DEVNULL)
+        with open(b, 'rb') as f:
+            samples = np.frombuffer(f.read(), '<i2')
+    channels, rate = struct.unpack_from('<HI', audio, 22)
+    count, = struct.unpack_from('<I', audio, 56)
+    return rate, list(samples.reshape(-1, channels).T[:, XMA_START:XMA_START + count])
+
+
 def use(game):
     """The converter reads the 360 game in the folder `game` from now on. Call after ttt2char can be imported."""
     import importlib
     from ttt2char import importer
     from ttt2char.convert import art, cloth, wardrobe
-    from ttt2char.ttt2 import archive
+    from ttt2char.ttt2 import archive, dsp
+
+    if not hasattr(dsp, 'read_wiiu'):
+        dsp.read_wiiu = dsp.read_idsp
+        dsp.read_idsp = lambda d: sound(d) if d[:4] == b'RIFF' else dsp.read_wiiu(d)
 
     class Archives(archive.Archives):
         """our data archives: nrfo.bin has their indices, one after the other for the files there are; entries are plain"""

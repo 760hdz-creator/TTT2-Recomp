@@ -243,6 +243,15 @@ set_property(TARGET ttt2_launcher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 set_target_properties(ttt2_launcher PROPERTIES OUTPUT_NAME "TTT2 Launcher")
 set(TTT2_LAUNCHER_EXE "${CMAKE_BINARY_DIR}/TTT2 Launcher.exe")
 
+# --- XMA sounds for the fighter importer (tools/fighters/xma.cpp, bundle.py) -------------------
+add_executable(ttt2_xma EXCLUDE_FROM_ALL tools/fighters/xma.cpp)
+target_include_directories(ttt2_xma PRIVATE src)
+target_link_libraries(ttt2_xma PRIVATE ttt2_ffmpeg bcrypt)
+target_compile_definitions(ttt2_xma PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_options(ttt2_xma PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-O2>)
+# (the C runtime as a DLL, like ttt2_ffmpeg: vcruntime140.dll is beside the importer's Python)
+set_target_properties(ttt2_xma PROPERTIES OUTPUT_NAME "xma")
+
 # --- Installer (ttt2_setup) ------------------------------------------------------------------
 # Modeled on the Tom & Jerry port's tj_setup. It ships NO game data: the player supplies their
 # own disc image + Title Update 3 and the installer builds game\ from them (src/setup/*). /MT so
@@ -281,7 +290,7 @@ if(TTT2_CRT_DIRS AND TTT2_EDITBIN AND EXISTS "${TTT2_STEAM_DLL}" AND EXISTS "${X
     endif()
 
     # The fighter importer, unpacked into the folder "fighter importer" (payload.cpp). Made by hand before a release:
-    #   python tools/fighters/bundle.py <new folder> --llvm <llvm-mingw>/bin --zip tools/fighters/native/importer.zip
+    #   python tools/fighters/bundle.py <new folder> --llvm <llvm-mingw>/bin --xma <build>/xma.exe --crt <VC redist>/x64/Microsoft.VC143.CRT --zip tools/fighters/native/importer.zip
     set(TTT2_IMPORTER_ZIP "${CMAKE_SOURCE_DIR}/tools/fighters/native/importer.zip")
     if(EXISTS "${TTT2_IMPORTER_ZIP}")
         string(APPEND TTT2_OPTIONAL_PAYLOAD_RC "IDR_IMPORTER           RCDATA  \"${TTT2_IMPORTER_ZIP}\"\n")

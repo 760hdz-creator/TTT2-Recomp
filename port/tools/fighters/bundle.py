@@ -1,6 +1,7 @@
-"""bundle.py <folder> --llvm <bin folder> [--zip <file>]: the importer as players get it, with everything it needs: Python, numpy, Pillow (their
-own releases, checked against the sums below), the converter's four C helpers, and these scripts. No game file is in it. --zip: also as the
-file the installer carries (port/tools/fighters/native/importer.zip, CMakeLists.txt)."""
+"""bundle.py <folder> --llvm <bin folder> --xma <xma.exe> --crt <folder> [--zip <file>]: the importer as players get it, with
+everything it needs: Python, numpy, Pillow (their own releases, checked against the sums below), the converter's four C helpers,
+the port's XMA decoder, and these scripts. No game file is in it. --zip: also as the file the installer carries
+(port/tools/fighters/native/importer.zip, CMakeLists.txt)."""
 import argparse, hashlib, os, shutil, subprocess, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,8 @@ def main():
     parser.add_argument('--llvm', required=True, help='the bin folder of llvm-mingw')
     parser.add_argument('--cache', default=os.path.join(HERE, 'native', 'downloads'))
     parser.add_argument('--zip')
+    parser.add_argument('--xma', required=True, help='xma.exe of the port\'s build (CMake target ttt2_xma)')
+    parser.add_argument('--crt', required=True, help='the folder with Visual C++\'s msvcp140.dll and vcruntime140.dll')
     a = parser.parse_args()
     out = os.path.abspath(a.folder)
     if os.path.exists(out):
@@ -69,6 +72,9 @@ def main():
     os.makedirs(native)
     for name, source, options in HELPERS:
         subprocess.run([os.path.join(a.llvm, 'clang'), '-w', '-O2', '-s', '-o', os.path.join(native, name), source] + options.split(), check=True, cwd=C)
+    shutil.copy(a.xma, native)
+    for name in ('msvcp140.dll', 'vcruntime140.dll'):
+        shutil.copy(os.path.join(a.crt, name), native)
     size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(out) for f in fs)
     print('%s: %.0f MB' % (out, size / 1e6))
     if a.zip:

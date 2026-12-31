@@ -501,6 +501,7 @@ private:
         const Job job = job_;
         job_ = NoJob;
         busy_ = false;
+        if (page_ == Fighters) Focus(41);                                     // the button that had it was away meanwhile
         if (closing_) { Quit(); return; }
         Look();
         if (!found_.empty())
@@ -549,6 +550,7 @@ private:
         CloseHandle(worker_);
         worker_ = nullptr;
         busy_ = false;
+        if (page_ == Fighters) Focus(41);
         if (closing_) { Quit(); return; }
         Look();
         if (!s_->done) Say(L"The work ended unexpectedly. Try again.", true);

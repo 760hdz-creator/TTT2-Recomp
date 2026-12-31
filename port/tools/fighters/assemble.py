@@ -148,12 +148,15 @@ def sound(d, a, b):
 
 # ---- one fighter
 def name_call(start, code, donor, clip):
-    """the select screen's bank with the fighter's name call -> (bank, its tone)"""
+    """the select screen's bank with the fighter's name call -> (bank, its tone). No clip: the donor's is heard."""
     from ttt2char.ttt2 import nus3bank
     bank = nus3bank.Bank(start)
     names = {bank.name(i): i for i in range(len(bank.tones))}
     link = names['sel_syvo_name_' + donor]
     tone = bank.renamed(link, 'sel_syvo_name_' + code)
+    if clip is None:
+        n = bank.append(tone)
+        return bank.write(), n
     with wave.open(io.BytesIO(clip)) as w:
         form = w.getframerate(), w.getnchannels(), w.getnframes()
     for at, i in bank.links(link):
@@ -214,7 +217,7 @@ def fighter(pack, place, archives, start, extra):
     for n in ('se_Chr_', 'rm_Dst_', 'rm_Dwi_'):
         name = '%s%s.nus3bank' % (n, code)
         new[k(name)] = sound(game360.bank_back(read(pack, name)), made, place)
-    start, call = name_call(start, code, donor, read(pack, 'source', 'name_call.wav'))
+    start, call = name_call(start, code, donor, read(pack, 'source', 'name_call.wav') if os.path.exists(os.path.join(pack, 'source', 'name_call.wav')) else None)
     text = '%s %s %d\nvoice %s' % (code, donor, 1 if ini['sex'] == 'female' else 2, ini['chr_tones'])
     for n in ('voice_extra', 'sound_extra'):
         tones = [int(x) for x in ini.get(n, '').split()]
