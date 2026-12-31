@@ -1,0 +1,123 @@
+"""The Tekken 7 and Tekken 8 versions of fighters Tekken Tag Tournament 2 has itself (8gram Labs, not of Golden Fist Launcher).
+
+Each is a fighter of his own with his own moves, body and voice, and the donor all added fighters of his sex have. What such a definition says is
+the same for all but names and paths, so it is made here from a line of versions.json (written by make_versions.py from the
+names in the player's games; no data of theirs). FIXES holds what a fighter needs beyond that."""
+import json
+import os
+import types
+
+_ITEM, _UI = '/Game/Character/Item', '/Game/UI_Common/Texture2D/ReplaceImages'
+
+# Material templates: Jun's, as for every added fighter (they are only shaders)
+_TEMPLATES = {
+    'skin': ('jun.nud', 'ude_A_O_OBJ', 0),
+    'mouth': ('jun.nud', 'cha:kao_O_OBJ', 0),
+    'eye': ('jun.nud', 'cha:kao_O_OBJ', 2),
+    'overlay': ('jun.nud', 'cha:kao_O_OBJ', 7),
+    'cloth': (0xD4F28D09, 'jun_upb_1p_b', 0),
+    'hair': (0x5F412CA4, 'jun_hed_1p', 1),
+    'colour': (0xD4F28D09, 'jun_upb_1p_b', 2),
+    'colour_alpha': (0xD4F28D09, 'jun_upb_1p_b', 1),
+}
+# part -> the bone its mesh is bound to as a whole, draw order
+_PARTS = {'bdf': ('KOSHI_jnt', 0), 'fac': ('ATAMA_Joint', 0), 'bdl': ('KOSHI_jnt', 1), 'bdu': ('MUNE2_jnt', 2), 'hed': ('ATAMA_jnt_assist', 3),
+          'hef': ('ATAMA_jnt_assist', 3), 'fah': ('ATAMA_jnt_assist', 4), 'har': ('ATAMA_jnt_assist', 5), 'gla': ('ATAMA_jnt_assist', 6),
+          'oph': ('ATAMA_jnt_assist', 7), 'tail': ('KOSHI_jnt', 8), 'ext': ('KOSHI_jnt', 9), 'ex1': ('MUNE2_jnt', 10), 'ex2': ('MUNE2_jnt', 11), 'ex3': ('MUNE2_jnt', 12)}
+
+_PARTS8 = {'bdf': ('KOSHI_jnt', 0), 'fac': ('ATAMA_Joint', 2), 'har': ('ATAMA_jnt_assist', 3), 'fah': ('ATAMA_jnt_assist', 4), 'hed': ('ATAMA_jnt_assist', 5),
+           'hef': ('ATAMA_jnt_assist', 5), 'gla': ('ATAMA_jnt_assist', 6), 'ex0': ('KOSHI_jnt', 7)}
+
+FIXES = {}                      # {name: {field: value}}; a dict's entries are added to the field's
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'versions.json'), encoding='utf-8') as _f:
+    TABLE = json.load(_f)
+NAMES = tuple(TABLE)
+DONORS = {'male': ('lar', 38, 'La', 'la'), 'female': ('jun', 42, 'Ju', 'ju')}    # code, motion row, prefix of moves and of scenes
+PREFIXES = {v['code']: v['outfits'] for v in TABLE.values()}    # of the costumes' three letter codes (convert/outfits.py)
+_made = {}
+
+
+def definition(name):
+    if name not in _made:
+        _made[name] = _make(name, TABLE[name])
+    return _made[name]
+
+
+def _make(name, v):
+    d = _make8(name, v) if v['game'] == 8 else _make7(name, v)
+    for field, value in FIXES.get(name, {}).items():
+        have = getattr(d, field, None)
+        setattr(d, field, dict(have, **value) if isinstance(have, dict) else value)
+    return d
+
+
+def _make7(name, v):
+    upper, code, own = v['tekken7'].upper(), v['code'], v['prefix']
+    sets = _ITEM + '/Sets/%s/CS_%s_' % (upper, upper)
+    turns = lambda kind: ['%s_%s%02d' % (own.lower(), kind, k) for k in v[{'s': 'intros', 'w': 'wins'}[kind]]]
+    donor, row, theirs, scenes = DONORS[v['sex']]
+    d = types.SimpleNamespace(
+        __name__=__name__ + '.' + name,
+        NAME=v['name'], SHORT_NAME=v['short'], VERSION=7, BASE=v['base'],
+        TEKKEN7_ID=v['id'], TEKKEN7_CODE=v['tekken7'], CODE=code, REVISION=1, SEX=v['sex'],
+        DONOR=donor, DONOR_ROW=row,
+        PRESETS=tuple((p, _label(p)) for p in v['presets']),
+        TEKKEN7={'costume': sets + 'DefaultCos1P', 'costume_2p': sets + 'DefaultCos2P',
+                 'parts': [tuple(p) for p in v['parts']],
+                 'merge_order': sorted((p[0] for p in v['parts']), key=lambda t: _PARTS[t][1])},
+        MESHES={t: ('%s_%s' % (code, t),) + _PARTS[t] for t, _ in v['parts']},
+        MATERIALS={}, TEMPLATES=dict(_TEMPLATES),
+        TEMPLATE_TEXTURES=['jun.nut', 0x24F8AE59, 0x277C7A37, 0xAD9B60F0, 0x900FD8C4],
+        ART={'bust': (_UI + '/VS_CH_L/' + v['bust'][0], tuple(v['bust'][1])), 'body': (_UI + '/CS_CH_L/' + v['body'][0], tuple(v['body'][1])),
+             'name': _UI + '/CS_CH_NAME/' + v['title'], 'costume': _UI + '/CS_CH_SLOT/' + v['slot']},
+        VOICE_PREFIX=v['voice'],
+        # the id maps: himself in both games first, then Heihachi in both, then the generic moves
+        ALIGN=[('self', v['row']), ('heihachi', 13), ('self', 13), ('heihachi', 14), ('self', row), ('heihachi', 9), ('self', 23)],
+        MOVESET={
+            'name': '[%s]' % v['short'],
+            'bounds': dict.fromkeys(v['bounds'], True),     # the moves that bound in TTT2 under the same name
+            # his by their name: Tekken 7's Heihachi is what shared moves are told by, and a donor can be the fighter's TTT2 self
+            'own_moves': r'^(%s|%s)_' % (own, own.lower()),
+            'drop_moves': r'^%s_Direct$|^%s_sp' % (own, own.lower()),
+            'direct': [(r'^%s_sKAM00_$' % theirs, 'move', ['%s_sKAM00_' % own]),
+                       (r'^(%s|mk)_s' % scenes, 'anim', turns('s')),
+                       (r'^%s_w' % scenes, 'anim', turns('w'))],
+        })
+    return d
+
+
+def _make8(name, v):
+    own, code, ui = v['tekken8'], v['code'], '/Game/UI/Rep_Texture'
+    donor, row, theirs, scenes = DONORS[v['sex']]
+    return types.SimpleNamespace(
+        __name__=__name__ + '.' + name,
+        NAME=v['name'], SHORT_NAME=v['short'], VERSION=8, BASE=v['base'],
+        TEKKEN8_ID=v['id'], TEKKEN8_CODE=own, CODE=code, REVISION=1, SEX=v['sex'],
+        DONOR=donor, DONOR_ROW=row, MOVESET_SOURCE='tekken8',
+        STAND_IN=(v['base'], v['row']) if v['row'] is not None else ('hei', 13),        # his TTT2 self when his moves cannot be had
+        PRESETS=tuple((p, _label(p)) for p in v['presets']),
+        TEKKEN8={'costume': '1p', 'costume_2p': '2p'},
+        MESHES={t: ('%s_%s' % (code, t),) + _PARTS8.get(t, ('KOSHI_jnt', 8)) for t, _ in v['parts']},
+        MATERIALS=dict.fromkeys(v['hidden'] + ['MI_Cal_Mesh']),     # the wet line at the eyelids, the eyes' shadow, a measuring mesh
+        TEMPLATES=dict(_TEMPLATES),
+        TEMPLATE_TEXTURES=['jun.nut', 0x24F8AE59, 0x277C7A37, 0xAD9B60F0, 0x900FD8C4],
+        ART={'bust': (ui + '/Makuai_Character_L/T_UI_Makuai_Character_L_' + own, tuple(v['bust'])),
+             'body': (ui + '_Other/ST01_Arena/Character_Full/T_%s_1p_C' % own, tuple(v['body'])),
+             'name': ui + '/HUD_Character_Name/T_UI_HUD_Character_Name_' + own,
+             'costume': ui + '/CS_Slot_Thumb/%s/T_UI_CS_Character_Slot_%s_1p' % (own, own)},
+        VOICE=own,
+        MOVESET={
+            'name': '[%s]' % v['short'],
+            'keep_body_handoffs': True,
+            'drop_moves': '^%s_Direct$' % own.capitalize(),
+            'direct': [(r'^%s_sKAM00_$' % theirs, 'move', [own.capitalize() + '_sKAM00_']),
+                       (r'^(%s|mk)_s' % scenes, 'anim', ['%s_s%02d' % (own, k) for k in v['intros']]),
+                       (r'^%s_w' % scenes, 'anim', ['%s_w%02d' % (own, k) for k in v['wins']])],
+            'bounds': dict.fromkeys(v['bounds'], True),
+        })
+
+
+def _label(preset):
+    known = {'DefaultCos1P': 'Default', 'DefaultCos2P': 'Default 2P', '1p': 'Default', '2p': 'Default 2P'}
+    return known.get(preset) or preset.replace('_', ' ').capitalize()

@@ -7,16 +7,19 @@ tekken3/): game_of() tells which game's files the importer reads it from (source
 import importlib
 
 from .. import InputError
+from . import versions
 
 CHARACTERS = ('kazumi', 'chloe', 'eliza', 'claudio', 'akuma', 'gigas', 'josie', 'katarina', 'master_raven', 'shaheen',
               'fahkumram', 'leroy', 'lidia', 'kunimitsu2', 'negan', 'geese', 'noctis', 'reina', 'azucena', 'miary_zo', 'victor', 'clive',
-              'azazel', 'gon', 'angel_jin', 'leroy8', 'kunimitsu8')
+              'azazel', 'gon', 'angel_jin', 'leroy8', 'kunimitsu8') + versions.NAMES
 GAMES = {'tekken7': 'Tekken 7', 'tekken8': 'Tekken 8', 'tekken3': 'Tekken 3'}  # (the players' names of the games)
 
 
 def definition(name):
     if name not in CHARACTERS:
         raise InputError('no fighter "%s" to import; the importer knows: %s' % (name, ', '.join(CHARACTERS)))
+    if name in versions.NAMES:
+        return versions.definition(name)
     return importlib.import_module('.' + name, __name__)
 
 

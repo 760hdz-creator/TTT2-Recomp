@@ -9,6 +9,7 @@ import numpy as np
 from . import art, chains, face, model, tiger, weapons
 from ..tekken7.material import short_ref
 from ..tekken7.pak import EncryptedError
+from ..characters import versions
 from ..ttt2 import bone, nud, nut
 from ..ttt2.archive import key_of
 
@@ -20,6 +21,7 @@ PREFIXES = {
     'crz': 'of', 'mut': 'og', 'ltn': 'oh', 'frv': 'oi', 'arb': 'oj',
     'nsc': 'fk', 'nsb': 'ol', 'nsd': 'om', 'kmi': 'on', 'nsa': 'oo',
     'mry': 'op', 'mrz': 'oq',
+    **versions.PREFIXES,
 }
 
 

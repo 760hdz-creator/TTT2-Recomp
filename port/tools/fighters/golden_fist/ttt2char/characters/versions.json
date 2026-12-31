@@ -1,0 +1,4775 @@
+{
+ "alisa7": {
+  "game": 7,
+  "name": "Alisa Bosconovitch",
+  "short": "ALISA",
+  "id": 19,
+  "tekken7": "asa",
+  "code": "qaa",
+  "outfits": "xz",
+  "base": "asa",
+  "row": 39,
+  "sex": "female",
+  "prefix": "Aa",
+  "voice": "aa",
+  "bust": [
+   "VS_CH_L_ASA_TK7_DEF",
+   [
+    358,
+    267,
+    115
+   ]
+  ],
+  "body": [
+   "CS_CH_L_ASA",
+   [
+    620,
+    306,
+    104
+   ]
+  ],
+  "title": "CS_CH_NAME_ASA",
+  "slot": "CS_CH_SLOT_ASA_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/asa/Face/asa_fac/Meshes/SK_CH_asa_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/asa/Lower/asa_bdl_1p/Meshes/SK_CH_asa_bdl_1P"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/asa/Hair/asa_har_1p/Meshes/SK_CH_asa_har_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/asa/Upper/asa_bdu_1p/Meshes/SK_CH_asa_bdu_1P"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/Meshes/asa/Head/asa_hed_1p/Meshes/SK_CH_asa_hed_1P"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/Meshes/asa/Upper/asa_bdu_1p/Meshes/SK_CH_asa_exp_1P_parmL"
+   ],
+   [
+    "ex2",
+    "/Game/Character/Item/Meshes/asa/Upper/asa_bdu_1p/Meshes/SK_CH_asa_exp_1P_parmR"
+   ],
+   [
+    "ext",
+    "/Game/Character/Item/Meshes/asa/Base/asa_base/Meshes/SK_CH_asa_exp_1P"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c2",
+   "battle",
+   "bb",
+   "bb_c1",
+   "ruffle_bikini",
+   "winter_d_silver",
+   "winter_dress"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "nina7": {
+  "game": 7,
+  "name": "Nina Williams",
+  "short": "NINA",
+  "id": 28,
+  "tekken7": "nin",
+  "code": "qni",
+  "outfits": "yb",
+  "base": "nin",
+  "row": 5,
+  "sex": "female",
+  "prefix": "Ni",
+  "voice": "ni",
+  "bust": [
+   "VS_CH_L_NIN_7FR_DEF",
+   [
+    382,
+    215,
+    127
+   ]
+  ],
+  "body": [
+   "CS_CH_L_NIN",
+   [
+    656,
+    282,
+    124
+   ]
+  ],
+  "title": "CS_CH_NAME_NIN",
+  "slot": "CS_CH_SLOT_NIN_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/nin/Face/nin_fac/Meshes/SK_CH_nin_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/nin/Upper/nin_bdu_1p/Meshes/SK_CH_nin_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/nin/Lower/nin_bdl_1p/Meshes/SK_CH_nin_bdl_1p"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/Meshes/nin/Head/nin_hed_1p/Meshes/SK_CH_nin_hed_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/nin/Hair/nin_har_1p/Meshes/SK_CH_nin_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "blood",
+   "blood_silver",
+   "cardigan",
+   "dancer",
+   "dancer_c1"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "lee7": {
+  "game": 7,
+  "name": "Lee Chaolan",
+  "short": "LEE",
+  "id": 30,
+  "tekken7": "lee",
+  "code": "qle",
+  "outfits": "yc",
+  "base": "lee",
+  "row": 15,
+  "sex": "male",
+  "prefix": "Le",
+  "voice": "le",
+  "bust": [
+   "VS_CH_L_LEE_7FR_DEF_1",
+   [
+    373,
+    233,
+    158
+   ]
+  ],
+  "body": [
+   "CS_CH_L_LEE_1",
+   [
+    620,
+    288,
+    152
+   ]
+  ],
+  "title": "CS_CH_NAME_LEE_1",
+  "slot": "CS_CH_SLOT_LEE_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/lee/Face/lee_fac/Meshes/SK_CH_lee_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/lee/Upper/lee_bdu_1p/Meshes/SK_CH_lee_bdu_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/lee/Hair/lee_har_1p/Meshes/SK_CH_lee_har_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/lee/Lower/lee_bdl_1p/Meshes/SK_CH_lee_bdl_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_c1_vio",
+   "1p_old",
+   "1p_old_vio",
+   "hightech",
+   "hightech_c1",
+   "hightech_c1_vio",
+   "hightech_vio",
+   "nobleman",
+   "nobleman_silver",
+   "nobleman_silver_vio",
+   "nobleman_vio"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "bob7": {
+  "game": 7,
+  "name": "Bob",
+  "short": "BOB",
+  "id": 31,
+  "tekken7": "bob",
+  "code": "qbo",
+  "outfits": "yd",
+  "base": "bob",
+  "row": 34,
+  "sex": "male",
+  "prefix": "Ft",
+  "voice": "fa",
+  "bust": [
+   "VS_CH_L_BOB_7FR_DEF",
+   [
+    382,
+    255,
+    136
+   ]
+  ],
+  "body": [
+   "CS_CH_L_BOB",
+   [
+    610,
+    286,
+    144
+   ]
+  ],
+  "title": "CS_CH_NAME_BOB",
+  "slot": "CS_CH_SLOT_BOB_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/bob/Face/bob_fac/Meshes/SK_CH_bob_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/bob/Upper/bob_bdu_1p/Meshes/SK_CH_bob_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/bob/Lower/bob_bdl_1p/Meshes/SK_CH_bob_bdl_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/bob/Hair/bob_har_1p/Meshes/SK_CH_bob_har_1p"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/Meshes/bob/Face_Hair/bob_fah_1p/Meshes/SK_CH_bob_fah_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_c3",
+   "1p_old",
+   "humpty",
+   "humpty_c1",
+   "humpty_silver",
+   "stripe_vest"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "kuma7": {
+  "game": 7,
+  "name": "Kuma",
+  "short": "KUMA",
+  "id": 33,
+  "tekken7": "kum",
+  "code": "qku",
+  "outfits": "yf",
+  "base": "kum",
+  "row": 11,
+  "sex": "male",
+  "prefix": "Km",
+  "voice": "km",
+  "bust": [
+   "VS_CH_L_KUM_7FR_DEF_1",
+   [
+    382,
+    176,
+    142
+   ]
+  ],
+  "body": [
+   "CS_CH_L_KUM_1",
+   [
+    590,
+    226,
+    138
+   ]
+  ],
+  "title": "CS_CH_NAME_KUM",
+  "slot": "CS_CH_SLOT_KUM_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/kum/Face/kum_fac/Meshes/SK_CH_kum_fac"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "2p_c1",
+   "2p_c2",
+   "bone",
+   "bone_tf0",
+   "siba",
+   "siba_tf0",
+   "silver",
+   "tiger",
+   "tiger_tf0"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "bounds": []
+ },
+ "panda7": {
+  "game": 7,
+  "name": "Panda",
+  "short": "PANDA",
+  "id": 34,
+  "tekken7": "pan",
+  "code": "qpa",
+  "outfits": "yg",
+  "base": "pan",
+  "row": 32,
+  "sex": "female",
+  "prefix": "Km",
+  "voice": "pn",
+  "bust": [
+   "VS_CH_L_PAN_7FR_DEF_1",
+   [
+    382,
+    249,
+    120
+   ]
+  ],
+  "body": [
+   "CS_CH_L_PAN_1",
+   [
+    570,
+    290,
+    130
+   ]
+  ],
+  "title": "CS_CH_NAME_PAN",
+  "slot": "CS_CH_SLOT_PAN_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/pan/Face/pan_fac_1p/Meshes/SK_CH_pan_fac_1p"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/Meshes/pan/Face/pan_fac_1p/Meshes/SK_CH_pan_exp_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_c2",
+   "cat",
+   "cat_naked",
+   "lesser",
+   "lesser_naked",
+   "patch",
+   "patch_naked",
+   "silver"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "eddy7": {
+  "game": 7,
+  "name": "Eddy Gordo",
+  "short": "EDDY",
+  "id": 35,
+  "tekken7": "edd",
+  "code": "qed",
+  "outfits": "yh",
+  "base": "edd",
+  "row": 33,
+  "sex": "male",
+  "prefix": "Cp",
+  "voice": "cp",
+  "bust": [
+   "VS_CH_L_EDD_7FR_DEF",
+   [
+    364,
+    249,
+    151
+   ]
+  ],
+  "body": [
+   "CS_CH_L_EDD",
+   [
+    600,
+    310,
+    140
+   ]
+  ],
+  "title": "CS_CH_NAME_EDD",
+  "slot": "CS_CH_SLOT_EDD_01",
+  "parts": [
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/edd/Lower/edd_bdl_1p/Meshes/SK_CH_edd_bdl_1p"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/edd/Face/edd_fac/Meshes/SK_CH_edd_fac"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/edd/Hair/edd_har_1p/Meshes/SK_CH_edd_har_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/edd/Upper/edd_bdu_1p/Meshes/SK_CH_edd_bdu_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "dancer",
+   "dancer_c1",
+   "stall",
+   "stall_silver"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "miguel7": {
+  "game": 7,
+  "name": "Miguel Caballero Rojo",
+  "short": "MIGUEL",
+  "id": 37,
+  "tekken7": "mig",
+  "code": "qmi",
+  "outfits": "yj",
+  "base": "mig",
+  "row": 36,
+  "sex": "male",
+  "prefix": "Mt",
+  "voice": "ma",
+  "bust": [
+   "VS_CH_L_MIG_7FR_DEF",
+   [
+    464,
+    255,
+    136
+   ]
+  ],
+  "body": [
+   "CS_CH_L_MIG",
+   [
+    690,
+    304,
+    126
+   ]
+  ],
+  "title": "CS_CH_NAME_MIG",
+  "slot": "CS_CH_SLOT_MIG_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/mig/Face/mig_fac/Meshes/SK_CH_mig_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/mig/Upper/mig_bdu_1p/Meshes/SK_CH_mig_bdu_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/mig/Hair/mig_har_1p/Meshes/SK_CH_mig_har_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/mig/Lower/mig_bdl_1p/Meshes/SK_CH_mig_bdl_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "metal",
+   "metal_silver",
+   "outdoor",
+   "outdoor_c1"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "anna7": {
+  "game": 7,
+  "name": "Anna Williams",
+  "short": "ANNA",
+  "id": 45,
+  "tekken7": "ann",
+  "code": "qan",
+  "outfits": "yk",
+  "base": "ann",
+  "row": 20,
+  "sex": "female",
+  "prefix": "An",
+  "voice": "an",
+  "bust": [
+   "VS_CH_L_ANN_TK7_DEF",
+   [
+    464,
+    240,
+    129
+   ]
+  ],
+  "body": [
+   "CS_CH_L_ANN",
+   [
+    660,
+    310,
+    120
+   ]
+  ],
+  "title": "CS_CH_NAME_ANN",
+  "slot": "CS_CH_SLOT_ANN_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/ann/Face/ann_fac/Meshes/SK_CH_ann_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/ann/Upper/ann_bdu_1p/Meshes/SK_CH_ann_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/ann/Lower/ann_bdl_1p/Meshes/SK_CH_ann_bdl_1p"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/Meshes/ann/Head/ann_hed_1p/Meshes/SK_CH_ann_hed_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/ann/Hair/ann_har_1p/Meshes/SK_CH_ann_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "pirate",
+   "pirate_silver",
+   "python",
+   "python_c1"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "lei7": {
+  "game": 7,
+  "name": "Lei Wulong",
+  "short": "LEI",
+  "id": 46,
+  "tekken7": "lei",
+  "code": "qli",
+  "outfits": "yl",
+  "base": "lei",
+  "row": 2,
+  "sex": "male",
+  "prefix": "Re",
+  "voice": "re",
+  "bust": [
+   "VS_CH_L_LEI_TK7_DEF",
+   [
+    404,
+    224,
+    167
+   ]
+  ],
+  "body": [
+   "CS_CH_L_LEI",
+   [
+    640,
+    266,
+    164
+   ]
+  ],
+  "title": "CS_CH_NAME_LEI",
+  "slot": "CS_CH_SLOT_LEI_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/lei/Face/lei_fac/Meshes/SK_CH_lei_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/lei/Upper/lei_bdu_1p/Meshes/SK_CH_lei_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/lei/Lower/lei_bdl_1p/Meshes/SK_CH_lei_bdl_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/lei/Hair/lei_har_1p/Meshes/SK_CH_lei_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "combat_suit",
+   "combat_suit_c1",
+   "roushi",
+   "roushi_silver"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "marduk7": {
+  "game": 7,
+  "name": "Craig Marduk",
+  "short": "MARDUK",
+  "id": 47,
+  "tekken7": "mar",
+  "code": "qma",
+  "outfits": "ym",
+  "base": "mar",
+  "row": 17,
+  "sex": "male",
+  "prefix": "Va",
+  "voice": "va",
+  "bust": [
+   "VS_CH_L_MAR_7FR_DEF",
+   [
+    355,
+    273,
+    145
+   ]
+  ],
+  "body": [
+   "CS_CH_L_MAR",
+   [
+    600,
+    310,
+    146
+   ]
+  ],
+  "title": "CS_CH_NAME_MAR",
+  "slot": "CS_CH_SLOT_MAR_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/mar/Face/mar_fac/Meshes/SK_CH_mar_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/mar/Lower/mar_bdl_1p/Meshes/SK_CH_mar_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/mar/Upper/mar_bdu_1p/Meshes/SK_CH_mar_bdu_1p"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/Meshes/mar/Face_Hair/mar_fah_1p/Meshes/SK_CH_mar_fah_1p"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/Meshes/mar/Upper/mar_bdu_1p/Meshes/SK_CH_mar_exp_hood_on"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "crocodile",
+   "crocodile_silver",
+   "gentleman",
+   "gentleman_c1"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "armorking7": {
+  "game": 7,
+  "name": "Armor King",
+  "short": "ARMOR KING",
+  "id": 48,
+  "tekken7": "aki",
+  "code": "qak",
+  "outfits": "yn",
+  "base": "aki",
+  "row": 29,
+  "sex": "male",
+  "prefix": "Ak",
+  "voice": "ak",
+  "bust": [
+   "VS_CH_L_AKI_7FR_DEF",
+   [
+    378,
+    200,
+    191
+   ]
+  ],
+  "body": [
+   "CS_CH_L_AKI",
+   [
+    610,
+    236,
+    184
+   ]
+  ],
+  "title": "CS_CH_NAME_AKI",
+  "slot": "CS_CH_SLOT_AKI_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/aki/Face/aki_fac/Meshes/SK_CH_aki_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/aki/Lower/aki_bdl_1p/Meshes/SK_CH_aki_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/aki/Upper/aki_bdu_1p/Meshes/SK_CH_aki_bdu_1p"
+   ],
+   [
+    "ext",
+    "/Game/Character/Item/Meshes/aki/Extra/aki_exp_1p/Meshes/SK_CH_aki_exp_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "hero",
+   "hero_c1",
+   "wild",
+   "wild_silver"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "julia7": {
+  "game": 7,
+  "name": "Julia Chang",
+  "short": "JULIA",
+  "id": 49,
+  "tekken7": "jul",
+  "code": "qju",
+  "outfits": "yp",
+  "base": "jul",
+  "row": 10,
+  "sex": "female",
+  "prefix": "Jl",
+  "voice": "jl",
+  "bust": [
+   "VS_CH_L_JUL_7FR_DEF",
+   [
+    400,
+    231,
+    120
+   ]
+  ],
+  "body": [
+   "CS_CH_L_JUL",
+   [
+    670,
+    276,
+    112
+   ]
+  ],
+  "title": "CS_CH_NAME_JUL",
+  "slot": "CS_CH_SLOT_JUL_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/jul/Face/jul_fac/Meshes/SK_CH_jul_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/jul/Upper/jul_bdu_1p/Meshes/SK_CH_jul_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/jul/Lower/jul_bdl_1p/Meshes/SK_CH_jul_bdl_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/jul/Hair/jul_har_1p/Meshes/SK_CH_jul_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "nature",
+   "nature_silver",
+   "researcher",
+   "researcher_c1"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "zafina7": {
+  "game": 7,
+  "name": "Zafina",
+  "short": "ZAFINA",
+  "id": 51,
+  "tekken7": "zaf",
+  "code": "qza",
+  "outfits": "yq",
+  "base": "zaf",
+  "row": 35,
+  "sex": "female",
+  "prefix": "Qt",
+  "voice": "qt",
+  "bust": [
+   "VS_CH_L_ZAF_7FR_DEF",
+   [
+    291,
+    255,
+    131
+   ]
+  ],
+  "body": [
+   "CS_CH_L_ZAF",
+   [
+    610,
+    284,
+    132
+   ]
+  ],
+  "title": "CS_CH_NAME_ZAF",
+  "slot": "CS_CH_SLOT_ZAF_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/zaf/Face/zaf_fac/Meshes/SK_CH_zaf_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/zaf/Upper/zaf_bdu_1p/Meshes/SK_CH_zaf_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/zaf/Lower/zaf_bdl_1p/Meshes/SK_CH_zaf_bdl_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/zaf/Hair/zaf_har_1p/Meshes/SK_CH_zaf_har_1p"
+   ],
+   [
+    "oph",
+    "/Game/Character/Item/Meshes/zaf/Hair_Acc/zaf_oph_1p/Meshes/SK_CH_zaf_oph_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "2p_old",
+   "bellydress",
+   "bellydress_c1",
+   "sneakdress",
+   "sneakdress_silver"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "ganryu7": {
+  "game": 7,
+  "name": "Ganryu",
+  "short": "GANRYU",
+  "id": 52,
+  "tekken7": "gan",
+  "code": "qga",
+  "outfits": "yr",
+  "base": "gan",
+  "row": 22,
+  "sex": "male",
+  "prefix": "Sm",
+  "voice": "sm",
+  "bust": [
+   "VS_CH_L_GAN_7FR_DEF",
+   [
+    405,
+    255,
+    155
+   ]
+  ],
+  "body": [
+   "CS_CH_L_GAN",
+   [
+    670,
+    286,
+    148
+   ]
+  ],
+  "title": "CS_CH_NAME_GAN",
+  "slot": "CS_CH_SLOT_GAN_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/gan/Face/gan_fac/Meshes/SK_CH_gan_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/gan/Upper/gan_bdu_1p/Meshes/SK_CH_gan_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/gan/Lower/gan_bdl_1p/Meshes/SK_CH_gan_bdl_1p_A"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/gan/Hair/gan_har_1p/Meshes/SK_CH_gan_har_1p"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/Meshes/gan/Face_hair/gan_fah_1p/Meshes/SK_CH_gan_fah_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "1p_old",
+   "boss_suit",
+   "boss_suit_silver",
+   "festivalguy",
+   "festivalguy_c1"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "paul8": {
+  "game": 8,
+  "name": "Paul Phoenix",
+  "short": "PAUL",
+  "id": 0,
+  "tekken8": "grf",
+  "code": "wpa",
+  "outfits": "ys",
+  "base": "pau",
+  "row": 0,
+  "sex": "male",
+  "bust": [
+   850,
+   1175,
+   450
+  ],
+  "body": [
+   750,
+   170,
+   96
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/grf/face/grf_fac/meshes/SK_CH_grf_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/grf/hair/grf_har_1p/meshes/SK_CH_grf_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/grf/full_body/grf_bdf_1p/meshes/SK_CH_grf_bdf_1p_msl"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/model/unique/grf/face_hair/grf_fah_1p/meshes/SK_CH_grf_fah_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "luxurysuit",
+   "pig_1p",
+   "red_dogi"
+  ],
+  "hidden": [
+   "MI_CH_grf_add_tealine",
+   "MI_CH_grf_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "law8": {
+  "game": 8,
+  "name": "Marshall Law",
+  "short": "LAW",
+  "id": 1,
+  "tekken8": "pig",
+  "code": "wlw",
+  "outfits": "yt",
+  "base": "law",
+  "row": 1,
+  "sex": "male",
+  "bust": [
+   800,
+   1225,
+   435
+  ],
+  "body": [
+   766,
+   280,
+   100
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/pig/face/pig_fac/meshes/SK_CH_pig_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/pig/hair/pig_har_1p/meshes/SK_CH_pig_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/pig/full_body/pig_bdf_1p/meshes/SK_CH_pig_bdf_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/pig/extra/pig_exp_1p/meshes/SK_CH_pig_exp_1p_hip_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "goodold",
+   "grf_1p"
+  ],
+  "hidden": [
+   "MI_CH_pig_add_tealine",
+   "MI_CH_pig_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "king8": {
+  "game": 8,
+  "name": "King",
+  "short": "KING",
+  "id": 2,
+  "tekken8": "pgn",
+  "code": "wki",
+  "outfits": "yv",
+  "base": "kin",
+  "row": 3,
+  "sex": "male",
+  "bust": [
+   980,
+   1145,
+   580
+  ],
+  "body": [
+   764,
+   190,
+   150
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/pgn/face/pgn_fac/meshes/SK_CH_pgn_fac_D"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/pgn/full_body/pgn_bdf_1p/meshes/SK_CH_pgn_bdf_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/pgn/extra/pgn_exp_1p/meshes/SK_CH_pgn_exp_1p"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "rudo_jaguar"
+  ],
+  "hidden": [],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "yoshimitsu8": {
+  "game": 8,
+  "name": "Yoshimitsu",
+  "short": "YOSHIMITSU",
+  "id": 3,
+  "tekken8": "cml",
+  "code": "wyo",
+  "outfits": "yw",
+  "base": "yos",
+  "row": 4,
+  "sex": "male",
+  "bust": [
+   785,
+   1260,
+   440
+  ],
+  "body": [
+   740,
+   286,
+   104
+  ],
+  "parts": [
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/cml/full_head/cml_hef_1p/meshes/SK_CH_cml_hef_faceneck_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/cml/extra/cml_exp_1p/meshes/SK_CH_cml_exp_1p_msl"
+   ],
+   [
+    "hef",
+    "/Game/Character/Item/model/unique/cml/full_head/cml_hef_1p_p/meshes/SK_CH_cml_hef_1p_p_A_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "acala"
+  ],
+  "hidden": [],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "hwoarang8": {
+  "game": 8,
+  "name": "Hwoarang",
+  "short": "HWOARANG",
+  "id": 4,
+  "tekken8": "snk",
+  "code": "whw",
+  "outfits": "yx",
+  "base": "hwo",
+  "row": 6,
+  "sex": "male",
+  "bust": [
+   1000,
+   1260,
+   450
+  ],
+  "body": [
+   896,
+   426,
+   100
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/snk/face/snk_fac/meshes/SK_CH_snk_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/snk/hair/snk_har_1p/meshes/SK_CH_snk_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/snk/full_body/snk_bdf_1p/meshes/SK_CH_snk_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "ant_1p",
+   "paint"
+  ],
+  "hidden": [
+   "MI_CH_snk_add_tealine",
+   "MI_CH_snk_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "xiaoyu8": {
+  "game": 8,
+  "name": "Ling Xiaoyu",
+  "short": "XIAOYU",
+  "id": 5,
+  "tekken8": "rat",
+  "code": "wxi",
+  "outfits": "yz",
+  "base": "xia",
+  "row": 7,
+  "sex": "female",
+  "bust": [
+   965,
+   1260,
+   415
+  ],
+  "body": [
+   750,
+   284,
+   90
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/rat/face/rat_fac/meshes/SK_CH_rat_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/rat/hair/rat_har_1p/meshes/SK_CH_rat_har_1p_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/rat/accessorie/rat_acc_1p/meshes/SK_CH_rat_acc_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/rat/full_body/rat_bdf_1p/meshes/SK_CH_rat_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "phoenix_dress"
+  ],
+  "hidden": [
+   "MI_CH_rat_add_tealine",
+   "MI_CH_rat_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "jin8": {
+  "game": 8,
+  "name": "Jin Kazama",
+  "short": "JIN",
+  "id": 6,
+  "tekken8": "ant",
+  "code": "wji",
+  "outfits": "jb",
+  "base": "jin",
+  "row": 9,
+  "sex": "male",
+  "bust": [
+   800,
+   1200,
+   450
+  ],
+  "body": [
+   764,
+   210,
+   94
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/ant/face/ant_fac/meshes/SK_CH_ant_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/ant/hair/ant_har_1p/meshes/SK_CH_ant_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/ant/full_body/ant_bdf_1p/meshes/SK_CH_ant_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "demon_dogi",
+   "rev_001",
+   "snk_1p"
+  ],
+  "hidden": [
+   "MI_CH_ant_add_tealine",
+   "MI_CH_ant_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "bryan8": {
+  "game": 8,
+  "name": "Bryan Fury",
+  "short": "BRYAN",
+  "id": 7,
+  "tekken8": "cht",
+  "code": "wbr",
+  "outfits": "jc",
+  "base": "bry",
+  "row": 12,
+  "sex": "male",
+  "bust": [
+   875,
+   1150,
+   460
+  ],
+  "body": [
+   750,
+   160,
+   110
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/cht/face/cht_fac/meshes/SK_CH_cht_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/cht/hair/cht_har_1p/meshes/SK_CH_cht_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/cht/full_body/cht_bdf_1p/meshes/SK_CH_cht_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "skull_coat"
+  ],
+  "hidden": [
+   "MI_CH_cht_add_tealine",
+   "MI_CH_cht_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "kazuya8": {
+  "game": 8,
+  "name": "Kazuya Mishima",
+  "short": "KAZUYA",
+  "id": 8,
+  "tekken8": "grl",
+  "code": "wka",
+  "outfits": "jd",
+  "base": "kaz",
+  "row": 14,
+  "sex": "male",
+  "bust": [
+   890,
+   1215,
+   485
+  ],
+  "body": [
+   750,
+   226,
+   104
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/grl/face/grl_fac/meshes/SK_CH_grl_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/grl/hair/grl_har_1p/meshes/SK_CH_grl_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/grl/full_body/grl_bdf_1p/meshes/SK_CH_grl_bdf_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/grl/extra/grl_exp_1p/meshes/SK_CH_grl_exp_1p"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/model/unique/grl/extra/grl_exp_1p/meshes/SK_CH_grl_exp_1p_horn"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "beast_dogi"
+  ],
+  "hidden": [
+   "MI_CH_grl_add_tealine",
+   "MI_CH_grl_add_tealine_devil",
+   "MI_CH_grl_eye_ao",
+   "MI_CH_grl_eye_ao_devil"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "steve8": {
+  "game": 8,
+  "name": "Steve Fox",
+  "short": "STEVE",
+  "id": 9,
+  "tekken8": "bsn",
+  "code": "wst",
+  "outfits": "jf",
+  "base": "ste",
+  "row": 16,
+  "sex": "male",
+  "bust": [
+   750,
+   1340,
+   400
+  ],
+  "body": [
+   600,
+   240,
+   110
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/bsn/face/bsn_fac/meshes/SK_CH_bsn_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/bsn/hair/bsn_har_1p/meshes/SK_CH_bsn_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/bsn/full_body/bsn_bdf_1p/meshes/SK_CH_bsn_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "mods_style"
+  ],
+  "hidden": [
+   "MI_CH_bsn_add_tealine",
+   "MI_CH_bsn_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "jack8": {
+  "game": 8,
+  "name": "Jack-8",
+  "short": "JACK-8",
+  "id": 10,
+  "tekken8": "ccn",
+  "code": "wja",
+  "outfits": "jg",
+  "base": "jac",
+  "row": 18,
+  "sex": "male",
+  "bust": [
+   900,
+   1235,
+   425
+  ],
+  "body": [
+   754,
+   290,
+   90
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/ccn/face/ccn_fac/meshes/SK_CH_ccn_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/ccn/hair/ccn_har_1p/meshes/SK_CH_ccn_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/ccn/full_body/ccn_bdf_1p/meshes/SK_CH_ccn_bdf_1p_msl"
+   ],
+   [
+    "gla",
+    "/Game/Character/Item/model/unique/ccn/glasses/ccn_gla_1p/meshes/SK_CH_ccn_gla_1p_msl"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/model/unique/ccn/head/ccn_hed_1p/meshes/SK_CH_ccn_hed_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "cheering"
+  ],
+  "hidden": [
+   "MI_CH_ccn_add_tealine",
+   "MI_CH_ccn_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "asuka8": {
+  "game": 8,
+  "name": "Asuka Kazama",
+  "short": "ASUKA",
+  "id": 11,
+  "tekken8": "der",
+  "code": "was",
+  "outfits": "jh",
+  "base": "ask",
+  "row": 23,
+  "sex": "female",
+  "bust": [
+   950,
+   1260,
+   350
+  ],
+  "body": [
+   756,
+   210,
+   90
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/der/face/der_fac/meshes/SK_CH_der_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/der/hair/der_har_1p/meshes/SK_CH_der_har_1p_A_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/der/head/der_hed_1p/meshes/SK_CH_der_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/der/full_body/der_bdf_1p/meshes/SK_CH_der_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "hms_1p",
+   "yuzen_dogi"
+  ],
+  "hidden": [
+   "MI_CH_der_add_tealine",
+   "MI_CH_der_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "deviljin8": {
+  "game": 8,
+  "name": "Devil Jin",
+  "short": "DEVIL JIN",
+  "id": 12,
+  "tekken8": "swl",
+  "code": "wdv",
+  "outfits": "jj",
+  "base": "dvj",
+  "row": 26,
+  "sex": "male",
+  "bust": [
+   900,
+   1275,
+   415
+  ],
+  "body": [
+   756,
+   240,
+   90
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/swl/face/swl_fac/meshes/SK_CH_swl_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/ant/hair/ant_har_1p/meshes/SK_CH_ant_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/swl/full_body/swl_bdf_1p/meshes/SK_CH_swl_bdf_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/swl/extra/swl_exp_1p/meshes/SK_CH_swl_exp_1p"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/model/unique/swl/extra/swl_exp_1p/meshes/SK_CH_swl_exp_1p_horn"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "diablo_jacket"
+  ],
+  "hidden": [
+   "MI_CH_ant_add_tealine",
+   "MI_CH_ant_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "feng8": {
+  "game": 8,
+  "name": "Feng Wei",
+  "short": "FENG",
+  "id": 13,
+  "tekken8": "klw",
+  "code": "wfe",
+  "outfits": "jk",
+  "base": "fen",
+  "row": 28,
+  "sex": "male",
+  "bust": [
+   985,
+   1250,
+   425
+  ],
+  "body": [
+   734,
+   484,
+   110
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/klw/face/klw_fac/meshes/SK_CH_klw_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/klw/hair/klw_har_1p/meshes/SK_CH_klw_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/klw/full_body/klw_bdf_1p/meshes/SK_CH_klw_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "underground_suit"
+  ],
+  "hidden": [
+   "MI_CH_klw_add_tealine",
+   "MI_CH_klw_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "lili8": {
+  "game": 8,
+  "name": "Lili",
+  "short": "LILI",
+  "id": 14,
+  "tekken8": "hms",
+  "code": "wll",
+  "outfits": "jl",
+  "base": "lil",
+  "row": 30,
+  "sex": "female",
+  "bust": [
+   915,
+   1200,
+   390
+  ],
+  "body": [
+   750,
+   166,
+   88
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/hms/face/hms_fac/meshes/SK_CH_hms_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/hms/hair/hms_har_1p/meshes/SK_CH_hms_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/hms/full_body/hms_bdf_1p/meshes/SK_CH_hms_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "bewitching",
+   "der_1p"
+  ],
+  "hidden": [
+   "MI_CH_hms_add_tealine",
+   "MI_CH_hms_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "dragunov8": {
+  "game": 8,
+  "name": "Sergei Dragunov",
+  "short": "DRAGUNOV",
+  "id": 15,
+  "tekken8": "kmd",
+  "code": "wdr",
+  "outfits": "jm",
+  "base": "dra",
+  "row": 31,
+  "sex": "male",
+  "bust": [
+   825,
+   1275,
+   435
+  ],
+  "body": [
+   750,
+   166,
+   114
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/kmd/face/kmd_fac/meshes/SK_CH_kmd_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/kmd/hair/kmd_har_1p/meshes/SK_CH_kmd_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/kmd/full_body/kmd_bdf_1p/meshes/SK_CH_kmd_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "sneaking"
+  ],
+  "hidden": [
+   "MI_CH_kmd_add_tealine",
+   "MI_CH_kmd_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "leo8": {
+  "game": 8,
+  "name": "Leo",
+  "short": "LEO",
+  "id": 16,
+  "tekken8": "ghp",
+  "code": "wlo",
+  "outfits": "jn",
+  "base": "leo",
+  "row": 37,
+  "sex": "female",
+  "bust": [
+   1075,
+   1190,
+   360
+  ],
+  "body": [
+   846,
+   180,
+   90
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/ghp/face/ghp_fac/meshes/SK_CH_ghp_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/ghp/hair/ghp_har_1p/meshes/SK_CH_ghp_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/ghp/full_body/ghp_bdf_1p/meshes/SK_CH_ghp_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "detective"
+  ],
+  "hidden": [
+   "MI_CH_ghp_add_tealine",
+   "MI_CH_ghp_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "lars8": {
+  "game": 8,
+  "name": "Lars Alexandersson",
+  "short": "LARS",
+  "id": 17,
+  "tekken8": "lzd",
+  "code": "wla",
+  "outfits": "jp",
+  "base": "lar",
+  "row": 38,
+  "sex": "male",
+  "bust": [
+   975,
+   1250,
+   345
+  ],
+  "body": [
+   726,
+   256,
+   88
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/lzd/face/lzd_fac/meshes/SK_CH_lzd_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/lzd/hair/lzd_har_1p/meshes/SK_CH_lzd_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/lzd/full_body/lzd_bdf_1p/meshes/SK_CH_lzd_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "sengoku"
+  ],
+  "hidden": [
+   "MI_CH_lzd_add_tealine",
+   "MI_CH_lzd_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "alisa8": {
+  "game": 8,
+  "name": "Alisa Bosconovitch",
+  "short": "ALISA",
+  "id": 18,
+  "tekken8": "mnt",
+  "code": "waa",
+  "outfits": "jq",
+  "base": "asa",
+  "row": 39,
+  "sex": "female",
+  "bust": [
+   915,
+   1200,
+   375
+  ],
+  "body": [
+   746,
+   356,
+   94
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/mnt/face/mnt_fac/meshes/SK_CH_mnt_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/mnt/hair/mnt_har_1p/meshes/SK_CH_mnt_har_1p_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/mnt/head/mnt_hed_1p/meshes/SK_CH_mnt_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/mnt/full_body/mnt_bdf_1p/meshes/SK_CH_mnt_bdf_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/mnt/extra/mnt_exp_1p/meshes/SK_CH_mnt_exp_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "nike"
+  ],
+  "hidden": [
+   "MI_CH_mnt_add_tearline",
+   "MI_CH_mnt_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "claudio8": {
+  "game": 8,
+  "name": "Claudio Serafino",
+  "short": "CLAUDIO",
+  "id": 19,
+  "tekken8": "ctr",
+  "code": "wcl",
+  "outfits": "jr",
+  "base": "claudio",
+  "row": null,
+  "sex": "male",
+  "bust": [
+   940,
+   1250,
+   375
+  ],
+  "body": [
+   750,
+   180,
+   86
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/ctr/face/ctr_fac/meshes/SK_CH_ctr_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/ctr/hair/ctr_har_1p/meshes/SK_CH_ctr_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/ctr/full_body/ctr_bdf_1p/meshes/SK_CH_ctr_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "battle_sirius"
+  ],
+  "hidden": [
+   "MI_CH_ctr_eye_ao",
+   "MI_CH_ctr_tealine"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "shaheen8": {
+  "game": 8,
+  "name": "Shaheen",
+  "short": "SHAHEEN",
+  "id": 20,
+  "tekken8": "hrs",
+  "code": "wsh",
+  "outfits": "js",
+  "base": "shaheen",
+  "row": null,
+  "sex": "male",
+  "bust": [
+   975,
+   1190,
+   410
+  ],
+  "body": [
+   740,
+   204,
+   86
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/hrs/face/hrs_fac/meshes/SK_CH_hrs_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/hrs/hair/hrs_har_1p/meshes/SK_CH_hrs_har_1p_A_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/hrs/head/hrs_hed_1p/meshes/SK_CH_hrs_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/hrs/full_body/hrs_bdf_1p/meshes/SK_CH_hrs_bdf_1p_msl"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/model/unique/hrs/face_hair/hrs_fah_1p/meshes/SK_CH_hrs_fah_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "plant_suit"
+  ],
+  "hidden": [
+   "MI_CH_hrs_add_tealine",
+   "MI_CH_hrs_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "nina8": {
+  "game": 8,
+  "name": "Nina Williams",
+  "short": "NINA",
+  "id": 21,
+  "tekken8": "kal",
+  "code": "wni",
+  "outfits": "jt",
+  "base": "nin",
+  "row": 5,
+  "sex": "female",
+  "bust": [
+   725,
+   1175,
+   415
+  ],
+  "body": [
+   714,
+   156,
+   94
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/kal/face/kal_fac/meshes/SK_CH_kal_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/kal/hair/kal_har_1p/meshes/SK_CH_kal_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/kal/full_body/kal_bdf_1p/meshes/SK_CH_kal_bdf_1p_msl"
+   ],
+   [
+    "ex2",
+    "/Game/Character/Item/model/unique/kal/accessorie/kal_acc_1p/meshes/SK_CH_kal_acc_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "intelligence"
+  ],
+  "hidden": [
+   "MI_CH_kal_add_tealine",
+   "MI_CH_kal_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "lee8": {
+  "game": 8,
+  "name": "Lee Chaolan",
+  "short": "LEE",
+  "id": 22,
+  "tekken8": "wlf",
+  "code": "wle",
+  "outfits": "jv",
+  "base": "lee",
+  "row": 15,
+  "sex": "male",
+  "bust": [
+   900,
+   1290,
+   375
+  ],
+  "body": [
+   744,
+   290,
+   84
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/wlf/face/wlf_fac/meshes/SK_CH_wlf_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/wlf/hair/wlf_har_1p/meshes/SK_CH_wlf_har_1p_A_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/wlf/head/wlf_hed_1p/meshes/SK_CH_wlf_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/wlf/full_body/wlf_bdf_1p/meshes/SK_CH_wlf_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "elegant_style"
+  ],
+  "hidden": [
+   "MI_CH_wlf_Add_Tealine",
+   "MI_CH_wlf_eye_blur_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "kuma8": {
+  "game": 8,
+  "name": "Kuma",
+  "short": "KUMA",
+  "id": 23,
+  "tekken8": "rbt",
+  "code": "wku",
+  "outfits": "jw",
+  "base": "kum",
+  "row": 11,
+  "sex": "male",
+  "bust": [
+   790,
+   980,
+   540
+  ],
+  "body": [
+   746,
+   236,
+   144
+  ],
+  "parts": [
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/rbt/full_body/rbt_bdf_1p/meshes/SK_CH_rbt_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "exclusive01",
+   "exclusive02",
+   "exclusive03",
+   "exclusive04",
+   "exclusive05",
+   "exclusive06",
+   "farmer"
+  ],
+  "hidden": [
+   "MI_CH_rbt_add_tealine",
+   "MI_CH_rbt_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "panda8": {
+  "game": 8,
+  "name": "Panda",
+  "short": "PANDA",
+  "id": 24,
+  "tekken8": "ttr",
+  "code": "wpn",
+  "outfits": "jx",
+  "base": "pan",
+  "row": 32,
+  "sex": "female",
+  "bust": [
+   925,
+   1135,
+   490
+  ],
+  "body": [
+   746,
+   430,
+   200
+  ],
+  "parts": [
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/ttr/full_body/ttr_bdf_1p/meshes/SK_CH_ttr_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "exclusive01",
+   "exclusive02",
+   "exclusive03",
+   "exclusive04",
+   "exclusive05",
+   "exclusive06",
+   "honeybee"
+  ],
+  "hidden": [
+   "MI_CH_ttr_add_tealine",
+   "MI_CH_ttr_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "zafina8": {
+  "game": 8,
+  "name": "Zafina",
+  "short": "ZAFINA",
+  "id": 25,
+  "tekken8": "crw",
+  "code": "wza",
+  "outfits": "jz",
+  "base": "zaf",
+  "row": 35,
+  "sex": "female",
+  "bust": [
+   915,
+   1260,
+   375
+  ],
+  "body": [
+   660,
+   296,
+   88
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/crw/face/crw_fac/meshes/SK_CH_crw_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/crw/hair/crw_har_1p/meshes/SK_CH_crw_har_1p_A_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/crw/head/crw_hed_1p/meshes/SK_CH_crw_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/crw/full_body/crw_bdf_1p/meshes/SK_CH_crw_bdf_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/crw/extra/crw_exp_1p/meshes/SK_CH_crw_exp_1p"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/model/unique/crw/accessorie/crw_acc_1p/meshes/SK_CH_crw_acc_1p_A_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "pantsdress"
+  ],
+  "hidden": [
+   "MI_CH_crw_add_tealine",
+   "MI_CH_crw_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "jun8": {
+  "game": 8,
+  "name": "Jun Kazama",
+  "short": "JUN",
+  "id": 27,
+  "tekken8": "aml",
+  "code": "wju",
+  "outfits": "tb",
+  "base": "jun",
+  "row": 42,
+  "sex": "female",
+  "bust": [
+   815,
+   1210,
+   365
+  ],
+  "body": [
+   776,
+   186,
+   100
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/aml/face/aml_fac/meshes/SK_CH_aml_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/aml/hair/aml_har_1p/meshes/SK_CH_aml_har_1p_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/aml/head/aml_hed_1p/meshes/SK_CH_aml_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/aml/full_body/aml_bdf_1p/meshes/SK_CH_aml_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "der_yuzen_dogi",
+   "miko"
+  ],
+  "hidden": [
+   "MI_CH_aml_add_tealine",
+   "MI_CH_aml_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "raven8": {
+  "game": 8,
+  "name": "Raven",
+  "short": "RAVEN",
+  "id": 31,
+  "tekken8": "bbn",
+  "code": "wra",
+  "outfits": "tc",
+  "base": "rav",
+  "row": 27,
+  "sex": "male",
+  "bust": [
+   840,
+   1240,
+   410
+  ],
+  "body": [
+   760,
+   250,
+   104
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/bbn/face/bbn_fac/meshes/SK_CH_bbn_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/bbn/hair/bbn_har_1p/meshes/SK_CH_bbn_har_1p_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/bbn/head/bbn_hed_1p/meshes/SK_CH_bbn_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/bbn/full_body/bbn_bdf_1p/meshes/SK_CH_bbn_bdf_1p_msl"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/model/unique/bbn/face_hair/bbn_fah_1p/meshes/SK_CH_bbn_fah_1p_msl"
+   ],
+   [
+    "gla",
+    "/Game/Character/Item/model/unique/bbn/glasses/bbn_gla_1p/meshes/SK_CH_bbn_gla_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/bbn/extra/bbn_exp_1p/meshes/SK_CH_bbn_exp_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "bluecaw",
+   "glaoff"
+  ],
+  "hidden": [
+   "MI_CH_bbn_add_tealine",
+   "MI_CH_bbn_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "eddy8": {
+  "game": 8,
+  "name": "Eddy Gordo",
+  "short": "EDDY",
+  "id": 33,
+  "tekken8": "dog",
+  "code": "wed",
+  "outfits": "td",
+  "base": "edd",
+  "row": 33,
+  "sex": "male",
+  "bust": [
+   885,
+   1225,
+   440
+  ],
+  "body": [
+   746,
+   220,
+   100
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/dog/face/dog_fac/meshes/SK_CH_dog_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/dog/hair/dog_har_1p/meshes/SK_CH_dog_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/dog/full_body/dog_bdf_1p/meshes/SK_CH_dog_bdf_1p_msl"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/model/unique/dog/face_hair/dog_fah_1p/meshes/SK_CH_dog_fah_1p"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/dog/extra/dog_exp_1p/meshes/SK_CH_dog_exp_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "bijou"
+  ],
+  "hidden": [
+   "MI_CH_dog_add_tealine",
+   "MI_CH_dog_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "lidia8": {
+  "game": 8,
+  "name": "Lidia Sobieska",
+  "short": "LIDIA",
+  "id": 34,
+  "tekken8": "cbr",
+  "code": "wli",
+  "outfits": "tf",
+  "base": "lidia",
+  "row": null,
+  "sex": "female",
+  "bust": [
+   825,
+   1225,
+   390
+  ],
+  "body": [
+   750,
+   256,
+   94
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/cbr/face/cbr_fac/meshes/SK_CH_cbr_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/cbr/hair/cbr_har_1p/meshes/SK_CH_cbr_har_1p_A_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/cbr/head/cbr_hed_1p/meshes/SK_CH_cbr_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/cbr/full_body/cbr_bdf_1p/meshes/SK_CH_cbr_bdf_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "president"
+  ],
+  "hidden": [
+   "MI_CH_cbr_add_tealine",
+   "MI_CH_cbr_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "heihachi8": {
+  "game": 8,
+  "name": "Heihachi Mishima",
+  "short": "HEIHACHI",
+  "id": 35,
+  "tekken8": "bee",
+  "code": "whe",
+  "outfits": "tg",
+  "base": "hei",
+  "row": 13,
+  "sex": "male",
+  "bust": [
+   910,
+   1250,
+   475
+  ],
+  "body": [
+   750,
+   316,
+   100
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/bee/face/bee_fac/meshes/SK_CH_bee_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/bee/hair/bee_har_down/meshes/SK_CH_bee_har_down_A_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/bee/full_body/bee_bdf_1p/meshes/SK_CH_bee_bdf_1p_msl"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/model/unique/bee/face_hair/bee_fah_1p/meshes/SK_CH_bee_fah_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/bee/extra/bee_exp_heat/meshes/SK_CH_bee_exp_heat_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "whitetiger"
+  ],
+  "hidden": [
+   "MI_CH_bee_add_tearline",
+   "MI_CH_bee_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "anna8": {
+  "game": 8,
+  "name": "Anna Williams",
+  "short": "ANNA",
+  "id": 37,
+  "tekken8": "kgr",
+  "code": "wnn",
+  "outfits": "th",
+  "base": "ann",
+  "row": 20,
+  "sex": "female",
+  "bust": [
+   1125,
+   1165,
+   410
+  ],
+  "body": [
+   864,
+   194,
+   90
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/kgr/face/kgr_fac/meshes/SK_CH_kgr_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/kgr/hair/kgr_har_1p/meshes/SK_CH_kgr_har_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/kgr/full_body/kgr_bdf_1p/meshes/SK_CH_kgr_bdf_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/kgr/extra/kgr_exp_1p/meshes/SK_CH_kgr_exp_1p_msl"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/model/unique/kgr/extra/kgr_exp_1p_earring/meshes/SK_CH_kgr_exp_1p_earring_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "blackmottled"
+  ],
+  "hidden": [
+   "MI_CH_kgr_add_tealine",
+   "MI_CH_kgr_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "fahkumram8": {
+  "game": 8,
+  "name": "Fahkumram",
+  "short": "FAHKUMRAM",
+  "id": 38,
+  "tekken8": "tgr",
+  "code": "wfa",
+  "outfits": "tj",
+  "base": "fahkumram",
+  "row": null,
+  "sex": "male",
+  "bust": [
+   1260,
+   1090,
+   500
+  ],
+  "body": [
+   820,
+   156,
+   124
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/tgr/face/tgr_fac/meshes/SK_CH_tgr_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/tgr/hair/tgr_har_1p/meshes/SK_CH_tgr_har_1p_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/tgr/head/tgr_hed_1p/meshes/SK_CH_tgr_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/tgr/full_body/tgr_bdf_1p/meshes/SK_CH_tgr_bdf_1p_msl"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/model/unique/tgr/face_hair/tgr_fah_1p/meshes/SK_CH_tgr_fah_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "guardian"
+  ],
+  "hidden": [
+   "MI_CH_tgr_add_tealine",
+   "MI_CH_tgr_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "armorking8": {
+  "game": 8,
+  "name": "Armor King",
+  "short": "ARMOR KING",
+  "id": 39,
+  "tekken8": "knk",
+  "code": "wak",
+  "outfits": "tk",
+  "base": "aki",
+  "row": 29,
+  "sex": "male",
+  "bust": [
+   1000,
+   975,
+   550
+  ],
+  "body": [
+   744,
+   150,
+   124
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/knk/face/knk_fac/meshes/SK_CH_knk_fac"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/knk/full_body/knk_bdf_1p/meshes/SK_CH_knk_bdf_1p_msl"
+   ],
+   [
+    "ex0",
+    "/Game/Character/Item/model/unique/knk/extra/knk_exp_1p_tail/meshes/SK_CH_knk_exp_1p_tail"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/model/unique/knk/extra/knk_exp_1p/meshes/SK_CH_knk_exp_1p"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "black_wrestler"
+  ],
+  "hidden": [],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "bob8": {
+  "game": 8,
+  "name": "Bob",
+  "short": "BOB",
+  "id": 42,
+  "tekken8": "usi",
+  "code": "wbo",
+  "outfits": "tl",
+  "base": "bob",
+  "row": 34,
+  "sex": "male",
+  "bust": [
+   800,
+   1075,
+   400
+  ],
+  "body": [
+   740,
+   180,
+   100
+  ],
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/model/unique/usi/face/usi_fac/meshes/SK_CH_usi_fac_msl"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/model/unique/usi/hair/usi_har_1p/meshes/SK_CH_usi_har_1p_A_msl"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/model/unique/usi/head/usi_hed_1p/meshes/SK_CH_usi_hed_1p_msl"
+   ],
+   [
+    "bdf",
+    "/Game/Character/Item/model/unique/usi/full_body/usi_bdf_1p/meshes/SK_CH_usi_bdf_1p_msl"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/model/unique/usi/face_hair/usi_fah_1p/meshes/SK_CH_usi_fah_1p_msl"
+   ]
+  ],
+  "presets": [
+   "1p",
+   "2p",
+   "1p_p",
+   "1p_v1",
+   "1p_v2",
+   "black_suit"
+  ],
+  "hidden": [
+   "MI_CH_usi_add_tealine",
+   "MI_CH_usi_eye_ao"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "heihachi7": {
+  "game": 7,
+  "name": "Heihachi Mishima",
+  "short": "HEIHACHI",
+  "id": 8,
+  "tekken7": "hei",
+  "code": "qhe",
+  "outfits": "xb",
+  "base": "hei",
+  "row": 13,
+  "sex": "male",
+  "prefix": "He",
+  "voice": "he",
+  "bust": [
+   "VS_CH_L_HEI_TK7_DEF",
+   [
+    360,
+    270,
+    143
+   ]
+  ],
+  "body": [
+   "CS_CH_L_HEI",
+   [
+    640,
+    283,
+    150
+   ]
+  ],
+  "title": "CS_CH_NAME_HEI",
+  "slot": "CS_CH_SLOT_HEI_01",
+  "parts": [
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/hei/Upper/hei_bdu_1p/Meshes/SK_CH_hei_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/hei/Lower/hei_bdl_1p/Meshes/SK_CH_hei_bdl_1p"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/hei/Face/hei_fac/Meshes/SK_CH_hei_fac"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/hei/Hair/hei_har_1p/Meshes/SK_CH_hei_har_1p"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/Meshes/hei/FACE_HAIR/hei_fah_1p/Meshes/SK_CH_hei_fah_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "final",
+   "guardian",
+   "guardian_c2",
+   "mafia",
+   "mafia_silver",
+   "tatoo_shirt",
+   "tiger"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "wins": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "bounds": [
+   "He_WK00F_RP2",
+   "He_kakatA",
+   "He_kawara",
+   "He_mrk",
+   "He_musou03",
+   "He_tk5com_02",
+   "He_zutuki"
+  ]
+ },
+ "paul7": {
+  "game": 7,
+  "name": "Paul Phoenix",
+  "short": "PAUL",
+  "id": 0,
+  "tekken7": "pau",
+  "code": "qpu",
+  "outfits": "xc",
+  "base": "pau",
+  "row": 0,
+  "sex": "male",
+  "prefix": "Pl",
+  "voice": "pl",
+  "bust": [
+   "VS_CH_L_PAU_TK7_DEF",
+   [
+    340,
+    285,
+    142
+   ]
+  ],
+  "body": [
+   "CS_CH_L_PAU",
+   [
+    610,
+    284,
+    140
+   ]
+  ],
+  "title": "CS_CH_NAME_PAU",
+  "slot": "CS_CH_SLOT_PAU_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/pau/Face/pau_fac/Meshes/SK_CH_pau_face"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/pau/Hair/pau_har_1p/Meshes/SK_CH_pau_har_1P"
+   ],
+   [
+    "fah",
+    "/Game/Character/Item/Meshes/pau/Face_Hair/pau_fah_1p/Meshes/SK_CH_pau_fah_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/pau/Lower/pau_bdl_1p/Meshes/SK_CH_pau_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/pau/Upper/pau_bdu_1p/Meshes/SK_CH_pau_bdu_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "cb",
+   "cb_c1",
+   "cb_poncho",
+   "fire_jersey",
+   "ninjya",
+   "riders",
+   "riders_silver"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "law7": {
+  "game": 7,
+  "name": "Marshall Law",
+  "short": "LAW",
+  "id": 1,
+  "tekken7": "law",
+  "code": "qlw",
+  "outfits": "xd",
+  "base": "law",
+  "row": 1,
+  "sex": "male",
+  "prefix": "Lw",
+  "voice": "lw",
+  "bust": [
+   "VS_CH_L_LAW_TK7_DEF",
+   [
+    355,
+    264,
+    118
+   ]
+  ],
+  "body": [
+   "CS_CH_L_LAW",
+   [
+    620,
+    294,
+    130
+   ]
+  ],
+  "title": "CS_CH_NAME_LAW",
+  "slot": "CS_CH_SLOT_LAW_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/law/Face/law_fac/Meshes/SK_CH_law_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/law/Lower/law_bdl_1p/Meshes/SK_CH_law_bdl_1P"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/law/Upper/law_bdu_1p/Meshes/SK_CH_law_bdu_1P"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/law/Hair/law_har_1p/Meshes/SK_CH_law_har_1P"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "ditect_silver",
+   "ditective",
+   "dragon_jersey",
+   "glitter",
+   "glitter_c1",
+   "track"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1
+  ],
+  "bounds": []
+ },
+ "king7": {
+  "game": 7,
+  "name": "King",
+  "short": "KING",
+  "id": 2,
+  "tekken7": "kin",
+  "code": "qki",
+  "outfits": "xf",
+  "base": "kin",
+  "row": 3,
+  "sex": "male",
+  "prefix": "Kg",
+  "voice": "kg",
+  "bust": [
+   "VS_CH_L_KIN_TK7_DEF",
+   [
+    404,
+    216,
+    175
+   ]
+  ],
+  "body": [
+   "CS_CH_L_KIN",
+   [
+    624,
+    242,
+    172
+   ]
+  ],
+  "title": "CS_CH_NAME_KIN",
+  "slot": "CS_CH_SLOT_KIN_01",
+  "parts": [
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/kin/Lower/kin_bdl_1p/Meshes/SK_CH_kin_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/kin/Upper/kin_bdu_1p/Meshes/SK_CH_kin_bdu_1p"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/kin/Face/kin_fac/Meshes/SK_CH_kin_fac"
+   ],
+   [
+    "ext",
+    "/Game/Character/Item/Meshes/kin/Extra/kin_exp_1p/Meshes/SK_CH_kin_exp_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "beast",
+   "beast_silver",
+   "njpw",
+   "robe",
+   "tk2",
+   "western",
+   "wwe",
+   "wwe_c1"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1
+  ],
+  "bounds": []
+ },
+ "yoshimitsu7": {
+  "game": 7,
+  "name": "Yoshimitsu",
+  "short": "YOSHIMITSU",
+  "id": 3,
+  "tekken7": "yos",
+  "code": "qyo",
+  "outfits": "xg",
+  "base": "yos",
+  "row": 4,
+  "sex": "male",
+  "prefix": "Ym",
+  "voice": "ym",
+  "bust": [
+   "VS_CH_L_YOS_TK7_DEF",
+   [
+    358,
+    215,
+    195
+   ]
+  ],
+  "body": [
+   "CS_CH_L_YOS",
+   [
+    576,
+    230,
+    200
+   ]
+  ],
+  "title": "CS_CH_NAME_YOS",
+  "slot": "CS_CH_SLOT_YOS_01",
+  "parts": [
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/yos/Lower/yos_bdl_1p/Meshes/SK_CH_yos_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/yos/Upper/yos_bdu_1p/Meshes/SK_CH_yos_bdu_1p"
+   ],
+   [
+    "hef",
+    "/Game/Character/Item/Meshes/yos/Full_Head/yos_hef_1p/Meshes/SK_CH_yos_hef_1p"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/yos/Face/yos_fac_ho1_raw/Meshes/SK_CH_yos_fac_ho1_raw"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "hammer_silver",
+   "hammerhead",
+   "ho1",
+   "ho1_c1",
+   "kongo"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1
+  ],
+  "bounds": []
+ },
+ "hwoarang7": {
+  "game": 7,
+  "name": "Hwoarang",
+  "short": "HWOARANG",
+  "id": 4,
+  "tekken7": "hwo",
+  "code": "qhw",
+  "outfits": "xh",
+  "base": "hwo",
+  "row": 6,
+  "sex": "male",
+  "prefix": "Hw",
+  "voice": "hw",
+  "bust": [
+   "VS_CH_L_HWO_TK7_DEF",
+   [
+    405,
+    251,
+    145
+   ]
+  ],
+  "body": [
+   "CS_CH_L_HWO",
+   [
+    670,
+    286,
+    144
+   ]
+  ],
+  "title": "CS_CH_NAME_HWO",
+  "slot": "CS_CH_SLOT_HWO_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/hwo/Face/hwo_fac/Meshes/SK_CH_hwo_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/hwo/Lower/hwo_bdl_1p/Meshes/SK_CH_hwo_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/hwo/Upper/hwo_bdu_1p/Meshes/SK_CH_hwo_bdu_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/hwo/Hair/hwo_har_1p/Meshes/SK_CH_hwo_har_1P"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "3piece_suits",
+   "exosuit",
+   "exosuit_c1",
+   "exosuit_silver",
+   "feather",
+   "skull_jersey",
+   "taekwondo"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "xiaoyu7": {
+  "game": 7,
+  "name": "Ling Xiaoyu",
+  "short": "XIAOYU",
+  "id": 5,
+  "tekken7": "xia",
+  "code": "qxi",
+  "outfits": "xj",
+  "base": "xia",
+  "row": 7,
+  "sex": "female",
+  "prefix": "Fu",
+  "voice": "fu",
+  "bust": [
+   "VS_CH_L_XIA_TK7_DEF",
+   [
+    393,
+    249,
+    127
+   ]
+  ],
+  "body": [
+   "CS_CH_L_XIA",
+   [
+    660,
+    302,
+    128
+   ]
+  ],
+  "title": "CS_CH_NAME_XIA",
+  "slot": "CS_CH_SLOT_XIA_01",
+  "parts": [
+   [
+    "har",
+    "/Game/Character/Item/Meshes/xia/Hair/xia_har_1p/Meshes/SK_CH_xia_har_1p"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/xia/Face/xia_fac/Meshes/SK_CH_xia_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/xia/Upper/xia_bdu_1p/Meshes/SK_CH_xia_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/xia/Lower/xia_bdl_1p/Meshes/SK_CH_xia_bdl_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "formal",
+   "formal_silver",
+   "magica",
+   "magica_c1",
+   "panda",
+   "tk4"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "jin7": {
+  "game": 7,
+  "name": "Jin Kazama",
+  "short": "JIN",
+  "id": 6,
+  "tekken7": "jin",
+  "code": "qji",
+  "outfits": "xk",
+  "base": "jin",
+  "row": 9,
+  "sex": "male",
+  "prefix": "Jz",
+  "voice": "jz",
+  "bust": [
+   "VS_CH_L_JIN_TK7_DEF",
+   [
+    313,
+    262,
+    135
+   ]
+  ],
+  "body": [
+   "CS_CH_L_JIN",
+   [
+    600,
+    288,
+    136
+   ]
+  ],
+  "title": "CS_CH_NAME_JIN",
+  "slot": "CS_CH_SLOT_JIN_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/jin/Face/jin_fac/Meshes/SK_CH_jin_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/jin/Lower/jin_bdl_1P/Meshes/SK_CH_jin_bdl_1P"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/jin/Upper/jin_bdu_1P/Meshes/SK_CH_jin_bdu_1P"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/jin/Hair/jin_har_1p/Meshes/SK_CH_jin_har_1p"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/Meshes/jin/Hair/jin_har_1p/Meshes/SK_CH_jin_har_1p_E"
+   ],
+   [
+    "ex2",
+    "/Game/Character/Item/Meshes/jin/Hair/jin_har_1p/Meshes/SK_CH_jin_har_1p_F"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "dougi_org",
+   "emperor",
+   "emperor_c1",
+   "gakuran",
+   "gakuran_silver",
+   "longcoat",
+   "regulus",
+   "tattered_cs",
+   "tk4"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "bryan7": {
+  "game": 7,
+  "name": "Bryan Fury",
+  "short": "BRYAN",
+  "id": 7,
+  "tekken7": "bry",
+  "code": "qbr",
+  "outfits": "xl",
+  "base": "bry",
+  "row": 12,
+  "sex": "male",
+  "prefix": "Bx",
+  "voice": "bx",
+  "bust": [
+   "VS_CH_L_BRY_TK7_DEF",
+   [
+    342,
+    191,
+    136
+   ]
+  ],
+  "body": [
+   "CS_CH_L_BRY",
+   [
+    634,
+    220,
+    140
+   ]
+  ],
+  "title": "CS_CH_NAME_BRY",
+  "slot": "CS_CH_SLOT_BRY_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/bry/Face/bry_fac/Meshes/SK_CH_bry_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/bry/Lower/bry_bdl_1p/Meshes/SK_CH_bry_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/bry/Upper/bry_bdu_1p/Meshes/SK_CH_bry_bdu_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/bry/Hair/bry_har_1p/Meshes/SK_CH_bry_har_1p"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/Meshes/bry/Head/bry_hed_1p/Meshes/SK_CH_bry_hed_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "blacksnake",
+   "blacksnake_c1",
+   "bs_t3ed",
+   "exos_silver",
+   "exoskeleton",
+   "expose",
+   "predator",
+   "prisoner"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1
+  ],
+  "bounds": []
+ },
+ "kazuya7": {
+  "game": 7,
+  "name": "Kazuya Mishima",
+  "short": "KAZUYA",
+  "id": 9,
+  "tekken7": "kaz",
+  "code": "qka",
+  "outfits": "xm",
+  "base": "kaz",
+  "row": 14,
+  "sex": "male",
+  "prefix": "Kz",
+  "voice": "kz",
+  "bust": [
+   "VS_CH_L_KAZ_TK7_DEF",
+   [
+    300,
+    267,
+    127
+   ]
+  ],
+  "body": [
+   "CS_CH_L_KAZ",
+   [
+    590,
+    300,
+    130
+   ]
+  ],
+  "title": "CS_CH_NAME_KAZ",
+  "slot": "CS_CH_SLOT_KAZ_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/kaz/Face/kaz_fac_normal/Meshes/SK_CH_kaz_fac"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/kaz/Hair/kaz_har_1p/Meshes/SK_CH_kaz_har_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/kaz/Upper/kaz_bdu_1p/Meshes/SK_CH_kaz_bdu_1P"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/kaz/Lower/kaz_bdl_1p/Meshes/SK_CH_kaz_bdl_1P"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "dougi_org",
+   "gilet_bv",
+   "gilet_bv_c1",
+   "kamikaze",
+   "kamikaze_silver",
+   "tatoo_shirt",
+   "wagara"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "steve7": {
+  "game": 7,
+  "name": "Steve Fox",
+  "short": "STEVE",
+  "id": 10,
+  "tekken7": "ste",
+  "code": "qst",
+  "outfits": "xn",
+  "base": "ste",
+  "row": 16,
+  "sex": "male",
+  "prefix": "Uk",
+  "voice": "bo",
+  "bust": [
+   "VS_CH_L_STE_TK7_DEF",
+   [
+    295,
+    233,
+    144
+   ]
+  ],
+  "body": [
+   "CS_CH_L_STE",
+   [
+    556,
+    280,
+    140
+   ]
+  ],
+  "title": "CS_CH_NAME_STE",
+  "slot": "CS_CH_SLOT_STE_01",
+  "parts": [
+   [
+    "har",
+    "/Game/Character/Item/Meshes/ste/Hair/ste_har_1p/Meshes/SK_CH_ste_har_1p"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/ste/Face/Meshes/SK_CH_ste_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/ste/Upper/ste_bdu_1p/Meshes/SK_CH_ste_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/ste/Lower/ste_bdl_1p/Meshes/SK_CH_ste_bdl_1p"
+   ],
+   [
+    "ex1",
+    "/Game/Character/Item/Meshes/ste/Hair/ste_har_1p/Meshes/SK_CH_ste_har_1p_E"
+   ],
+   [
+    "ex2",
+    "/Game/Character/Item/Meshes/ste/Upper/ste_bdu_1p/Meshes/SK_CH_ste_bdu_1p_hood"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "boxing",
+   "gangsta",
+   "gangsta_c1",
+   "gangsta_silver",
+   "union_jacket",
+   "visual"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1
+  ],
+  "bounds": []
+ },
+ "jack7": {
+  "game": 7,
+  "name": "Jack-7",
+  "short": "JACK-7",
+  "id": 11,
+  "tekken7": "jac",
+  "code": "qja",
+  "outfits": "xp",
+  "base": "jac",
+  "row": 18,
+  "sex": "male",
+  "prefix": "Jc",
+  "voice": "jc",
+  "bust": [
+   "VS_CH_L_JAC_TK7_DEF",
+   [
+    336,
+    318,
+    140
+   ]
+  ],
+  "body": [
+   "CS_CH_L_JAC",
+   [
+    600,
+    320,
+    130
+   ]
+  ],
+  "title": "CS_CH_NAME_JAC",
+  "slot": "CS_CH_SLOT_JAC_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/jac/Face/jac_fac/Meshes/SK_CH_jac_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/jac/Upper/jac_bdu_1p/Meshes/SK_CH_jac_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/jac/Lower/jac_bdl_1p/Meshes/SK_CH_jac_bdl_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/jac/Hair/jac_har_1p/Meshes/SK_CH_jac_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "armour",
+   "armour_silver",
+   "cuberobo",
+   "excavator",
+   "excavator_c1",
+   "rock_golem"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "asuka7": {
+  "game": 7,
+  "name": "Asuka Kazama",
+  "short": "ASUKA",
+  "id": 12,
+  "tekken7": "ask",
+  "code": "qas",
+  "outfits": "xq",
+  "base": "ask",
+  "row": 23,
+  "sex": "female",
+  "prefix": "Jn",
+  "voice": "as",
+  "bust": [
+   "VS_CH_L_ASK_TK7_DEF",
+   [
+    258,
+    233,
+    131
+   ]
+  ],
+  "body": [
+   "CS_CH_L_ASK",
+   [
+    606,
+    292,
+    128
+   ]
+  ],
+  "title": "CS_CH_NAME_ASK",
+  "slot": "CS_CH_SLOT_ASK_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/ask/Face/ask_fac/Meshes/SK_CH_ask_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/ask/Lower/ask_bdl_1p/Meshes/SK_CH_ask_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/ask/Upper/ask_bdu_1p/Meshes/SK_CH_ask_bdu_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/ask/Hair/ask_har_1p/Meshes/SK_CH_ask_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c2",
+   "akb",
+   "akb_c1",
+   "hoodie",
+   "jpwar_silver",
+   "jpwarrior",
+   "school",
+   "sports"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "deviljin7": {
+  "game": 7,
+  "name": "Devil Jin",
+  "short": "DEVIL JIN",
+  "id": 13,
+  "tekken7": "dvj",
+  "code": "qdv",
+  "outfits": "xr",
+  "base": "dvj",
+  "row": 26,
+  "sex": "male",
+  "prefix": "Dj",
+  "voice": "dj",
+  "bust": [
+   "VS_CH_L_DVJ_TK7_DEF",
+   [
+    345,
+    289,
+    114
+   ]
+  ],
+  "body": [
+   "CS_CH_L_DVJ",
+   [
+    620,
+    326,
+    118
+   ]
+  ],
+  "title": "CS_CH_NAME_DVJ",
+  "slot": "CS_CH_SLOT_DVJ_01",
+  "parts": [
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/dvj/Lower/dvj_bdl_1p/Meshes/SK_CH_dvj_bdl_1p"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/dvj/Upper/dvj_bdu_1p/Meshes/SK_CH_dvj_bdu_1p"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/dvj/Face/dvj_fac/Meshes/SK_CH_dvj_fac"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/dvj/Hair/dvj_har_1p/Meshes/SK_CH_dvj_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "armour",
+   "armour_silver",
+   "flln",
+   "flln_c1",
+   "oraora",
+   "tatoo_shirt"
+  ],
+  "intros": [
+   0,
+   1,
+   2
+  ],
+  "wins": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "bounds": []
+ },
+ "feng7": {
+  "game": 7,
+  "name": "Feng Wei",
+  "short": "FENG",
+  "id": 14,
+  "tekken7": "fen",
+  "code": "qfe",
+  "outfits": "xs",
+  "base": "fen",
+  "row": 28,
+  "sex": "male",
+  "prefix": "Ta",
+  "voice": "ta",
+  "bust": [
+   "VS_CH_L_FEN_TK7_DEF",
+   [
+    358,
+    238,
+    153
+   ]
+  ],
+  "body": [
+   "CS_CH_L_FEN",
+   [
+    610,
+    282,
+    138
+   ]
+  ],
+  "title": "CS_CH_NAME_FEN",
+  "slot": "CS_CH_SLOT_FEN_01",
+  "parts": [
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/fen/Upper/fen_bdu_1p/Meshes/SK_CH_fen_bdu_1p_new"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/fen/Lower/fen_bdl_1p/Meshes/SK_CH_fen_bdl_1P"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/fen/Face/fen_fac/Meshes/SK_CH_fen_fac"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/fen/Hair/fen_har_1p/Meshes/SK_CH_fen_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "goldfish_denim",
+   "goldfish_silver",
+   "jingju",
+   "kingdom",
+   "kingdom_c1",
+   "tatoo_shirt"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1
+  ],
+  "bounds": []
+ },
+ "lili7": {
+  "game": 7,
+  "name": "Lili",
+  "short": "LILI",
+  "id": 15,
+  "tekken7": "lil",
+  "code": "qll",
+  "outfits": "xt",
+  "base": "lil",
+  "row": 30,
+  "sex": "female",
+  "prefix": "Mn",
+  "voice": "mn",
+  "bust": [
+   "VS_CH_L_LIL_TK7_DEF",
+   [
+    305,
+    238,
+    116
+   ]
+  ],
+  "body": [
+   "CS_CH_L_LIL",
+   [
+    600,
+    304,
+    116
+   ]
+  ],
+  "title": "CS_CH_NAME_LIL",
+  "slot": "CS_CH_SLOT_LIL_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/lil/Face/lil_fac/Meshes/SK_CH_lil_fac"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/lil/Lower/lil_bdl_1p/Meshes/SK_CH_lil_bdl_1P"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/lil/Upper/lil_bdu_1p/Meshes/SK_CH_lil_bdu_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/lil/Hair/lil_har_1p/Meshes/SK_CH_lil_har_1p"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "brass_band",
+   "brass_silver",
+   "gothic",
+   "gothic_c1",
+   "outfit",
+   "ruffle_bikini",
+   "sweetdevil"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "bounds": []
+ },
+ "dragunov7": {
+  "game": 7,
+  "name": "Sergei Dragunov",
+  "short": "DRAGUNOV",
+  "id": 16,
+  "tekken7": "dra",
+  "code": "qdr",
+  "outfits": "xv",
+  "base": "dra",
+  "row": 31,
+  "sex": "male",
+  "prefix": "Cn",
+  "voice": "cs",
+  "bust": [
+   "VS_CH_L_DRA_TK7_DEF",
+   [
+    345,
+    204,
+    138
+   ]
+  ],
+  "body": [
+   "CS_CH_L_DRA",
+   [
+    610,
+    266,
+    138
+   ]
+  ],
+  "title": "CS_CH_NAME_DRA",
+  "slot": "CS_CH_SLOT_DRA_01",
+  "parts": [
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/dra/Upper/dra_bdu_1p/Meshes/SK_CH_dra_bdu_1P"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/dra/Lower/dra_bdl_1p/Meshes/SK_CH_dra_bdl_1P"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/dra/Face/dra_fac/meshes/SK_CH_dra_fac"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/dra/Hair/dra_har_1p/Meshes/SK_CH_dra_har_1p"
+   ],
+   [
+    "hed",
+    "/Game/Character/Item/Meshes/dra/Head/dra_hed_1p/Meshes/SK_CH_dra_hed_1P"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "clown",
+   "clown_silver",
+   "skull_suit",
+   "sneaking",
+   "sneaking_c1",
+   "waiter"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "leo7": {
+  "game": 7,
+  "name": "Leo",
+  "short": "LEO",
+  "id": 17,
+  "tekken7": "leo",
+  "code": "qlo",
+  "outfits": "xw",
+  "base": "leo",
+  "row": 37,
+  "sex": "female",
+  "prefix": "Un",
+  "voice": "un",
+  "bust": [
+   "VS_CH_L_LEO_TK7_DEF",
+   [
+    342,
+    255,
+    113
+   ]
+  ],
+  "body": [
+   "CS_CH_L_LEO",
+   [
+    500,
+    326,
+    108
+   ]
+  ],
+  "title": "CS_CH_NAME_LEO",
+  "slot": "CS_CH_SLOT_LEO_01",
+  "parts": [
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/leo/Upper/leo_bdu_1p/Meshes/SK_CH_leo_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/leo/Lower/leo_bdl_1p/Meshes/SK_CH_leo_bdl_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/leo/Hair/leo_har_1p/Meshes/SK_CH_leo_har_1p"
+   ],
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/leo/Face/leo_fac/Meshes/SK_CH_leo_fac"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "musket",
+   "musket_c1",
+   "nehrusuits",
+   "special_forces",
+   "uniform",
+   "uniform_silver"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ },
+ "lars7": {
+  "game": 7,
+  "name": "Lars Alexandersson",
+  "short": "LARS",
+  "id": 18,
+  "tekken7": "lar",
+  "code": "qla",
+  "outfits": "xx",
+  "base": "lar",
+  "row": 38,
+  "sex": "male",
+  "prefix": "La",
+  "voice": "la",
+  "bust": [
+   "VS_CH_L_LAR_TK7_DEF",
+   [
+    355,
+    249,
+    136
+   ]
+  ],
+  "body": [
+   "CS_CH_L_LAR",
+   [
+    610,
+    308,
+    122
+   ]
+  ],
+  "title": "CS_CH_NAME_LAR",
+  "slot": "CS_CH_SLOT_LAR_01",
+  "parts": [
+   [
+    "fac",
+    "/Game/Character/Item/Meshes/lar/Face/lar_fac/Meshes/SK_CH_lar_fac"
+   ],
+   [
+    "bdu",
+    "/Game/Character/Item/Meshes/lar/Upper/lar_bdu_1p/Meshes/SK_CH_lar_bdu_1p"
+   ],
+   [
+    "bdl",
+    "/Game/Character/Item/Meshes/lar/Lower/lar_bdl_1p/Meshes/SK_CH_lar_bdl_1p"
+   ],
+   [
+    "har",
+    "/Game/Character/Item/Meshes/lar/Hair/lar_har_1p/Meshes/SK_CH_lar_har_1P"
+   ]
+  ],
+  "presets": [
+   "DefaultCos1P",
+   "DefaultCos2P",
+   "1p_c1",
+   "cloak",
+   "kimono",
+   "kimono_silver",
+   "njpw",
+   "outfit",
+   "outfit_c1",
+   "padding_vest"
+  ],
+  "intros": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "wins": [
+   0,
+   1,
+   2
+  ],
+  "bounds": []
+ }
+}
