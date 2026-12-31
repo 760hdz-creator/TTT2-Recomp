@@ -11,7 +11,7 @@ TEKKEN7_ID = 36               # her id in Tekken 7's roster (TKMovesets2 writes 
 TEKKEN7_CODE = 'elz'          # her code in Tekken 7's files (AkBankVoiceELZ.bnk, Item/Meshes/elz/)
 CODE = 'elz'                  # her three-letter code in the pack (not a code TTT2 already has)
 SEX = 'female'
-REVISION = 4                  # her gauge (1: packs made before have her EX moves free); its full sound (2); her own
+REVISION = 5                  # her gauge (1: packs made before have her EX moves free); its full sound (2); her own
                               # crouching 2 and back-turned kicks (3); her jump attacks' and qcb+4 dive kick's quick
                               # landing after a hit or a block, her dive kicks' arc; her own Tekken 7 side-hit
                               # launch (4)
@@ -54,6 +54,12 @@ CHAINS = [
     ('har', 'Hair_OPT043', [(0, -1, 0), (0, -1, 0.9), (0, -1, 0.8), (0, -1, 0.6), (0, -1, 0.3), (0, -1, 0.05),
                             (0, -1, -0.1), (0, -1, -0.15)]),
 ]
+
+# Her own outfit's skin textures are yellower than her face's (sRGB 198 170 145 on her chest, 198 172 162 on the skin the
+# game's clothes show): linear gains that bring them to the face's tone (convert/model.py)
+GAIN = {'MI_CH_elz_skin_body': (1.0, 1.03, 1.27), 'MI_CH_elz_skin_arm': (1.0, 1.02, 1.17),
+        'MI_CH_elz_skin_neck': (1.0, 1.02, 1.17), 'MI_CH_elz_skin_leg': (1.0, 1.0, 1.10),
+        'MI_CH_elz_skin_hand': (1.0, 1.02, 1.15)}
 
 MESHES = {
     'bdl': ('elz_bdl_1p', 'KOSHI_jnt', 0),

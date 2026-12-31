@@ -363,7 +363,8 @@ def bake_albedo(eff, textures, grey=False):
         The other skin bases with the same terms (its _metallic one, M_CH_skin_wet, M_CH_skin_wet_ao_SSP) are baked
         as the texture alone, as every released pack was: Tekken 7 draws Leroy (0.18) and Akuma (0.4) darker and
         Noctis (0.8) warmer, but taking their terms changes how those fighters look in their own outfits, which
-        the wardrobe must not do (Noctis came out tanned); that is a change of its own.
+        the wardrobe must not do (Noctis came out tanned); that is a change of its own. A definition with SKIN_TERMS
+        has them (Leroy, who came out as fair as Kazuya without his 0.18; Lidia, 1.2).
     Anything else: its colour texture as it is.
     grey: a colour-customisable material's colour texture taken by its brightness alone (D's luma), its colours giving
     the hue (a definition's GREY: Noctis's outfit, blue-grey in Tekken 7 where its textures are mauve)."""
@@ -403,7 +404,7 @@ def bake_albedo(eff, textures, grey=False):
             G, _ = textures.linear(tips[0])
             T = np.clip(T + s['HairTipsAdd'] * _resize_to(G, T.shape[:2]), 0, 1)
         return T * _col(v['Color01']), Ta
-    if base == 'M_CH_skin_wet_SSP':
+    if base == 'M_CH_skin_wet_SSP' or (eff.get('skin_terms') and base.startswith('M_CH_skin_wet')):
         D, Da = textures.linear(t['Diffuse'])
         luma = (D * np.array([0.3, 0.59, 0.11], np.float32)).sum(-1, keepdims=True)
         out = (D + s.get('Desaturation', 0.0) * (luma - D)) * s.get('Multiply', 1.0)
@@ -1400,6 +1401,7 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
     templates = load_templates(archives, d.TEMPLATES, d.TEMPLATE_TEXTURES)
     materials = source.materials()
     if source.game == 'tekken7':                 # (Tekken 8's come with its costume: tekken8_model)
+        materials.skin_terms = bool(getattr(d, 'SKIN_TERMS', False))
         colours = materials.costume_colours(t7['costume'])
         colours_2p = materials.costume_colours(t7['costume_2p']) if t7.get('costume_2p') else None
     palette = colours2p.Palette(archives.read(colours2p.KEY_GRID),
@@ -1587,6 +1589,8 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
                                   skin_hue if own_gain is None else None, skin_mask[name].get('other'))
             elif kind == 'skin':                 # TTT2's skin colours (skin.py)
                 rgb = skin.hue(skin.gained(rgb, skin_gain), skin_hue)
+                if name in gains:                # (a definition's GAIN: Eliza's body, yellower than her face)
+                    rgb = np.clip(rgb * np.asarray(gains[name], rgb.dtype), 0, 1)
             elif name in gains or kind in gains:  # (a definition's GAIN)
                 rgb = np.clip(rgb * gains.get(name, gains.get(kind)), 0, 1)
             if name in fill_under and al is not None:    # (a definition's: no dark texels round what its alpha draws)

@@ -65,7 +65,17 @@ def decode(pkg):
     def size(keys):
         return 12 * keys + ((keys * table + 3) & ~3 if keys > 1 and key_format else 0)
     need = max(offs[k] + size(offs[k + 1]) for k in range(0, n, 2))
-    start, _ = _locate_stream(d, o, need, offs)
+    scales, = struct.unpack_from('<i', d, o)
+    so = struct.unpack_from('<%di' % scales, d, o + 4) if 0 < scales <= n and scales % 2 == 0 else ()
+    try:
+        start, _ = _locate_stream(d, o, need, offs)
+    except InputError:
+        # (keys a hair from 0, 1e-24, are no fault: then the stream's length must be right to the byte, scales included)
+        need = max([need] + [so[k] + size(so[k + 1]) for k in range(0, len(so), 2)])
+        start = next((q + 4 for q in range(o + 4 + 4 * len(so), len(d) - 3 - need)
+                      if struct.unpack_from('<I', d, q)[0] == need), None)
+        if start is None:
+            raise
 
     def track(off, keys):
         vals = np.frombuffer(d, '<f4', 3 * keys, start + off).reshape(keys, 3).astype(np.float64)
@@ -86,4 +96,6 @@ def decode(pkg):
         q = np.concatenate([xyz, w[:, None]], 1)
         q /= np.linalg.norm(q, axis=1, keepdims=True)
         tracks[bone] = (pos, q)
-    return {'frames': frames, 'length': float(props.get('SequenceLength', frames / 60.0)), 'tracks': tracks}
+    # {bone: scale (3,)}: the first key of each (no scene object of Tekken 7 changes its size)
+    sized = {bone: np.frombuffer(d, '<f4', 3, start + so[2 * t]).astype(np.float64) for t, bone in enumerate(bones) if 2 * t < len(so)}
+    return {'scales': sized, 'frames': frames, 'length': float(props.get('SequenceLength', frames / 60.0)), 'tracks': tracks}

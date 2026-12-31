@@ -64,15 +64,21 @@ def opaque(rgb):
     return np.dstack([rgb, np.full(rgb.shape[:2], 255.)])
 
 
+CLOTH = 0x24600099                                  # a material's flags: colour, normal and gloss pictures
+
+
 class Pack:
     """a pack's model and textures, with objects added"""
     def __init__(self, folder, material=3):
         from ttt2char.ttt2 import bone, motbin, nud, nut
         self.folder = folder
-        self.code = next(f[:-4] for f in sorted(os.listdir(folder)) if re.fullmatch(r'\w{3}\.nud', f))
+        self.code = next(f[:3] for f in sorted(os.listdir(folder)) if re.fullmatch(r'\w{3}\.moveset', f))
         self.model, self.textures = nud.read(self.read('.nud')), nut.read(self.read('.nut'))
         self.bones, self.moves = bone.read(self.read('.bon')), motbin.read(self.read('.moveset'))
-        self.like = nud.read(self.read('/parts/model/900.nud'))['meshes'][0]['polys'][material]['materials'][0]
+        if os.path.exists(folder + '/parts/model/900.nud'):
+            self.like = nud.read(self.read('/parts/model/900.nud'))['meshes'][0]['polys'][material]['materials'][0]
+        else:                                       # (a fighter with a body in one piece: his own cloth's)
+            self.like = next(p['materials'][0] for m in self.model['meshes'] for p in m['polys'] if p['materials'][0]['flags'] == CLOTH)
         self.next = (min(t['gidx'] for t in self.textures['textures']) & ~0xFFF) + 0xA00
         if any(t['gidx'] >= self.next for t in self.textures['textures']):
             raise ValueError('%s has no room for the textures of objects' % self.code)
@@ -540,6 +546,162 @@ def noctis(folder, tekken8, tekken7, movesets):
     pack.write()
 
 
+def scene_objects(folder, tekken7, objects):
+    """Objects of Tekken 7's intros and win poses that move by themselves (its BP_Drama_<fighter> shows them; a scene's origin is the
+    fighter's place). objects: [(bone, model's path, corners to keep (0: all), {the fighter's move: the object's clip})], paths below
+    Content/Character/ without .uasset. The parts a pose goes on to, which hold its last frame, show the clip's last frame."""
+    from ttt2char.convert import idmaps, retarget
+    from ttt2char.convert.model import linear_to_srgb
+    from ttt2char.source import Tekken7Source
+    from ttt2char.tekken7 import anim, material, mesh, texture, uasset
+    from ttt2char.ttt2 import animation, motion
+    paks, pack = tekken7(), Pack(folder)
+    source, home = Tekken7Source(paks), next(k for k in paks.index if '/dramadata/' in k.lower()).lower().split('dramadata/')[0]
+    known, pictures = source.materials(), source.textures()
+    index = {k.lower(): k for k in paks.index}
+    package = lambda n: uasset.Package(paks.read(index[os.path.normpath(home + n).replace(os.sep, '/').lower() + '.uasset']), n)
+    clips, out = os.path.join(folder, 'puppets'), {}
+    os.makedirs(clips, exist_ok=True)
+
+    def picture(e, *names):
+        """a material's own picture, not one of the shaders' empty ones"""
+        for n in names:
+            p = e['textures'].get(n)
+            if p and '/shader/' not in str(p) and pictures.exists(p):
+                return np.clip(linear_to_srgb(pictures.linear(p)[0]) * 255 + .5, 0, 255).astype(np.uint8)
+
+    def look(e, size):
+        rgb, half = None, size // 2
+        if 'glass' in e['base'].lower() or 'window' in e['name'].lower():            # (TTT2's objects are solid: a dark pane)
+            return pack.material(opaque(np.full((8, 8, 3), (26., 30., 34.))), np.full((8, 8, 4), 128.),
+                                 shine(np.full((8, 8), .15), np.zeros((8, 8)), np.ones((8, 8))))
+        rgb, _ = source.bake_albedo(e, pictures)
+        colour = picture(e, 'BaseColorMap') if rgb is None else (linear_to_srgb(np.clip(rgb, 0, 1)) * 255 + .5).astype(np.uint8)
+        colour = small(np.zeros((8, 8, 3), np.uint8) + 90 if colour is None else colour, size)
+        n, s = e['textures'].get('Normal'), picture(e, 'specluar', 'SRMH')
+        if n and pictures.exists(n):
+            bumps = normal_map(small(np.asarray(texture.Texture2D(uasset.load(paks, material.short_ref(str(n)).split('.')[0])).decode())[..., :3].astype(np.uint8), half))
+        else:
+            bumps = normal_map(np.zeros((half, half, 3)) + (128, 128, 255))
+        if s is not None and 'SRMH' in e['textures']:       # (a car's paint: specular, roughness, metal)
+            s = small(s, half) / 255
+            return pack.material(opaque(colour), bumps, shine(s[..., 1], s[..., 2], np.ones((half, half))))
+        return pack.material(opaque(colour), bumps, shine(np.full((half, half), .75), np.zeros((half, half)), np.ones((half, half))))
+
+    # his own clips' last hips: where the scene leaves him
+    body = retarget.ttt2_skeleton(pack.bones)
+    motions = pack.read('.motion')
+    begin = motions.find(b'MOTA')
+    _, offsets = motion.mota_offsets(motions, begin)
+    rows = pack.moves.tables['moves']
+    names = [pack.moves.move_name(i) or '' for i in range(len(rows))]
+
+    def last_hips(clip):
+        his = animation.decode(motions[begin + offsets[clip - 0x4000]:])
+        _, placed = retarget.pose(body, np.asarray(his['values'])[-1:, :23], his.get('type', his.get('kind')))
+        return placed[0, body.index[next(n for n in body.index if n.upper().startswith('KOSHI'))]]
+
+    def after(i):
+        family, seen = names[i].split('_')[0].lower() + '_', [i]
+        for m in seen:
+            for x in idmaps.cancels(pack.moves, rows[m]['cancel']) if rows[m]['cancel'] is not None else ():
+                t = x['move_id']
+                if t < len(rows) and t not in seen and re.match(re.escape(family) + '[sw]', names[t], re.I):
+                    seen.append(t)
+        return seen[1:]
+
+    for bone, path, most, scenes in objects:
+        m = mesh.SkeletalMesh(package(path))
+        g, k = m.geometry(0), m.skeleton
+        corners, width = g['joints'].shape
+        weights, joints = np.zeros((corners, 8)), np.zeros((corners, 8), np.int64)
+        weights[:, :width], joints[:, :width] = g['weights'], g['joints']
+        weights /= np.maximum(weights.sum(1, keepdims=True), 1e-9)
+        rest, parents = np.asarray(k['pose'], float), k['parents']
+        bind = poses(rest[None], parents)[0]
+        world, looks, parts = AXES @ bind @ AXES, {}, []
+        world[:, :3, 3] *= 10
+        for section, t in zip(m.lods[0].sections, g['triangles']):
+            e = known.effective(material.short_ref(m.materials[section.material_index]['material']))
+            if 'eye_add' in e['base'].lower() or 'yodare' in e['name'].lower():    # (light on the eyes and drool: TTT2 has nothing like it)
+                continue
+            if e['name'] not in looks:
+                looks[e['name']] = look(e, 512)
+            parts.append((e['name'], t, looks[e['name']]))
+        # how each joint goes from the bind pose, frame by frame; joints that go alike become one (the engine has room for 64)
+        back, ways = np.linalg.inv(bind), {}
+        for own, clip in scenes.items():
+            a = anim.decode(package(clip))
+            local = np.tile(rest, (a['frames'], 1, 1))
+            for b, (p, q) in a['tracks'].items():
+                local[:, b, :4], local[:, b, 4:7] = q, p
+                local[:, b, 7:10] = a['scales'].get(b, local[0, b, 7:10])
+            ways[own] = AXES @ (poses(local, parents) @ back) @ AXES
+            ways[own][..., :3, 3] *= 10
+        names_of = k['names']
+        if len(parents) > 64:
+            # (their turns as far as they move a point half a metre away, mm)
+            together = np.concatenate([(w[:, :, :3] * [500, 500, 500, 1]).transpose(1, 0, 2, 3).reshape(len(parents), -1) for w in ways.values()], 1)
+            for near in (.5, 1, 2, 4, 8, 16, 32):
+                kept, new = [], np.zeros(len(parents), int)
+                for j in np.unique(joints[weights > 0]):
+                    same = next((i for i, x in enumerate(kept) if abs(together[x] - together[j]).max() < near), len(kept))
+                    if same == len(kept):
+                        kept.append(int(j))
+                    new[j] = same
+                if len(kept) <= 64:
+                    break
+            else:
+                raise ValueError('%s has %d joints that move' % (path, len(kept)))
+            joints, ways = new[joints], {own: w[:, kept] for own, w in ways.items()}
+            names_of, parents, world = [names_of[j] for j in kept], [-1] * len(kept), world[kept]
+        turn = lambda v: np.asarray(v[:, [0, 2, 1]], float)
+        pack.add(bone, dict(pos=turn(g['positions']) * 10, nrm=turn(g['normals']), uv=np.asarray(g['uvs'][:, 0], float),
+                            tan=np.concatenate([turn(g['tangents'][:, :3]), -np.asarray(g['tangents'][:, 3:], float)], 1),
+                            joints=joints, weights=weights), parts, most, (names_of, parents, world), (0., 1000., 0., 12000.))
+        for own, way in ways.items():
+            put = lambda x: b'PUP1' + struct.pack('<2I', x.shape[1], len(x)) + np.swapaxes(x, -1, -2)[..., :3].astype('<f4').tobytes()
+            plays = {rows[i]['anim'] for i in range(len(rows)) if names[i] == own}
+            if not plays:
+                raise ValueError('the moveset has no %s' % own)
+            f = '%d_%s' % (bone, own.split('_', 1)[1])
+            hips, held = last_hips(next(iter(plays))), way[-1:].copy()
+            held[..., 0, 3] -= hips[0]
+            held[..., 2, 3] -= hips[2] - 11
+            for name, x in ((f + '.pup', way), (f + '_end.pup', held)):
+                with open(os.path.join(clips, name), 'wb') as to:
+                    to.write(put(x))
+            first = [i for i in range(len(rows)) if rows[i]['anim'] in plays]
+            for i in first:
+                out[bone, names[i]] = f + '.pup'
+            for i in first:
+                for x in after(i):
+                    if rows[x]['anim'] not in plays and not pack.moves.anim_name(x).startswith('co_') and (bone, names[x]) not in out:
+                        out[bone, names[x]] = f + '_end.pup'
+    pack.props = ['puppet %d %s %s\n' % (bone, move, f) for (bone, move), f in out.items()]
+    pack.write()
+
+
+def leroy7(folder, tekken8, tekken7, movesets):
+    dog, wood = 'dramadata/itemmesh/nsb/t7_sm_nsb_dog/anim/t7_mo_nsb_dog_', 'dramadata/itemmesh/nsb/t7_sm_nsb_mokujintou/'
+    scene_objects(folder, tekken7, [
+        (196, 'characterally/nsbdog/mesh/sk_ch_nsb_dog_a', 6000, {'nb_s00': dog + 's00', 'nb_w00': dog + 'w00', 'nb_w01': dog + 'w01'}),
+        (198, wood + 'meshes/t7_sk_nsb_mokujin', 0, {'nb_s01': wood + 'anim/t7_mo_nsb_mokujin_s01'})])
+
+
+def lidia(folder, tekken8, tekken7, movesets):
+    home = 'dramadata/itemmesh/nsd/'
+    scene_objects(folder, tekken7, [
+        (196, '../stage/stg32/mesh/vehicle/car/sk_car_nsd', 9000, {'nd_s01': home + 't7_sk_nsd_car/anim/t7_mo_nsd_car_s01'}),
+        (198, home + 't7_sk_nsd_cellular/meshes/sk_ch_nsd_cellular', 0, {'nd_s01': home + 't7_sk_nsd_cellular/anim/t7_mo_nsd_cellular_s01'}),
+        (200, home + 't7_sk_nsd_file/meshes/sk_ch_nsd_file', 0, {'nd_s01': home + 't7_sk_nsd_file/anim/t7_mo_nsd_file_s01'})])
+
+
+def fahkumram(folder, tekken8, tekken7, movesets):
+    home = 'dramadata/itemmesh/nsc/t7_sm_nsc_restraint_machine/'
+    scene_objects(folder, tekken7, [(196, home + 'meshes/sk_ch_nsc_restraint_machine', 9000, {'nc_s02': home + 'anim/t7_mo_nsc_s02_machine'})])
+
+
 # ---- eyelids
 def eyelids(folder, shadow):
     """The upper lids' paint lifted. A closed lid stretches the few rows of dark liner over the whole eye, and TTT2's skin shader
@@ -580,7 +742,7 @@ def eyelids(folder, shadow):
         f.write(nut.write(textures))
 
 
-TOUCHES = {'rei': reina, 'azu': azucena, 'lry': leroy, 'mrz': noctis}
+TOUCHES = {'rei': reina, 'azu': azucena, 'lry': leroy, 'mrz': noctis, 'nsb': leroy7, 'nsd': lidia, 'nsc': fahkumram}
 
 
 def touch(folder, code, tekken8, tekken7, movesets):

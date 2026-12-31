@@ -13,7 +13,8 @@ DONOR = 'lar'
 DONOR_ROW = 38
 MOVESET_SOURCE = 'tekken8'
 STAND_IN = ('hei', 13)        # the TTT2 fighter whose moveset he fights with while his own is not saved
-REVISION = 1
+REVISION = 2                  # as light as Tekken 7's Leroy (2)
+SKIN_GAIN = (3.25, 3.95, 5.7)  # the nearest fighters' gain left him darker than Tekken 7's Leroy (93 65 52, not 114 78 64)
 
 TEKKEN8 = {
     'costume': '1p',

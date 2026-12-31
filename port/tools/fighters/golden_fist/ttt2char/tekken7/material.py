@@ -87,7 +87,8 @@ class Materials:
         dfl = self.base_defaults(r['base']) if r['base_class'] == 'Material' else \
             {'vectors': {}, 'scalars': {}, 'textures': {}, 'fixed': []}
         name = path.split('.')[-1]
-        eff = {'name': name, 'base': r['base'].split('.')[-1], 'overrides': r['overrides'], 'fixed': list(dfl['fixed'])}
+        eff = {'name': name, 'base': r['base'].split('.')[-1], 'overrides': r['overrides'], 'fixed': list(dfl['fixed']),
+               'skin_terms': getattr(self, 'skin_terms', False)}     # (model.bake_albedo)
         for k in ('vectors', 'scalars', 'textures'):
             eff[k] = dict(dfl[k])
             eff[k].update(r[k])

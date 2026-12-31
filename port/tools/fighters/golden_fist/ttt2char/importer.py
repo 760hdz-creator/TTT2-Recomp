@@ -494,6 +494,9 @@ def _run(name, tekken7, movesets, game, out, log, make_shared, files, tekken8, m
                 log('         name call: joined from TTT2\'s calls %s' % ' and '.join(
                     namecall.joined_codes(d.NAME_CALL_JOIN)))
         vlist = voice.voice_list(rpx, d.DONOR)
+        if game_of(d) == 'tekken7':
+            names = sorted(c[0] for kind in ('intro', 'win') for c in clips.kinds.get((kind, None), []))
+            voice.follow_poses(clips, d.MOVESET.get('direct', ()), source.subtitles(d, names) if names else {})
         banks, lines, wins, voice_extra, sound_extra, streams = voice.build(
             clips, {w: archives.raw(key_of('%s_%s.nus3bank' % (w, d.DONOR))) for w in ('se_Chr', 'se_Dwi', 'rm_Dst',
                                                                                      'rm_Dwi')}, d.CODE, vlist, slot,
@@ -552,7 +555,8 @@ def _run(name, tekken7, movesets, game, out, log, make_shared, files, tekken8, m
         moves, motions, xml, effect_files, mvl = _converted_moveset(source.paks, archives, d, slot, place, own_moveset,
                                                                     heihachi, donor_xml, effect_files, wins, vlist,
                                                                     voice_extra, opt_anims, part3, bon, log, step,
-                                                                    effects, unsaid=unsaid, shown=shown)
+                                                                    effects, unsaid=unsaid, shown=shown,
+                                                                    said=clips.said)
 
     lids = face.tekken7_lids(tkmvst.face_animations(own_moveset)) if own_moveset is not None else None
     # (a Tekken 8 fighter: no face animations of its own to measure; its eyes' closing turn measured on the meshes)
@@ -615,7 +619,7 @@ def _run(name, tekken7, movesets, game, out, log, make_shared, files, tekken8, m
 
 
 def _converted_moveset(paks, archives, d, slot, place, k, heihachi, donor_xml, effect_files, wins, vlist, voice_extra,
-                       opt_anims, part3, bon, log, step, effects=None, unsaid=frozenset(), shown=None):
+                       opt_anims, part3, bon, log, step, effects=None, unsaid=frozenset(), shown=None, said=None):
     """The fighter's own Tekken 7 moveset converted (k: its tkmvst.read), with its effects and command list ->
     (moveset bytes, motion pack bytes, item database, effect files, command list or None). unsaid: the kinds of lines
     ('intro', 'win') it has none of (its voice); shown: its poses' subtitles (subtitles.values)."""
@@ -637,6 +641,7 @@ def _converted_moveset(paks, archives, d, slot, place, k, heihachi, donor_xml, e
                           archives.entry('data005', d.DONOR_ROW), motbin.read(archives.entry('data006', 13)),
                           archives.entry('data004', 0), maps, usage, place['row'], d)
     _options(c, archives, d, wins, vlist, voice_extra, tag_states, bon)
+    c.said = said or {}              # (the clip each tone of its lines plays: convert/voice.py build)
     c.unsaid = frozenset(unsaid)    # (its poses leave the donor's lines of these kinds out)
     c.subtitles = shown             # (... and show its own subtitles)
     c.opt_anims, c.part3 = opt_anims, part3

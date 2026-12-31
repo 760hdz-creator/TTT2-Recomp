@@ -151,6 +151,18 @@ class Clips:
         return None
 
 
+def follow_poses(clips, direct, texts):
+    """The intro lines and win quotes in the order the donor's tones take them: only those of the poses the
+    definition's MOVESET['direct'] uses (a pose left out for want of its object keeps no line: it would play over
+    another one), the lines with words (texts: {event name: subtitles}) before grunts and laughs."""
+    poses = {name for _, how, names in direct if how == 'anim' for name in names}
+    for kind in (('intro', None), ('win', None)):
+        used = [c for c in clips.kinds.get(kind, []) if c[0] in poses]
+        if used:
+            clips.kinds[kind] = sorted(used, key=lambda c: c[0] not in texts)
+    clips.long_quote = 1                  # (the streamed win quote: the second, as the donors' poses say the first of se_Dwi's)
+
+
 def _resample(a, rate, to):
     if rate == to:
         return a
@@ -192,8 +204,11 @@ def build(clips, donor_banks, code, vlist, slot, effects=(), plain_effects=False
     se_Chr follows the voice list; the other banks take clips in turn from one round of each kind (rm_Dwi gets a win
     quote se_Dwi has not)."""
     out, report, wins, extra, streams = {}, [], {}, [], {}
+    clips.said = {}                       # {bank: {tone: its clip's name}}: a donor's pose takes the pose of its line
     counter = {}
     for which, data in donor_banks.items():
+        if which == 'rm_Dwi' and hasattr(clips, 'long_quote'):
+            counter[('win', None)] = clips.long_quote
         for rate in RATES:
             start = dict(counter)
             tones = {}
@@ -206,6 +221,8 @@ def build(clips, donor_banks, code, vlist, slot, effects=(), plain_effects=False
         out['%s_%s.nus3bank' % (which, code)] = written
         if which == 'se_Dwi':
             wins = placed
+        if which != 'se_Chr':
+            clips.said[which] = {tone: clip[0] for tone, clip in tones.items()}
         if which in ('rm_Dst', 'rm_Dwi'):
             streams[which] = tones
         if which == 'se_Chr':

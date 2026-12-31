@@ -16,7 +16,7 @@ import argparse, hashlib, json, os, shutil, subprocess, sys, threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, 'golden_fist'), HERE]
 MOST = 19                   # places of the select screen's three rows (assemble.py)
-VERSION = 1                 # one more whenever packs come out differently: they are made again then
+VERSION = {'Tekken 7': 2, 'Tekken 8': 2}     # by game, one more whenever its packs come out differently: they are made again then
 
 # Everyone the importer knows, in the order of their places. The order is the same for all players, whatever they own: a set is
 # the same set only with the same fighters in the same places. New ones go behind the last.
@@ -86,9 +86,9 @@ def stamp(data, game):
     """what a pack is made from: this importer, and the version of the game whose moves were saved"""
     try:
         with open(os.path.join(data, 'builds.json')) as f:
-            return '%d %s' % (VERSION, json.load(f).get(game, ''))
+            return '%d %s' % (VERSION[game], json.load(f).get(game, ''))
     except OSError:
-        return '%d ' % VERSION
+        return '%d ' % VERSION[game]
 
 
 def made(data, code, game):

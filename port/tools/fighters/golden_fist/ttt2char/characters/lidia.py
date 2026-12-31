@@ -11,6 +11,7 @@ TEKKEN7_CODE = 'nsd'
 CODE = 'nsd'
 REVISION = 1                  # her moves' sound effects (Tekken 7's bank 15), her own crouching d/f+3
 SEX = 'female'
+SKIN_TERMS = True             # her skin's own brightness, 1.2 of its texture (convert/model.py bake_albedo)
 
 # Ordered built-in Tekken 7 preset sets for the native costume chooser.
 PRESETS = (

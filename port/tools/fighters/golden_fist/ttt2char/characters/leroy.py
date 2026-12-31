@@ -13,6 +13,7 @@ CODE = 'nsb'
 REVISION = 2                  # his moves' sound effects (Tekken 7's bank 15); effects at his cane's point;
                               # his parries: b+2 and the ones that follow it (2)
 SEX = 'male'
+SKIN_TERMS = True             # his skin is drawn at 0.18 of its texture (convert/model.py bake_albedo)
 
 # Ordered built-in Tekken 7 preset sets for the native costume chooser.
 PRESETS = (

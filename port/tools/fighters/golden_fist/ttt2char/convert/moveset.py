@@ -4935,12 +4935,20 @@ class Converter:
         dj = d.aliases[0]
         turn = collections.Counter()
         by_tone = {tone: name for name, tone in self.win_tones.items()}
+        said = getattr(self, 'said', {})                 # {bank: {tone: clip}} (voice.build)
+        def line(j):
+            """The clip the pose's own line is (the one it streams, else its win quote)."""
+            for f, idv, v in M.xps(d, d.tables['moves'][j]['extraprops']):
+                if idv == STREAM_LINE_PROP and v & 0xFF000000 == STREAM_LINE_VALUE:
+                    return said.get('rm_Dwi' if v & 0x1000 else 'rm_Dst', {}).get(v & 0xFFF)
+            return said.get('se_Dwi', {}).get(quote_tone(j))
 
         def quote_tone(j):
             for f, idv, v in M.xps(d, d.tables['moves'][j]['extraprops']):
                 if idv == WIN_QUOTE_PROP and v & 0xFFFFF000 == WIN_QUOTE_VALUE:
                     return v & 0xFFF
             return None
+        spoken = {line(j) for j in range(len(d.tables['moves'])) if d.tables['moves'][j]['extraprops'] is not None} if said else ()
 
         def sub(j):
             name = d.move_name(j)
@@ -4952,8 +4960,10 @@ class Converter:
                     break
                 if how == 'move':
                     return self.newidx[self.kn[own[0]]]
-                pick = by_tone.get(quote_tone(j))
+                pick = line(j) if said else by_tone.get(quote_tone(j))
                 if pick not in own:
+                    if said and line(j) is None:         # (a pose without a line: rather one that says nothing)
+                        own = [n for n in own if n not in spoken] or own
                     pick = own[turn[pat] % len(own)]
                     turn[pat] += 1
                 self.pose_sequence(j, self.kn[pick])
