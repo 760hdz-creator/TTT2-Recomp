@@ -1292,7 +1292,12 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Pl",
+  "direct": "Pl",
+  "bounds": [
+   "Pl_Swkawara",
+   "Pl_midlp"
+  ]
  },
  "law8": {
   "game": 8,
@@ -1356,7 +1361,14 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Lw",
+  "direct": "Lw",
+  "bounds": [
+   "Lw_4rprp",
+   "Lw_DwRP",
+   "Lw_sDwRP",
+   "d_pu06"
+  ]
  },
  "king8": {
   "game": 8,
@@ -1412,7 +1424,15 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Kg",
+  "direct": "Kg",
+  "bounds": [
+   "Kg_Headbat",
+   "Kg_fs_chop",
+   "Kg_fs_chop2",
+   "Kg_fs_chop3",
+   "Kg_t_srp00B"
+  ]
  },
  "yoshimitsu8": {
   "game": 8,
@@ -1468,6 +1488,8 @@
    1,
    2
   ],
+  "prefix": "Ym",
+  "direct": "Ym",
   "bounds": []
  },
  "hwoarang8": {
@@ -1528,7 +1550,11 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Hw",
+  "direct": "Hw",
+  "bounds": [
+   "Hw_s_tlk"
+  ]
  },
  "xiaoyu8": {
   "game": 8,
@@ -1591,7 +1617,22 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Fu",
+  "direct": "Fu",
+  "bounds": [
+   "Fu_Jump_RP01F",
+   "Fu_R_rp01",
+   "Fu_jplkB_lp",
+   "Fu_jplkF_lp",
+   "Fu_jplk_lp",
+   "Fu_jplrk02F",
+   "Fu_jprk00",
+   "Fu_jprk00F",
+   "Fu_ryuho00",
+   "Fu_ryuho00C_",
+   "Fu_s_tlk",
+   "Fu_sohek01"
+  ]
  },
  "jin8": {
   "game": 8,
@@ -1635,7 +1676,6 @@
    "1p_v1",
    "1p_v2",
    "demon_dogi",
-   "rev_001",
    "snk_1p"
   ],
   "hidden": [
@@ -1652,7 +1692,15 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Jz",
+  "direct": "Jz",
+  "bounds": [
+   "Jz_3rk",
+   "Jz_lusako",
+   "Jz_tate_kick",
+   "kz_kakat",
+   "kz_kakatL"
+  ]
  },
  "bryan8": {
   "game": 8,
@@ -1711,7 +1759,15 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Bx",
+  "direct": "Bx",
+  "bounds": [
+   "Bx_6rklp",
+   "Bx_Sway_RPRK",
+   "Bx_slashRKH",
+   "Bx_smklrp",
+   "Bx_sphiji"
+  ]
  },
  "kazuya8": {
   "game": 8,
@@ -1780,7 +1836,15 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Kz",
+  "direct": "Kz",
+  "bounds": [
+   "Kz_jplk00",
+   "Kz_jplk00F",
+   "Kz_kakat",
+   "Kz_mrk",
+   "Kz_syutou"
+  ]
  },
  "steve8": {
   "game": 8,
@@ -1839,7 +1903,19 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Uk",
+  "direct": "Uk",
+  "bounds": [
+   "Uk_LtacLp",
+   "Uk_RUN_rp00",
+   "Uk_dragon_rp",
+   "Uk_flk_CF",
+   "Uk_flk_CR",
+   "Uk_pkb_rplp",
+   "Uk_pkbdemp02",
+   "Uk_s_tlp02",
+   "Uk_sway_lp"
+  ]
  },
  "jack8": {
   "game": 8,
@@ -1906,6 +1982,8 @@
    1,
    2
   ],
+  "prefix": "Jc",
+  "direct": "Jc",
   "bounds": []
  },
  "asuka8": {
@@ -1970,7 +2048,12 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Jn",
+  "direct": "As",
+  "bounds": [
+   "Jn_hizaelb",
+   "Jn_t_srp00"
+  ]
  },
  "deviljin8": {
   "game": 8,
@@ -2037,7 +2120,16 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Dj",
+  "direct": "Dj",
+  "bounds": [
+   "Dj_4lk00",
+   "Dj_AIR_kick",
+   "Dj_kakatL",
+   "Dj_lusako",
+   "Dj_mrkS",
+   "Dj_sjk03h"
+  ]
  },
  "feng8": {
   "game": 8,
@@ -2096,7 +2188,15 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Ta",
+  "direct": "Ta",
+  "bounds": [
+   "Ta_housui",
+   "Ta_jprp03",
+   "Ta_rk00F_2",
+   "Ta_senkai3",
+   "Ta_step_Zutuki"
+  ]
  },
  "lili8": {
   "game": 8,
@@ -2156,7 +2256,17 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Mn",
+  "direct": "Mn",
+  "bounds": [
+   "Mn_R_lrp01",
+   "Mn_R_rkcom02",
+   "Mn_R_rkcom02R",
+   "Mn_bakulk",
+   "Mn_kiling",
+   "Mn_t_slkF",
+   "SPMnA_03"
+  ]
  },
  "dragunov8": {
   "game": 8,
@@ -2215,7 +2325,16 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Cn",
+  "direct": "Cn",
+  "bounds": [
+   "Cn_Whammer",
+   "Cn_lplkrp",
+   "Cn_rkkkt",
+   "Cn_runrp00",
+   "Cn_russianhook",
+   "Cn_t_slp00"
+  ]
  },
  "leo8": {
   "game": 8,
@@ -2274,7 +2393,12 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Un",
+  "direct": "Un",
+  "bounds": [
+   "Un_4rplrp",
+   "Un_t_srp00"
+  ]
  },
  "lars8": {
   "game": 8,
@@ -2333,7 +2457,16 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "La",
+  "direct": "La",
+  "bounds": [
+   "La_Boltliner2",
+   "La_DentWP",
+   "La_lp03",
+   "La_s_trp2",
+   "La_t_slrpF",
+   "La_t_srp00"
+  ]
  },
  "alisa8": {
   "game": 8,
@@ -2400,7 +2533,18 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Aa",
+  "direct": "Aa",
+  "bounds": [
+   "Aa_4rklk",
+   "Aa_4rklk_chain",
+   "Aa_4rplp",
+   "Aa_chain9WP3",
+   "Aa_jprkrk",
+   "Aa_lrp00",
+   "Aa_skateboard",
+   "Aa_stechaRPLP"
+  ]
  },
  "claudio8": {
   "game": 8,
@@ -2459,6 +2603,8 @@
    1,
    2
   ],
+  "prefix": "It",
+  "direct": "It",
   "bounds": []
  },
  "shaheen8": {
@@ -2526,6 +2672,8 @@
    1,
    2
   ],
+  "prefix": "Ab",
+  "direct": "Ab",
   "bounds": []
  },
  "nina8": {
@@ -2589,7 +2737,16 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Ni",
+  "direct": "Ni",
+  "bounds": [
+   "Ni_2hit_2",
+   "Ni_2hit_COUNTER",
+   "Ni_2hit_HIT",
+   "Ni_Upshou2",
+   "Ni_jprk00",
+   "Ni_sjrk_KAK"
+  ]
  },
  "lee8": {
   "game": 8,
@@ -2652,7 +2809,17 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Le",
+  "direct": "Le",
+  "bounds": [
+   "Le_jplklp",
+   "Le_ki01",
+   "Le_lklk_01",
+   "Le_rk00B",
+   "Le_rphkLp",
+   "Le_sidpu00",
+   "le_6rk_lk"
+  ]
  },
  "kuma8": {
   "game": 8,
@@ -2709,7 +2876,13 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Km",
+  "direct": "Km",
+  "bounds": [
+   "Km_hikikomiL",
+   "Km_hikikomiR",
+   "Km_tslkrp"
+  ]
  },
  "panda8": {
   "game": 8,
@@ -2766,7 +2939,13 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Km",
+  "direct": "Pn",
+  "bounds": [
+   "Km_hikikomiL",
+   "Km_hikikomiR",
+   "Km_tslkrp"
+  ]
  },
  "zafina8": {
   "game": 8,
@@ -2837,7 +3016,18 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Qt",
+  "direct": "Qt",
+  "bounds": [
+   "Qt_fKAM_lrk01",
+   "Qt_fKAM_lrp",
+   "Qt_fKAM_rp01",
+   "Qt_kKAM_lrp01",
+   "Qt_kakat",
+   "Qt_lrp00",
+   "Qt_sidatk_l",
+   "Qt_sidatk_r"
+  ]
  },
  "jun8": {
   "game": 8,
@@ -2901,7 +3091,15 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Ju",
+  "direct": "Ju",
+  "bounds": [
+   "Ju_Defence_LK",
+   "Ju_LSideRK",
+   "Ju_Offence_WP",
+   "Ju_RSideRK",
+   "Ju_SideRK"
+  ]
  },
  "raven8": {
   "game": 8,
@@ -2960,8 +3158,7 @@
    "1p_p",
    "1p_v1",
    "1p_v2",
-   "bluecaw",
-   "glaoff"
+   "bluecaw"
   ],
   "hidden": [
    "MI_CH_bbn_add_tealine",
@@ -2977,7 +3174,16 @@
    1,
    2
   ],
-  "bounds": []
+  "prefix": "Nj",
+  "direct": "Nj",
+  "bounds": [
+   "Nj_R_rplk00",
+   "Nj_commetatemi",
+   "Nj_comrollk",
+   "Nj_hizi00",
+   "Nj_lprp00F",
+   "Nj_quickmid00"
+  ]
  },
  "eddy8": {
   "game": 8,
@@ -3026,8 +3232,6 @@
    "1p",
    "2p",
    "1p_p",
-   "1p_v1",
-   "1p_v2",
    "bijou"
   ],
   "hidden": [
@@ -3044,6 +3248,8 @@
    1,
    2
   ],
+  "prefix": "Cp",
+  "direct": "Cp",
   "bounds": []
  },
  "lidia8": {
@@ -3089,8 +3295,6 @@
    "1p",
    "2p",
    "1p_p",
-   "1p_v1",
-   "1p_v2",
    "president"
   ],
   "hidden": [
@@ -3107,6 +3311,8 @@
    1,
    2
   ],
+  "prefix": "Cbr",
+  "direct": "Cbr",
   "bounds": []
  },
  "heihachi8": {
@@ -3156,8 +3362,6 @@
    "1p",
    "2p",
    "1p_p",
-   "1p_v1",
-   "1p_v2",
    "whitetiger"
   ],
   "hidden": [
@@ -3174,6 +3378,8 @@
    1,
    2
   ],
+  "prefix": "He",
+  "direct": "He",
   "bounds": []
  },
  "anna8": {
@@ -3223,8 +3429,6 @@
    "1p",
    "2p",
    "1p_p",
-   "1p_v1",
-   "1p_v2",
    "blackmottled"
   ],
   "hidden": [
@@ -3241,6 +3445,8 @@
    1,
    2
   ],
+  "prefix": "An",
+  "direct": "An",
   "bounds": []
  },
  "fahkumram8": {
@@ -3290,8 +3496,6 @@
    "1p",
    "2p",
    "1p_p",
-   "1p_v1",
-   "1p_v2",
    "guardian"
   ],
   "hidden": [
@@ -3308,6 +3512,8 @@
    1,
    2
   ],
+  "prefix": "Tgr",
+  "direct": "Tgr",
   "bounds": []
  },
  "armorking8": {
@@ -3353,8 +3559,6 @@
    "1p",
    "2p",
    "1p_p",
-   "1p_v1",
-   "1p_v2",
    "black_wrestler"
   ],
   "hidden": [],
@@ -3368,6 +3572,8 @@
    1,
    2
   ],
+  "prefix": "Ak",
+  "direct": "Ak",
   "bounds": []
  },
  "bob8": {
@@ -3417,8 +3623,6 @@
    "1p",
    "2p",
    "1p_p",
-   "1p_v1",
-   "1p_v2",
    "black_suit"
   ],
   "hidden": [
@@ -3435,6 +3639,8 @@
    1,
    2
   ],
+  "prefix": "Ft",
+  "direct": "Ft",
   "bounds": []
  },
  "heihachi7": {

@@ -104,6 +104,19 @@ def definition(paks, base, costume):
     return types.SimpleNamespace(**copied)
 
 
+def definition8(source, base, preset):
+    """The same of a Tekken 8 fighter: `preset` is one of his costumes' names there (1p, rev_001)."""
+    from ..tekken8 import costume
+    parts = costume.costume(source.store, base.TEKKEN8_CODE, preset)['parts']
+    meshes = {}
+    for tag, _ in parts:
+        kind = tag.rstrip('0123456789')
+        meshes[tag] = base.MESHES.get(tag) or ('%s_%s' % (base.CODE, tag),) + versions._PARTS8.get(kind, ('KOSHI_jnt', 8))
+    copied = {key: value for key, value in vars(base).items() if key.isupper()}
+    copied.update(TEKKEN8={**{k: v for k, v in base.TEKKEN8.items() if k != 'costume_2p'}, 'costume': preset}, MESHES=meshes)
+    return types.SimpleNamespace(**copied)
+
+
 def codes(base):
     """Reserved three-letter body codes; these are not additional roster fighters."""
     if base.CODE not in PREFIXES:
@@ -150,14 +163,14 @@ def relocate(model_bytes, texture_bytes, first):
 
 
 def build(paks, archives, rpx, base, slot, xml, springs, body, standing=None, log=print, reference_bon=None, cached=None,
-          progress=None):
+          progress=None, source8=None):
     """Build complete preset bodies and previews, sharing the base fighter's gameplay.
 
     springs(bon, cloth springs) -> a body's spring entries (.mop) or None (importer.spring_file); body: the base
     fighter's (nud, nut, bon, mop), the preset of its own costume (its 2P colours' palette entries are the base
     fighter's: the presets made here have none); standing: the pose the cloth rests in (cloth.standing).
     A preset needing an encrypted file Tekken 7 did not hand over is left out with a warning (no files of its code).
-    No installed pack is changed here. Caller writes the returned files atomically. progress(i, n): told as each
+    source8: a Tekken 8 fighter's source (paks is None then). No installed pack is changed here. Caller writes the returned files atomically. progress(i, n): told as each
     preset starts (i of the n made before it).
     """
     files, previews = {}, []
@@ -166,8 +179,11 @@ def build(paks, archives, rpx, base, slot, xml, springs, body, standing=None, lo
         log('preset %d/%d: %s' % (i + 1, len(base.PRESETS), label))
         if progress is not None:
             progress(i, len(base.PRESETS))
-        source_code = base.TEKKEN7_CODE.upper()
-        costume = '/Game/Character/Item/Sets/%s/CS_%s_%s' % (source_code, source_code, preset)
+        if source8 is None:
+            source_code = base.TEKKEN7_CODE.upper()
+            costume, own = '/Game/Character/Item/Sets/%s/CS_%s_%s' % (source_code, source_code, preset), base.TEKKEN7['costume']
+        else:
+            costume, own = preset, base.TEKKEN8['costume']
         try:
             if cached is not None:
                 d = definition(paks, base, costume)
@@ -176,17 +192,18 @@ def build(paks, archives, rpx, base, slot, xml, springs, body, standing=None, lo
                                            for ext in ('.nud', '.nut', '.bon')]
                 saved_springs = folder / (base.CODE + '.mop')
                 mop = saved_springs.read_bytes() if saved_springs.is_file() else springs(skeleton, None)
-            elif costume == base.TEKKEN7['costume']:
+            elif costume == own:
                 d = types.SimpleNamespace(**{key: value for key, value in vars(base).items() if key.isupper()})
                 mesh, textures, skeleton, mop = body
             else:
-                d = definition(paks, base, costume)
-                mesh, textures, skeleton, _, cloth_springs = model.convert(paks, archives, d, slot, log=log,
-                                                                           standing=standing)
+                d = definition(paks, base, costume) if source8 is None else definition8(source8, base, preset)
+                mesh, textures, skeleton, _, cloth_springs = model.convert(paks if source8 is None else source8, archives, d, slot,
+                                                                           log=log, standing=standing)
                 mop = springs(skeleton, cloth_springs)
-            d.ART = dict(base.ART, costume=base.ART['costume'].rsplit('_', 1)[0] + '_' +
-                         preview_suffixes.get(preset, getattr(base, 'PRESET_PREVIEWS', {}).get(preset, preset.upper())))
-            picture = art.costume_previews(paks, archives, rpx, d, slot)
+            suffix = preset if source8 is not None else preview_suffixes.get(
+                preset, getattr(base, 'PRESET_PREVIEWS', {}).get(preset, preset.upper()))
+            d.ART = dict(base.ART, costume=base.ART['costume'].rsplit('_', 1)[0] + '_' + suffix)
+            picture = art.costume_previews(paks if source8 is None else source8, archives, rpx, d, slot)
         except EncryptedError as error:
             # Codes are per preset and the chooser follows character.ini's list, so a gap is fine (nothing of this
             # preset is kept yet: one preview per outfit listed).

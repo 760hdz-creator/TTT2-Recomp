@@ -7,6 +7,8 @@ import json
 import os
 import types
 
+from ..tekken8 import motbin
+
 _ITEM, _UI = '/Game/Character/Item', '/Game/UI_Common/Texture2D/ReplaceImages'
 
 # Material templates: Jun's, as for every added fighter (they are only shaders)
@@ -55,7 +57,8 @@ def _make(name, v):
 def _make7(name, v):
     upper, code, own = v['tekken7'].upper(), v['code'], v['prefix']
     sets = _ITEM + '/Sets/%s/CS_%s_' % (upper, upper)
-    turns = lambda kind: ['%s_%s%02d' % (own.lower(), kind, k) for k in v[{'s': 'intros', 'w': 'wins'}[kind]]]
+    scene = v['voice']          # his intros, win poses and round start can go by other letters than his moves (Steve: bo_s00, Uk_lp00)
+    turns = lambda kind: ['%s_%s%02d' % (scene, kind, k) for k in v[{'s': 'intros', 'w': 'wins'}[kind]]]
     donor, row, theirs, scenes = DONORS[v['sex']]
     d = types.SimpleNamespace(
         __name__=__name__ + '.' + name,
@@ -78,8 +81,8 @@ def _make7(name, v):
             'name': '[%s]' % v['short'],
             'bounds': dict.fromkeys(v['bounds'], True),     # the moves that bound in TTT2 under the same name
             # his by their name: Tekken 7's Heihachi is what shared moves are told by, and a donor can be the fighter's TTT2 self
-            'own_moves': r'^(%s|%s)_' % (own, own.lower()),
-            'drop_moves': r'^%s_Direct$|^%s_sp' % (own, own.lower()),
+            'own_moves': r'^(%s|%s|%s|%s)_' % (own, own.lower(), scene, scene.capitalize()),
+            'drop_moves': r'^(%s|%s)_Direct$|^(%s|%s)_sp' % (own, scene.capitalize(), own.lower(), scene),
             'direct': [(r'^%s_sKAM00_$' % theirs, 'move', ['%s_sKAM00_' % own]),
                        (r'^(%s|mk)_s' % scenes, 'anim', turns('s')),
                        (r'^%s_w' % scenes, 'anim', turns('w'))],
@@ -90,6 +93,7 @@ def _make7(name, v):
 def _make8(name, v):
     own, code, ui = v['tekken8'], v['code'], '/Game/UI/Rep_Texture'
     donor, row, theirs, scenes = DONORS[v['sex']]
+    motbin.OLD_PREFIXES[own] = v['prefix']            # his moves keep the letters they had before Tekken 8
     return types.SimpleNamespace(
         __name__=__name__ + '.' + name,
         NAME=v['name'], SHORT_NAME=v['short'], VERSION=8, BASE=v['base'],
@@ -110,8 +114,8 @@ def _make8(name, v):
         MOVESET={
             'name': '[%s]' % v['short'],
             'keep_body_handoffs': True,
-            'drop_moves': '^%s_Direct$' % own.capitalize(),
-            'direct': [(r'^%s_sKAM00_$' % theirs, 'move', [own.capitalize() + '_sKAM00_']),
+            'drop_moves': '^(%s|%s|%s)_Direct$' % (v['prefix'], v['direct'], own.capitalize()),
+            'direct': [(r'^%s_sKAM00_$' % theirs, 'move', [v['prefix'] + '_sKAM00_']),
                        (r'^(%s|mk)_s' % scenes, 'anim', ['%s_s%02d' % (own, k) for k in v['intros']]),
                        (r'^%s_w' % scenes, 'anim', ['%s_w%02d' % (own, k) for k in v['wins']])],
             'bounds': dict.fromkeys(v['bounds'], True),

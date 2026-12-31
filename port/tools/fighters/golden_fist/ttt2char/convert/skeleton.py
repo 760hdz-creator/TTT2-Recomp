@@ -382,7 +382,8 @@ def repose(model, donor, log=print):
             tan = prim['tan'].copy()
             tan[:, :3] = np.einsum('vij,vj->vi', M[:, :3, :3], prim['tan'][:, :3])
             tan[:, :3] /= np.maximum(np.linalg.norm(tan[:, :3], axis=1, keepdims=True), 1e-12)
-            done[key] = dict(pos=pos, nrm=nrm, tan=tan)
+            # (joints and weights of its own: hung cloth writes new joints into them, and a second try starts from `model`)
+            done[key] = dict(pos=pos, nrm=nrm, tan=tan, joints=prim['joints'].copy(), weights=prim['weights'].copy())
         prims.append(dict(prim, **done[key]))
     out['prims'] = prims
     groups = {}

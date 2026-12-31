@@ -2,7 +2,7 @@
 
 Fills in what characters/versions.py needs for each Tekken 7 and Tekken 8 version of a fighter: the parts of the default costume, the
 costume sets, how many intros and win poses, and which of his moves bound in TTT2. Names and paths only."""
-import collections, json, os, re, sys
+import collections, json, os, re, string, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, 'golden_fist'), HERE]
@@ -100,28 +100,60 @@ def pictures(files, t7):
             'title': first('cs_ch_name_' + t7, 'cs_ch_name_%s_1' % t7), 'slot': first('cs_ch_slot_%s_01' % t7, 'cs_ch_slot_%s_defaultcos1p' % t7)}
 
 
-def bounds(d, own, prefix, tagsystem):
-    """the names of a TTT2 moveset's own moves that bound and are in the Tekken 7 one"""
+def bounding(d, tagsystem):
+    """the names of a TTT2 moveset's moves that bound"""
     out = set()
     for i, m in enumerate(d.tables['moves']):
         if m['hit_condition'] is not None and any(tagsystem.has(d.tables, h['req'], tagsystem.BOUND) for h in tagsystem.hits(d.tables, m['hit_condition'])):
             out.add(d.move_name(i))
-    return sorted(n for n in out if n in own and n.startswith(prefix))
+    return out
 
 
-def version8(store, rows, shown, short, number, code, outfits, base, sex, bust, body):
+def bounds(d, own, prefix, tagsystem):
+    """those of the fighter's own that are in the Tekken 7 moveset too"""
+    return sorted(n for n in bounding(d, tagsystem) if n in own and n.startswith(prefix))
+
+
+def worn(costume, store, t8, preset):
+    try:
+        return bool(costume.costume(store, t8, preset)['parts'])
+    except Exception as error:
+        print('   no costume', t8, preset, str(error)[:60])
+        return False
+
+
+def moves8(t8, old, before, tagsystem):
+    """A returning fighter keeps the letters of his moves in Tekken 8 (King Kg_sKAM00_) while his intros and win poses go by
+    his code there (pgn_s00) -> (those letters, the letters of his _Direct, the bound moves of TTT2 and of his Tekken 7 self
+    that he still has); the first two None when his moves are not saved."""
+    from ttt2char.tekken8 import autodump, motbin, movenames
+    files = autodump.saved_files(t8, autodump.MOVESETS)
+    if not files or not os.path.exists(files['motbin']):
+        return None, None, []
+    m = motbin.read(open(files['motbin'], 'rb').read(), open(files['fields'], 'rb').read(), t8)
+    letters = [a + b for a in string.ascii_uppercase for b in string.ascii_lowercase + string.digits] + [t8.capitalize()]
+    asked = sorted(before | (bounding(old, tagsystem) if old else set()))
+    movenames.name_known(m, [(p + end).encode() for p in letters for end in ('_sKAM00_', '_Direct')] + [n.encode() for n in asked])
+    has = {m.move_name(i) for i in range(len(m.tables['moves']))}
+    one = lambda end: next((p for p in letters if p + end in has), None)
+    return one('_sKAM00_'), one('_Direct'), [n for n in asked if n in has]
+
+
+def version8(store, rows, old, seven, tagsystem, shown, short, number, code, outfits, base, sex, bust, body):
     from ttt2char.tekken8 import autodump, costume
     t8 = autodump.ROSTER[number][0]
+    prefix, direct, bound = moves8(t8, old(rows[base]) if rows.get(base) is not None else None, set(seven.get('bounds', ())), tagsystem)
     parts = costume.costume(store, t8, '1p')['parts']
     named = lambda pattern, *folder: [f.split('/')[-1].split('.')[0] for f in store.find(pattern)]
     shots = {n.split('_%s_' % t8)[1] for n in named('*/T_UI_CS_Character_Slot_%s_*.uasset' % t8)}
-    presets = ['1p', '2p'] + sorted(shots - {'1p', '2p'})
+    presets = [p for p in ['1p', '2p'] + sorted(shots - {'1p', '2p'}) if worn(costume, store, t8, p)]      # (some have a picture alone)
     line = lambda kind: sorted({int(m[1]) for n in named('*/Play_%s_%s_*' % (t8, kind)) for m in [re.fullmatch(r'\w+_%s_(\d\d)' % kind, n)] if m})
     codes = {t8} | {m[1] for _, path in parts for m in [re.search(r'/SK_CH_(\w{3})_', path)] if m}
     hidden = sorted({n for c in codes for n in named('*/MI_CH_%s_*.uasset' % c) if re.search(r'tea(r)?line|(_|_blur_)ao(_devil)?$', n, re.I)})
     return dict(game=8, name=shown, short=short, id=number, tekken8=t8, code=code, outfits=outfits, base=base, row=rows.get(base), sex=sex,
                 bust=bust, body=body, parts=[[t, path] for t, path in parts], presets=presets[:MOST], hidden=hidden, intros=line('sta'),
-                wins=line('win'), bounds=[])
+                wins=line('win'), prefix=prefix or seven.get('prefix') or t8.capitalize(),
+                direct=direct or prefix or seven.get('prefix') or t8.capitalize(), bounds=bound)
 
 
 def main(tekken7, tekken8, game, data, *names):
@@ -147,8 +179,8 @@ def main(tekken7, tekken8, game, data, *names):
         from ttt2char import source
         store = source.open_tekken8(tekken8).store
         for name in eight:
-            table[name] = version8(store, rows, *WHO8[name])
-            print(name, [t for t, _ in table[name]['parts']], table[name]['presets'], table[name]['intros'], table[name]['wins'])
+            table[name] = version8(store, rows, old, table.get(name[:-1] + '7', {}), tagsystem, *WHO8[name])
+            print(name, [t for t, _ in table[name]['parts']], table[name]['presets'], table[name]['intros'], table[name]['wins'], table[name]['prefix'], table[name]['direct'], table[name]['bounds'])
     for name in names or WHO:
         if name in WHO8:
             continue

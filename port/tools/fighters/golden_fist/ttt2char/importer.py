@@ -591,11 +591,12 @@ def _run(name, tekken7, movesets, game, out, log, make_shared, files, tekken8, m
     if make_outfits and getattr(d, 'PRESETS', ()):          # (outfits: the module that makes them)
         phases('outfits')
         step('preset outfits: complete bodies for the in-game costume chooser')
-        contents.update(outfits.build(source.paks, archives, rpx, d, slot, xml,
+        contents.update(outfits.build(None if game_of(d) == 'tekken8' else source.paks, archives, rpx, d, slot, xml,
                                    lambda bon, cloth_springs: spring_file(archives, d, bon, cloth_springs),
                                    (nud, nut, bon, mop), standing=standing,
                                    log=lambda s: log('         ' + s.strip()), reference_bon=bon,
-                                   progress=lambda i, n: phases('outfits', i, n)))
+                                   progress=lambda i, n: phases('outfits', i, n),
+                                   source8=source if game_of(d) == 'tekken8' else None))
         outfit_codes = [c for c in outfits.codes(d) if c + '.nud' in contents]     # (but presets left out)
     if wardrobe.source_of(d) is not None:
         phases('wardrobe')
