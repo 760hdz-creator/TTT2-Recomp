@@ -513,6 +513,7 @@ private:
                 bool w = false;
                 if (first) w = f.ready && (in_.empty() || job == SaveMoves ? f.tested : std::find(in_.begin(), in_.end(), f.code) != in_.end());
                 else for (size_t i = 0; i < all_.size(); ++i) if (all_[i].name == f.name) w = f.ready && want_[i];
+                if (first && std::count(want.begin(), want.end(), true) >= 19) w = false;     // no more fit
                 want.push_back(w);
             }
             all_ = std::move(found_);

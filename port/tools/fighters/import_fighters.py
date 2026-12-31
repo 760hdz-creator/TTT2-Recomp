@@ -22,7 +22,7 @@ VERSION = {'Tekken 7': 2, 'Tekken 8': 2}     # by game, one more whenever its pa
 # the same set only with the same fighters in the same places. New ones go behind the last.
 ORDER = ('reina victor azucena azazel kazumi chloe claudio akuma gigas josie katarina master_raven shaheen geese noctis angel_jin '
          'leroy8 kunimitsu8 eliza fahkumram leroy lidia kunimitsu2 negan miary_zo clive').split()
-UNTESTED = set('eliza fahkumram leroy lidia kunimitsu2 negan miary_zo clive'.split())        # DLC nobody could try here yet
+UNTESTED = set('miary_zo clive'.split())        # DLC nobody could try here yet
 
 # The converter's numbers have to be the same on every PC, to the last digit: skeletons and motions decide a fight, and a match
 # needs the same ones on both sides. So one kind of arithmetic, on one core, whatever the processor.

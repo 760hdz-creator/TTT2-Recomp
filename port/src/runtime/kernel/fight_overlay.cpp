@@ -62,7 +62,9 @@ void ComboCounterTick(uint8_t* base, bool paused)
         if (!paused)
         {
             since = (std::min)(since + 1, 10000u);
-            if ((events & kHit) && !(events & kBlock))
+            const bool held = before && hits == before + 1;         // the last hit again, the game's count has not moved: a K.O. shows it several times
+            if ((events & kHit) && !(events & kBlock) && held) since = 0;
+            else if ((events & kHit) && !(events & kBlock))
             {
                 damage = (before ? damage : 0) + PPC_LOAD_U32(other + 488);
                 hits = before + 1;

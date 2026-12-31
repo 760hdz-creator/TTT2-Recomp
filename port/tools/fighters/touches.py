@@ -546,7 +546,7 @@ def noctis(folder, tekken8, tekken7, movesets):
     pack.write()
 
 
-def scene_objects(folder, tekken7, objects):
+def scene_objects(folder, tekken7, objects, late=0):
     """Objects of Tekken 7's intros and win poses that move by themselves (its BP_Drama_<fighter> shows them; a scene's origin is the
     fighter's place). objects: [(bone, model's path, corners to keep (0: all), {the fighter's move: the object's clip})], paths below
     Content/Character/ without .uasset. The parts a pose goes on to, which hold its last frame, show the clip's last frame."""
@@ -638,6 +638,7 @@ def scene_objects(folder, tekken7, objects):
                 local[:, b, 7:10] = a['scales'].get(b, local[0, b, 7:10])
             ways[own] = AXES @ (poses(local, parents) @ back) @ AXES
             ways[own][..., :3, 3] *= 10
+            ways[own] = ways[own][np.maximum(np.arange(len(ways[own])) - late, 0)]
         names_of = k['names']
         if len(parents) > 64:
             # (their turns as far as they move a point half a metre away, mm)
@@ -683,10 +684,9 @@ def scene_objects(folder, tekken7, objects):
 
 
 def leroy7(folder, tekken8, tekken7, movesets):
-    dog, wood = 'dramadata/itemmesh/nsb/t7_sm_nsb_dog/anim/t7_mo_nsb_dog_', 'dramadata/itemmesh/nsb/t7_sm_nsb_mokujintou/'
+    dog = 'dramadata/itemmesh/nsb/t7_sm_nsb_dog/anim/t7_mo_nsb_dog_'
     scene_objects(folder, tekken7, [
-        (196, 'characterally/nsbdog/mesh/sk_ch_nsb_dog_a', 6000, {'nb_s00': dog + 's00', 'nb_w00': dog + 'w00', 'nb_w01': dog + 'w01'}),
-        (198, wood + 'meshes/t7_sk_nsb_mokujin', 0, {'nb_s01': wood + 'anim/t7_mo_nsb_mokujin_s01'})])
+        (196, 'characterally/nsbdog/mesh/sk_ch_nsb_dog_a', 6000, {'nb_s00': dog + 's00', 'nb_w00': dog + 'w00', 'nb_w01': dog + 'w01'})])
 
 
 def lidia(folder, tekken8, tekken7, movesets):
@@ -694,12 +694,7 @@ def lidia(folder, tekken8, tekken7, movesets):
     scene_objects(folder, tekken7, [
         (196, '../stage/stg32/mesh/vehicle/car/sk_car_nsd', 9000, {'nd_s01': home + 't7_sk_nsd_car/anim/t7_mo_nsd_car_s01'}),
         (198, home + 't7_sk_nsd_cellular/meshes/sk_ch_nsd_cellular', 0, {'nd_s01': home + 't7_sk_nsd_cellular/anim/t7_mo_nsd_cellular_s01'}),
-        (200, home + 't7_sk_nsd_file/meshes/sk_ch_nsd_file', 0, {'nd_s01': home + 't7_sk_nsd_file/anim/t7_mo_nsd_file_s01'})])
-
-
-def fahkumram(folder, tekken8, tekken7, movesets):
-    home = 'dramadata/itemmesh/nsc/t7_sm_nsc_restraint_machine/'
-    scene_objects(folder, tekken7, [(196, home + 'meshes/sk_ch_nsc_restraint_machine', 9000, {'nc_s02': home + 'anim/t7_mo_nsc_s02_machine'})])
+        (200, home + 't7_sk_nsd_file/meshes/sk_ch_nsd_file', 0, {'nd_s01': home + 't7_sk_nsd_file/anim/t7_mo_nsd_file_s01'})], late=10)      # (they keep to her hands so)
 
 
 # ---- eyelids
@@ -742,7 +737,7 @@ def eyelids(folder, shadow):
         f.write(nut.write(textures))
 
 
-TOUCHES = {'rei': reina, 'azu': azucena, 'lry': leroy, 'mrz': noctis, 'nsb': leroy7, 'nsd': lidia, 'nsc': fahkumram}
+TOUCHES = {'rei': reina, 'azu': azucena, 'lry': leroy, 'mrz': noctis, 'nsb': leroy7, 'nsd': lidia}
 
 
 def touch(folder, code, tekken8, tekken7, movesets):

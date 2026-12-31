@@ -88,7 +88,7 @@ MOVESET = {
     # the cane (convert/moveset.py FLAG_ON): d/f+2+3 brings it out once (Nb_Stick00, which uses it up), then d/f+2+3
     # is d/f+2 (Nb_t_srpF)
     'state_flags': {'cane': {'variable': 6, 'prop': 0x82eb, 'clear': 641, 'set': 642}},
-    'direct': [(r'^(la|mk)_s', 'anim', ['nb_s%02d' % k for k in range(4)]),     # the donor's intros -> his
+    'direct': [(r'^(la|mk)_s', 'anim', ['nb_s%02d' % k for k in (0, 2, 3)]),    # the donor's intros -> his (nb_s01: behind his training post)
                (r'^la_w', 'anim', ['nb_w%02d' % k for k in range(3)])],         # win poses
 }
 

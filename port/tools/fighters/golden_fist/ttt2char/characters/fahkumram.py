@@ -107,6 +107,6 @@ MOVESET = {
     # Preserve Fahk's running 3 (ncss_mach) and d+4 (ncss_2rk), despite generic names.
     'own_moves': r'^(Co_runlk00|Co_t_srk00)$',
     'drop_moves': r'^Nc_Direct$',
-    'direct': [(r'^(la|mk)_s', 'anim', ['nc_s%02d' % k for k in range(4)]),     # the donor's intros -> his
+    'direct': [(r'^(la|mk)_s', 'anim', ['nc_s%02d' % k for k in (0, 1, 3)]),    # the donor's intros -> his (nc_s02: his back, all along)
                (r'^la_w', 'anim', ['nc_w%02d' % k for k in range(3)])],         # win poses
 }
