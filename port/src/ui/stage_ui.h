@@ -3,6 +3,7 @@
 // and mouse, keyboard and Xbox controller all work the same buttons. All art and sound is original, none from the game.
 //   <program> --shot <file.png> <page> [seconds]   draws a page without any window (tests; see Shot)
 //   TTT2_PAD_SCRIPT="2.0:RB 3.5:A"               presses controller buttons at these seconds, focus or not (tests)
+//   TTT2_SHOT_REAL=1                             --shot takes as long as it says, for work that needs its time (tests)
 //   TTT2_WINDOW_AT=x,y                             where the window opens (tests, as in the game)
 #pragma once
 #include <windows.h>

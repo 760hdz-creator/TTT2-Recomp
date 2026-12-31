@@ -880,7 +880,7 @@ bool App::Shot(const wchar_t* png, float seconds) {
     if (FAILED(wic_->CreateBitmap(UINT(kW), UINT(kH), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &b)) ||
         FAILED(d2d_->CreateWicBitmapRenderTarget(b, D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(), 96, 96), &rt_))) { Drop(b); return false; }
     Started();
-    for (int i = 0, n = (std::max)(2, int(seconds * 60)); i < n && !quit_; ++i) { Tick(1 / 60.f); if (_wgetenv(L"TTT2_PAD_SCRIPT")) ReadPad(); Always(); Draw(); }
+    for (int i = 0, n = (std::max)(2, int(seconds * 60)); i < n && !quit_; ++i) { Tick(1 / 60.f); if (_wgetenv(L"TTT2_PAD_SCRIPT")) ReadPad(); Always(); Draw(); if (_wgetenv(L"TTT2_SHOT_REAL")) Sleep(16); }
     IWICStream* s = nullptr;
     IWICBitmapEncoder* e = nullptr;
     IWICBitmapFrameEncode* f = nullptr;
