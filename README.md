@@ -190,7 +190,7 @@ The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 
 
 - **Your account stays offline meanwhile.** While your games are read, Windows blocks Steam and both games from the internet. The block is removed at the end, also after an error. After a crash or a power cut, the launcher removes it at its next start.
 - **You only get fighters you own.** Fighters sold as DLC need their DLC.
-- **Up to 19 fighters** fit into the select screen.
+- **All of them fit into the select screen.** New fighters get their own cell. The Tekken 7 and Tekken 8 versions of TTT2's own fighters are in their fighter's costume list.
 - **Online (ULTIMATE ONLINE):** players with different sets can meet. A room compares the players' added fighters by itself and plays with the ones all of them have. The others rest for that room: the cursor passes them, and a note says how many can be picked. Nothing is removed, and no trip to the launcher is needed. A fighter you do not have cannot be sent to you: converted game files are never shared.
 - **REMOVE THEM** puts the original files back. Nintendo costumes stay.
 
