@@ -920,6 +920,8 @@ def tekken8_model(source, d, donor, log=print, weapons=(), cache=None, fill=None
         costume = source.costume(d, spec.get('costume', '1p'))
         parts, merge_order, colours = list(costume['parts']), list(costume['merge_order']), costume['colours']
         for tag, path in costume.get('static') or []:
+            if path is None:                # (an item of the costume without a mesh of its own: Panda)
+                continue
             if tag in d.MESHES:
                 worn[tag] = costume['scales'][tag]
                 parts.append((tag, path))

@@ -517,8 +517,12 @@ def shared_pictures(packs, archives, log=None):
         listed.append((place, known[settings(p)['code']], p))
     sources, _ = shared.own_sources(listed, lambda d: None)
     cells = cells_of([settings(p)['code'] for p in packs])
+    from ttt2char.convert import wardrobe
+    # (Customize's grid shows without colours the fighters it stays closed to: those whose pack has no shop list)
+    closed = {d.CODE for _, d, p in listed if not os.path.exists(os.path.join(p, wardrobe.SHOP_FILE))}
     files = art.shared_files(lambda d: sources[d.CODE], archives, None, [(place, d) for place, d, _ in listed], log=log,
-                             new_row=packs_of.needs_new_row(k for k in cells.values() if k is not None), cells=cells)
+                             new_row=packs_of.needs_new_row(k for k in cells.values() if k is not None), cells=cells,
+                             closed=closed)
     new = {}
     for name, d in files.items():
         if not name.startswith('keys/'):
