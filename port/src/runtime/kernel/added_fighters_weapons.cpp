@@ -321,6 +321,16 @@ Arms ArmsOf(const PPCContext& ctx, uint8_t* base, uint32_t model)
     if (!a.player) return a;
     const uint32_t id = GRead32(base, a.player + kId);
     a.body = added_fighters::BodyOf(PlaceOf(base, a.player), id);
+    static uint32_t told[16][2];
+    if (Trace())
+        for (auto& t : told)
+        {
+            if (t[0] && t[0] != model) continue;
+            if (!t[0] || t[1] != a.body) std::fprintf(stderr, "[fighters] model %08X: place %u, fighter %u, body %u\n", model, PlaceOf(base, a.player), id, a.body);
+            t[0] = model;
+            t[1] = a.body;
+            break;
+        }
     a.worn = a.body != id;
     a.weapons = added_fighters::WeaponsOf(id);
     if (a.weapons && a.weapons->empty()) a.weapons = nullptr;
