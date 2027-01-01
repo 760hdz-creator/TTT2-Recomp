@@ -47,8 +47,16 @@ std::vector<std::string> Installed(const fs::path& game)
         std::string a, b, c, d;
         words >> a >> b >> c >> d;
         if (a.size() == 3 && d.empty() && (c == "1" || c == "2")) out.push_back(a);
+        if (a == "absent" && b.empty() && !out.empty()) out.pop_back();       // (not installed: the line before only keeps its number)
     }
     return out;
+}
+
+bool OldList(const fs::path& game)
+{
+    std::ifstream f(game / "added-fighters.txt");
+    std::string first;
+    return std::getline(f, first) && first.find("numbers") == std::string::npos;
 }
 
 void Answer(HANDLE to, const char* line)

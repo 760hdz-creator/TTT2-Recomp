@@ -5,7 +5,7 @@
 // ("--worker <pid> import|remove|fighters|nofighters|block|unblock <data folder> [file, codes, folders]"), started as
 // administrator only when the folder cannot be written, and always for the internet block (net_block.h). It always works on the
 // folder beside itself, and reports through a shared block of memory named after the window's process.
-//   --shot <file.png> [play|hit|update|loading|toast|steam|notes|live|extras|installed|working|error|confirm|fighters|fighters-new|fighters-ask|fighters-work|fighters-versions] [seconds]   draws a page into a file (tests)
+//   --shot <file.png> [play|hit|update|loading|toast|steam|notes|live|extras|installed|working|error|confirm|fighters|fighters-new|fighters-ask|fighters-work|fighters-versions|fighters-old] [seconds]   draws a page into a file (tests)
 //   TTT2_LAUNCHER_ROOT=<folder>                         instead of the launcher's own folder (tests; not as administrator)
 #include <windows.h>
 #include <shellapi.h>
@@ -247,6 +247,7 @@ public:
             }
             if (p == L"fighters-versions") { list_ = 1; in_ = { "rei" }; set_ = L"3F0A91C2"; }
             if (p == L"fighters") { in_ = { "rei" }; set_ = L"3F0A91C2"; }
+            if (p == L"fighters-old") { in_ = { "rei", "vic" }; old_ = true; }
             if (p == L"fighters-ask") ask_ = AskSave;
             if (p == L"fighters-work") { busy_ = true; s_->percent = 41; strcpy_s(s_->what, "Kazumi Mishima"); }
         }
@@ -282,6 +283,7 @@ private:
         importer_ = there_ && fighters::There(Root());
         in_ = there_ ? fighters::Installed(Game()) : std::vector<std::string>{};
         set_ = in_.empty() ? L"" : SetCode();
+        old_ = there_ && !in_.empty() && fighters::OldList(Game());
         if (!adding_) added_ = steam::Added(Root() / kGameExe);
     }
     void Started() override
@@ -886,14 +888,24 @@ private:
         {
             const std::wstring t = !message_.empty() ? message_ : all_.empty() ? L"Tekken 7 and Tekken 8 were not looked for yet."
                 : !saved ? L"First their moves have to be read from your running games. That takes about 3 minutes."
-                : !in_.empty() ? std::to_wstring(in_.size()) + L" added. Your set: " + set_ + L". Only players with the same set can meet these fighters online."
+                : old_ ? std::to_wstring(in_.size()) + L" added by an older version. UPDATE THEM puts them in again (about a minute): online needs that."
+                : !in_.empty() ? std::to_wstring(in_.size()) + L" added. Online, a room plays with the fighters all its players have: the others rest there."
                 : std::to_wstring(chosen) + L" chosen." + (chosen > 30 ? L" That many take hours to make and about " + std::to_wstring(chosen / 4) + L" GB." : L"");
             Text(Face::Body, line, t, Rgb(!message_.empty() ? bad_ ? kBad : kGood : kText), stage::Middle);
         }
         if (busy_) { if (!removing_ && !worker_ && Button(43, { 48, 604, 200, 50 }, L"STOP")) stopWork_ = true; }
         else
         {
-            if (saved) { if (Button(41, { 48, 604, 260, 50 }, in_.empty() ? L"ADD THEM" : L"CHANGE THE SET", stage::Look::Blue, chosen > 0)) Work(MakeThem); }
+            if (old_)
+            {
+                if (Button(41, { 48, 604, 260, 50 }, L"UPDATE THEM", stage::Look::Blue))
+                {
+                    std::wstring codes;
+                    for (const std::string& c : in_) codes += (codes.empty() ? L"" : L",") + std::wstring(c.begin(), c.end());
+                    Start(L"fighters", codes);
+                }
+            }
+            else if (saved) { if (Button(41, { 48, 604, 260, 50 }, in_.empty() ? L"ADD THEM" : L"CHANGE THE SET", stage::Look::Blue, chosen > 0)) Work(MakeThem); }
             else if (Button(41, { 48, 604, 260, 50 }, L"READ MY GAMES\x2026", stage::Look::Blue, !all_.empty())) { ask_ = AskSave; Focus(901); }
             if (saved && Button(42, { 324, 604, 230, 50 }, L"READ AGAIN\x2026", stage::Look::Quiet)) { ask_ = AskSave; Focus(901); }
             if (!in_.empty() && Button(44, { 570, 604, 230, 50 }, L"REMOVE THEM", stage::Look::Quiet)) { ask_ = AskTake; Focus(901); }
@@ -947,6 +959,7 @@ private:
     int list_ = 0;                                                            // the shown tab of the fighters' page
     std::vector<char> want_;
     std::vector<std::string> in_;                                              // the codes of those in the game
+    bool old_ = false;                                                         // they were put in by an older importer (fighters::OldList)
     std::wstring set_, what_;
     bool importer_ = false, workOk_ = false;
     Job job_ = NoJob;

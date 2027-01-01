@@ -18,6 +18,9 @@ std::filesystem::path Importer(const std::filesystem::path& root);              
 std::filesystem::path Python(const std::filesystem::path& root);
 bool There(const std::filesystem::path& root);
 std::vector<std::string> Installed(const std::filesystem::path& game);             // the codes of the fighters in the game, in their places
+// The game's fighters were put in by an importer that numbered them by their place among the installed ones. Online a fighter
+// needs the same number on every PC (its place among all the importer knows): they have to be put in again.
+bool OldList(const std::filesystem::path& game);
 
 // Runs one command of the importer to its end and gives each line it says. False: it said an error, which is in `error`.
 struct Run

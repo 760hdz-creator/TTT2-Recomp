@@ -191,10 +191,10 @@ The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 
 - **Your account stays offline meanwhile.** While your games are read, Windows blocks Steam and both games from the internet. The block is removed at the end, also after an error. After a crash or a power cut, the launcher removes it at its next start.
 - **You only get fighters you own.** Fighters sold as DLC need their DLC.
 - **Up to 19 fighters** fit into the select screen.
-- **Online:** the launcher shows a code for your set. Only players with the same code can use the added fighters in a match against each other.
+- **Online (ULTIMATE ONLINE):** players with different sets can meet. A room compares the players' added fighters by itself and plays with the ones all of them have. The others rest for that room: the cursor passes them, and a note says how many can be picked. Nothing is removed, and no trip to the launcher is needed. A fighter you do not have cannot be sent to you: converted game files are never shared.
 - **REMOVE THEM** puts the original files back. Nintendo costumes stay.
 
-The converter is [Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher)'s, by **Petexy / Linexy** (MIT License). See [Credits](#credits).
+The character converter comes from [Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher) by **Petexy / Linexy** (MIT License). Ours, by 8gram Labs, on top of it: reading the Xbox 360 game (no Wii U copy needed), the Tekken 7 and Tekken 8 versions of TTT2's own fighters with one shared wardrobe, the item shop (Customize) for added fighters, weapons and objects in moves, and online rooms between players with different sets. See [Credits](#credits).
 
 <a id="frame-data"></a>
 ## Frame data, combo counter and online overlay (in the works)
@@ -594,7 +594,7 @@ Got an idea for a feature, a mode or something that could work better? Open an i
 
 Thanks to the projects this one uses or learned from:
 
-- **[Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher)** by **Petexy / Linexy** (MIT License, Copyright (c) 2026 Petexy / Linexy). The added fighters from Tekken 7 and Tekken 8 are made with its character converter, and the Wii U costume importer reads the game's archives with its code. The Xbox 360 side around it is ours. The full license is in `port/tools/fighters/golden_fist/LICENSE`.
+- **[Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher)** by **Petexy / Linexy** (MIT License, Copyright (c) 2026 Petexy / Linexy). The added fighters from Tekken 7 and Tekken 8 are made with its character converter, and the Wii U costume importer reads the game's archives with its code. The Xbox 360 side around it, the versions of TTT2's own fighters, their wardrobe and shop, and the online roster are ours (8gram Labs). The full license is in `port/tools/fighters/golden_fist/LICENSE`.
 - [tekken-tag-tournament-2-pc](https://github.com/shihabal3amri/tekken-tag-tournament-2-pc) by shihabal3amri
 - [XenonRecomp](https://github.com/hedge-dev/XenonRecomp)
 - [Unleashed Recompiled](https://github.com/hedge-dev/UnleashedRecomp)

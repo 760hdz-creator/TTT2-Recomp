@@ -628,7 +628,7 @@ def build(game, packs, log=print, numbers=None, absent=()):
         text[place] = more
         lines[64 + place] = subtitles.read_lines(p)
         log('%s: %d files' % (settings(p)['code'], len(files)))
-    text = '# code donor sex\n' + ''.join(text[n] for n in sorted(text))
+    text = '# code donor sex, numbers 1\n' + ''.join(text[n] for n in sorted(text))
     new[start_key] = start
     new[subtitles.KEY] = subtitles.table(archives.disc(subtitles.KEY), lines, subtitles.glyph_codes(archives.disc(subtitles.FONT)))
     new.update(shared_pictures(packs, archives, log))
