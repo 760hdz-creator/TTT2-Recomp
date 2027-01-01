@@ -898,7 +898,6 @@ private:
             if (saved && Button(42, { 324, 604, 230, 50 }, L"READ AGAIN\x2026", stage::Look::Quiet)) { ask_ = AskSave; Focus(901); }
             if (!in_.empty() && Button(44, { 570, 604, 230, 50 }, L"REMOVE THEM", stage::Look::Quiet)) { ask_ = AskTake; Focus(901); }
         }
-        Text(Face::Small, { 400, 668, 560, 24 }, L"Converter: Golden-Fist-Launcher by Petexy, MIT License", Rgb(kDim), OneLine);
         Hints(52, 668, { { L"A", L"Select" }, { L"B", L"Back" } });
         if (Back()) Turn(Extras);
     }
