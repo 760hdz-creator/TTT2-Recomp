@@ -93,6 +93,7 @@ Satin cloth (satin_cloth, satin_colour, layer_colour): a costume material with '
 
 Written for this project from the files themselves (no third-party code).
 """
+import os
 import numpy as np
 from PIL import Image
 
@@ -124,6 +125,10 @@ HAIR_STRANDS = 2.5
 # (his beard's strands, 7% of theirs, showed the face between them)
 HAIR_BRIGHT, HAIR_SPREAD, HAIR_LEVEL = 90 / 255.0, 24 / 255.0, 170 / 255.0
 HAIR_THICKEN, HAIR_THICKEN_MOST, HAIR_COVER = 1, 3, 0.25
+# ... and a hair a little under HAIR_BRIGHT counts as bright too when its drawn texels are speckle already: their mean at
+# HAIR_SPECKLED or above with a spread of HAIR_SPECKLE or more (Lili's blond: mean 86, spread 70, a haystack of black and
+# gold lines; the orange and brown hairs of that level have a spread of 13 to 33 and stay as they are)
+HAIR_SPECKLED, HAIR_SPECKLE = 82 / 255.0, 60 / 255.0
 HAIR_LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 # a cloth's shine in TTT2 (specular(); the module notes): strength, reflection, gloss at roughness 0 and its slope;
 # what a satin ID's anisotropic highlight (IDnn_AnisoPower) adds to the strength; the shine texture's size at most
@@ -425,11 +430,15 @@ def _hair_clip(eff):
 
 def is_bright_hair(rgb, alpha, eff):
     """Whether a head hair's look (linear rgb; alpha or None) counts as bright: the mean sRGB luma of its drawn texels
-    at HAIR_BRIGHT or above."""
+    at HAIR_BRIGHT or above, or at HAIR_SPECKLED or above with a spread of HAIR_SPECKLE or more."""
     if alpha is None:
         return False
     drawn = alpha >= _hair_clip(eff)
-    return bool(drawn.any()) and float((linear_to_srgb(rgb[drawn]) @ HAIR_LUMA).mean()) >= HAIR_BRIGHT
+    if not drawn.any():
+        return False
+    luma = linear_to_srgb(rgb[drawn]) @ HAIR_LUMA
+    mean = float(luma.mean())
+    return mean >= HAIR_BRIGHT or (mean >= HAIR_SPECKLED and float(luma.std()) >= HAIR_SPECKLE)
 
 
 def fill_under(rgb, drawn):

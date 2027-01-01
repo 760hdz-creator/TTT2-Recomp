@@ -61,6 +61,7 @@ for Tekken 7 fighters (title/roster.cpp, weapons; convert/weapons.py):
 
 Written for this project from the files themselves (no third-party code).
 """
+import re
 import collections
 
 import numpy as np
@@ -284,8 +285,11 @@ def hold_rows(k, d, clip, stats):
     fighter's clip keeps the joint off its rest place in the hand: her gun clips move it 3.4 cm along the hand from the
     frame she draws to the frame she puts the gun back (frames 2 to 80 of 86), her other clips 1.4 cm at most. Each
     move of such a clip gets a SUMMON row at the frame the hold begins, a DISMISS row at the frame it ends, and a
-    DISMISS as the move ends (a move left early). clip: key -> the fighter's own animation (panm.Animation)."""
+    DISMISS as the move ends (a move left early). clip: key -> the fighter's own animation (panm.Animation).
+    A definition's HELD_MOVES (a pattern of move names) keeps it to those moves: Jack-8's clips move R_Have in moves
+    without his railgun too (his fist flies off with it), so his and Kuma's items are for their intros and win poses."""
     held = getattr(d, 'HELD_SUMMONS', None)
+    only = getattr(d, 'HELD_MOVES', None)
     if not held or clip is None:
         return
     tracks = {}
@@ -313,6 +317,8 @@ def hold_rows(k, d, clip, stats):
     for i, mv in enumerate(_table(k, 'moves')):
         key, bank = k.anim_ref(i)
         if bank != 'own' or not holds.get(key) or None in last.values():
+            continue
+        if only and not re.search(only, k.move_name(i) or ''):
             continue
         skip = k.anim_skip(i)
         rows = {'extraprops': [], 'end_props': []}

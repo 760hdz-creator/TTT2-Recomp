@@ -36,6 +36,8 @@ _SAWS = _ITEM + '/Meshes/asa/Base/asa_base/Meshes/SK_CH_asa_exp_1P'
 _SAWS8 = '/Game/Character/Item/model/unique/mnt/extra/mnt_exp_1p/meshes/SK_CH_mnt_exp_1p_msl'
 _KATANA = _ITEM + '/Meshes/yos/extra/yos_exp_1p/Meshes/SK_CH_yos_exp_1p'
 _NGUN = '/Game/Demo/Ingame/Model/Props/ngun/meshes/SK_CH_ngun'
+_SALMON = '/Game/Demo/Ingame/Model/Props/salmon/meshes/SK_CH_salmon'
+_RAILGUN = '/Game/Demo/Ingame/Model/Props/railgun/meshes/SK_CH_railgun'
 _WINGS = _ITEM + '/Meshes/dvj/extra/dvj_exp_1p/Meshes/SK_CH_dvj_exp_1p'
 FIXES = {                       # {name: {field: value}}; a dict's entries are added to the field's
     # Alisa: 0 and 1 the saws, 2 and 3 the rockets' fins on her forearms, 4 and 5 the pack on her back she
@@ -93,6 +95,17 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
         'HELD_SUMMONS': {'L_Have': 0, 'R_Have': 1},
         'MATERIALS': {'MI_CH_ngun': ('cloth', True, False), 'MI_CH_bullet': None},   # (the gun's material is a scene prop's, M_DM_RT_Base)
         'TEKKEN8': {'part_vertices': {'wpn0': 900, 'wpn1': 900}}},
+    # Kuma of Tekken 8: the salmon of his intro and win pose is an item of its own rig on R_Have (BI_rbt_ex0_salmon), shown as
+    # Nina's guns are: while his clip holds the joint off its rest place.
+    'kuma8': {
+        'WEAPONS': [{'mesh': _SALMON, 'item': 'R_Have', 'bone': 'R_Have', 'parent': 'TE_R_jnt', 'pair': 0, 'summon': 0}],
+        'HELD_SUMMONS': {'R_Have': 0}, 'HELD_MOVES': r'^rbt_[sw]\d\d$',
+        'TEKKEN8': {'part_vertices': {'wpn0': 900}}},
+    # Jack-8: his railgun (BI_ccn_ex0_railgun), the same way, in the two poses Tekken 8 has it in (ccn_sta_02, ccn_win_02).
+    'jack8': {
+        'WEAPONS': [{'mesh': _RAILGUN, 'item': 'R_Have', 'bone': 'R_Have', 'parent': 'TE_R_jnt', 'pair': 0, 'summon': 0}],
+        'HELD_SUMMONS': {'R_Have': 0}, 'HELD_MOVES': r'^ccn_[sw]02$',
+        'TEKKEN8': {'part_vertices': {'wpn0': 1200}}},
     # Yoshimitsu: the sword in his left hand is always out; 1 the second one in his right hand, 2 the same in its sheath
     'yoshimitsu7': {
         'WEAPONS': [
