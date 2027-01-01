@@ -68,6 +68,8 @@ class Materials:
             for ex, p in export_properties(load(self.paks, base_path.split('.')[0])):
                 if p and ex.class_name == 'MaterialExpressionTextureSample' and short_ref(p.get('Texture')):
                     out['fixed'].append(short_ref(p['Texture']))
+                if p and ex.class_name == 'Material':            # (the base's own: drawn on both sides)
+                    out['two_sided'] = bool(p.get('TwoSided'))
                 if not p or 'ParameterName' not in p:
                     continue
                 nm, cls = p['ParameterName'], ex.class_name
@@ -87,7 +89,10 @@ class Materials:
         dfl = self.base_defaults(r['base']) if r['base_class'] == 'Material' else \
             {'vectors': {}, 'scalars': {}, 'textures': {}, 'fixed': []}
         name = path.split('.')[-1]
-        eff = {'name': name, 'base': r['base'].split('.')[-1], 'overrides': r['overrides'], 'fixed': list(dfl['fixed']),
+        overrides = dict(r['overrides'])
+        if not overrides.get('bOverride_TwoSided'):     # (the base Material's, where no instance overrides it)
+            overrides['TwoSided'] = bool(dfl.get('two_sided'))
+        eff = {'name': name, 'base': r['base'].split('.')[-1], 'overrides': overrides, 'fixed': list(dfl['fixed']),
                'skin_terms': getattr(self, 'skin_terms', False)}     # (model.bake_albedo)
         for k in ('vectors', 'scalars', 'textures'):
             eff[k] = dict(dfl[k])

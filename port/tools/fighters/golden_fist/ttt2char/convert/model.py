@@ -1581,6 +1581,8 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
         from ..tekken8 import bake as bake8
         return bake8.bake_emissive(eff, textures)
 
+    two_sided_sheets = set()
+
     def glow_two_sided(name):
         return bool(materials.effective(mat_paths[name], colours)['overrides'].get('TwoSided'))
     # --- end of glowing parts ---
@@ -1738,6 +1740,11 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
             mat['cull'] = 0                      # (a two-sided sheet a definition draws unlit: Angel Jin's wings)
         elif source.game == 'tekken8' and prefabs8.two_sided(name):
             mat['cull'] = 0                      # (a summon's sheet whose back layer a remesh left out: convert/remesh8.py)
+        if mat['cull'] and glow_two_sided(name):
+            # a sheet its own game draws on both sides (a skirt, a cape, a coat's tail, a wide sleeve: one layer of
+            # triangles) was drawn on one here, the template's: from the other side one looked through the costume
+            mat['cull'] = 0
+            two_sided_sheets.add(name)
         if kind == 'hair' and mat['alpha_test'] and name in cutoffs:
             mat['ref'] = cutoffs[name]  # where Tekken 7 cuts its strands (the template's own cut is higher)
         if (kind in ('cloth', 'glow_cut') or prefabs8.lace(name)) and alpha and not mat['alpha_test'] \
@@ -2069,6 +2076,8 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
         log('  WARNING: %d vertices: more than the game skins for a fighter (about %d); the other fighters in a fight '
             'may break' % (len(allp), budget))
     model = dict(version=0x0201, sphere=nud.bounding_sphere(allp), bone_first=None, meshes=nmeshes)
+    if two_sided_sheets:
+        log('  drawn on both sides, as in its own game: %s' % ', '.join(sorted(two_sided_sheets)))
     log('  model: %d meshes, %d polygons, %d vertices, %d textures (dropped: %s)' % (
         len(nmeshes), sum(len(m['polys']) for m in nmeshes), len(allp), len(bank.textures),
         ', '.join(dropped) or 'none'))
