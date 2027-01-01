@@ -4616,7 +4616,9 @@ class Converter:
         donor_specific = {n for n in self.dn if n not in self.kn and n not in self.ttt2_only_generic}
         self.aliases = list(d.aliases)
         counterpart = {}
-        for s_ in range(56):
+        # (slot 0, the round start, stays the donor's whatever the fighter's is: rebuild_direct below. Tekken 8's Bob and
+        # Panda have a round-start move that converts; in its place nothing led to an intro, and the fight never began.)
+        for s_ in range(1, 56):
             if d.move_name(d.aliases[s_]) in donor_specific and k.aliases[s_] in self.newidx:
                 self.aliases[s_] = self.newidx[k.aliases[s_]]
                 counterpart.setdefault(k.aliases[s_], d.aliases[s_])
