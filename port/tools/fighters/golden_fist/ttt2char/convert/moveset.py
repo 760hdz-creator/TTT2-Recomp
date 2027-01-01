@@ -800,6 +800,9 @@ BEAM8 = {0x8262: 0x8145, 0x8263: 0x8146, 0x8264: 0x8147}
 # (Devil Jin's: mfm_dvjbeam00/01.nud): the definition's TEKKEN8['beam_look'] names whose the pack gets (importer)
 BEAM_EFFECT = 100
 BEAM_LOOK = '%s/alo/eff_koyuu_beam00.alo'
+# The poison mist (beam kind 1: TTT2 Nina's Ni_DVLKiss, Tekken 8 Nina's qcf+2+3) is drawn from the effect every database
+# names eff_koyuu_poison00; only TTT2's Nina has the file. The definition's TEKKEN8['mist_look'] names whose the pack gets
+MIST_LOOK = 'eff_koyuu_poison00'
 # A definition's TEKKEN8['drop']: Tekken 8 properties left out of every list of every move (map_prop). Angel Jin's
 # 0x8031, the lightning crawling up the body as a laser charges or a hand glows, body part by body part, is TTT2's
 # 0x801d, the fighter's own effect: the donor's purple lightning, his body dark blue in it (TTT2's lasers have no such

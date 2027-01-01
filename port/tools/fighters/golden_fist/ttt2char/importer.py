@@ -854,6 +854,13 @@ def _converted_tekken8_moveset(source, archives, d, place, saved, donor_xml, eff
                                                                len(beam_files)))
         if not beam:
             sub('WARNING: the game has no %s: the beams are not drawn' % (moveset.BEAM_LOOK % code))
+    mist = (getattr(d, 'TEKKEN8', None) or {}).get('mist_look')
+    if mist:                            # a beam of kind 1 (Nina's poison mist) draws the database's eff_koyuu_poison00,
+        mist_files, _, had = fx.copy_files(archives, mist, [moveset.MIST_LOOK], {})   # a file TTT2's Nina alone has
+        effect_files.update(mist_files)
+        sub('mist drawn with %s/alo/%s.alo: %d files' % (mist, moveset.MIST_LOOK, len(mist_files)))
+        if not had:
+            sub('WARNING: the game has no %s/alo/%s.alo: the mist is not drawn' % (mist, moveset.MIST_LOOK))
     own8 = {}
     if systems8 or trails:              # the Tekken 8 effects the definition attaches (convert/effects8.py), its trails,
                                         # its projectiles' looks (moveset.PROJ_GROUND8)

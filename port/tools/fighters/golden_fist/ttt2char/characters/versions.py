@@ -94,7 +94,9 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
         ],
         'HELD_SUMMONS': {'L_Have': 0, 'R_Have': 1},
         'MATERIALS': {'MI_CH_ngun': ('cloth', True, False), 'MI_CH_bullet': None},   # (the gun's material is a scene prop's, M_DM_RT_Base)
-        'TEKKEN8': {'part_vertices': {'wpn0': 900, 'wpn1': 900}}},
+        # her poison mist (qcf+2+3 and its two other entries) is a beam of kind 1, as TTT2 Nina's own Ni_DVLKiss has
+        # it (0x8145 1, 0x8146 its reach); without the kind map its reach row was dropped and no mist came (moveset BEAM8)
+        'TEKKEN8': {'part_vertices': {'wpn0': 900, 'wpn1': 900}, 'beam': {1: 1}, 'mist_look': 'nin'}},
     # Kuma of Tekken 8: the salmon of his intro and win pose is an item of its own rig on R_Have (BI_rbt_ex0_salmon), shown as
     # Nina's guns are: while his clip holds the joint off its rest place.
     'kuma8': {
