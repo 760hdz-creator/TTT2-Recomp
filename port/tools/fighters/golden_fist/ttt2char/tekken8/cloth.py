@@ -740,7 +740,10 @@ def find(k, parts, log=print, drawn_sims=None):
             continue
         geo = m.geometry(0)
         sections = m.lods[0].sections
-        drawn = np.unique(np.concatenate([p['tris'].reshape(-1) for p in k['prims'] if p['part'] == tag]))
+        mine = [p['tris'].reshape(-1) for p in k['prims'] if p['part'] == tag]
+        if not mine:                            # (a part drawn otherwise: a weapons' mesh, convert/model.drawn_elsewhere)
+            continue
+        drawn = np.unique(np.concatenate(mine))
         local = original[drawn] - first[tag] if original is not None else None
         solver = particles(m, data, geo)
         out += pieces(k, tag, info, geo, data, solver, drawn, local, used, log, drawn_sims)

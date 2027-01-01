@@ -33,6 +33,7 @@ _PARTS8 = {'bdf': ('KOSHI_jnt', 0), 'fac': ('ATAMA_Joint', 2), 'har': ('ATAMA_jn
 # Objects (convert/weapons.py). Tekken 7 keeps them in a mesh of their own, all drawn at once, and its moves show and hide
 # them with properties that TTT2 has too under other numbers (0x8230 .. 0x8233, 0x823b and 0x81a4 there).
 _SAWS = _ITEM + '/Meshes/asa/Base/asa_base/Meshes/SK_CH_asa_exp_1P'
+_SAWS8 = '/Game/Character/Item/model/unique/mnt/extra/mnt_exp_1p/meshes/SK_CH_mnt_exp_1p_msl'
 _KATANA = _ITEM + '/Meshes/yos/extra/yos_exp_1p/Meshes/SK_CH_yos_exp_1p'
 _WINGS = _ITEM + '/Meshes/dvj/extra/dvj_exp_1p/Meshes/SK_CH_dvj_exp_1p'
 FIXES = {                       # {name: {field: value}}; a dict's entries are added to the field's
@@ -58,6 +59,25 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
         'WORN': ((0x8232, 0, ('+0',)), (0x8232, 1, ('+1',)), (0x8233, 0, ('-0',)), (0x8233, 1, ('-1',)),
                  (0x8230, 2, ('+4', '+5')), (0x8231, 2, ('-4', '-5'))),
         'WITHOUT': (_SAWS,)},
+    # Alisa of Tekken 8: the same six objects in one mesh of her costume (its bones ATH_mnt_*), which was drawn whole: saws and
+    # pack always out. Her moves show and hide them with properties of her own, in Tekken 7's order (0x84d0 .. 0x84db for its
+    # 0x8387 .. 0x8392; her leg thrusters, values 0 and 1 of the first two, are in no mesh).
+    'alisa8': {
+        'WEAPONS': [
+            {'mesh': _SAWS8, 'bone': 'ATH_mnt_L_chainsaw', 'parent': 'UDE_L_jnt', 'still': True, 'summon': 0},
+            {'mesh': _SAWS8, 'bone': 'ATH_mnt_R_chainsaw', 'parent': 'UDE_R_jnt', 'still': True, 'summon': 1},
+            {'mesh': _SAWS8, 'bone': 'ATH_mnt_L_armwing', 'parent': 'UDE_L_jnt', 'still': True, 'summon': 2},
+            {'mesh': _SAWS8, 'bone': 'ATH_mnt_R_armwing', 'parent': 'UDE_R_jnt', 'still': True, 'summon': 3},
+            {'mesh': _SAWS8, 'bone': 'ATH_mnt_L_burnier_back', 'parent': 'MUNE2_jnt', 'still': True, 'summon': 4},
+            {'mesh': _SAWS8, 'bone': 'ATH_mnt_R_burnier_back', 'parent': 'MUNE2_jnt', 'still': True, 'summon': 5},
+        ],
+        'SUMMON_ROWS': {0x84d0: {2: ((4, True), (5, True))}, 0x84d1: {2: ((4, False), (5, False))},
+                        0x84d2: {0: ((0, True),), 1: ((1, True),), 2: ((0, True), (1, True))},
+                        0x84d3: {0: ((0, False),), 1: ((1, False),), 2: ((0, False), (1, False))},
+                        0x84db: {42: ((2, True),), 43: ((2, False),), 44: ((3, True),), 45: ((3, False),)}},
+        # (TTT2's own Alisa in this body: as in the Tekken 7 one)
+        'WORN': ((0x8232, 0, ('+0',)), (0x8232, 1, ('+1',)), (0x8233, 0, ('-0',)), (0x8233, 1, ('-1',)),
+                 (0x8230, 2, ('+4', '+5')), (0x8231, 2, ('-4', '-5')))},
     # Yoshimitsu: the sword in his left hand is always out; 1 the second one in his right hand, 2 the same in its sheath
     'yoshimitsu7': {
         'WEAPONS': [
