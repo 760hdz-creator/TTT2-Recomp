@@ -93,7 +93,6 @@ Satin cloth (satin_cloth, satin_colour, layer_colour): a costume material with '
 
 Written for this project from the files themselves (no third-party code).
 """
-import os
 import numpy as np
 from PIL import Image
 
