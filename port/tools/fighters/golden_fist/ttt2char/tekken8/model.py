@@ -218,6 +218,43 @@ def _rested(m, geo, source, rest, log):
     return out
 
 
+SUNK = 15.0                     # cm: a mesh whose vertices lie this far under its own Head joint, on average
+
+
+def unsunk(store, m, geo, path, log=print):
+    """Jack-8's face is modelled on the standard rig (its vertices 153 to 185 cm up, round a Head joint at 168) but its
+    mesh names his own rig (Head at 202.9), which Tekken 8 skins it over: drawn as bound it lay 35 cm low, inside his
+    chest, under a visor and hair that are modelled on his rig. Every other fighter's face lies 2 to 4 cm over its
+    Head joint. Such a mesh (SUNK under its Head joint) is moved as one piece from the standard rig's Head joint, which
+    its _faceneck_ mesh names, to its own; any other is returned as it is."""
+    head = names.canonical('Head')
+    if head not in m.skeleton['names'] or '_fac_' not in path:
+        return geo
+    g = t7mesh.global_matrices(m.skeleton['pose'], m.skeleton['parents'])
+    if float(geo['positions'][:, 2].mean()) - float(g[m.skeleton['names'].index(head)][2, 3]) > -SUNK:
+        return geo
+    try:
+        standard = t8mesh.SkeletalMesh(store, path.replace('_fac_', '_fac_faceneck_')).skeleton
+    except (KeyError, OSError, ValueError):
+        return geo
+    standard = dict(standard, names=[names.canonical(n) for n in standard['names']])
+    if head not in standard['names']:
+        return geo
+    was = t7mesh.global_matrices(standard['pose'], standard['parents'])[standard['names'].index(head)]
+    move = g[m.skeleton['names'].index(head)] @ np.linalg.inv(was)      # as one piece, with its Head joint: moved joint
+    moved = dict(geo)                                                   # by joint its neck stretched 35 cm to his chest
+
+    def turned(d):
+        t = d.astype(np.float64) @ move[:3, :3].T
+        return (t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)).astype(np.float32)
+    moved['positions'] = (geo['positions'].astype(np.float64) @ move[:3, :3].T + move[:3, 3]).astype(np.float32)
+    moved['normals'] = turned(geo['normals'][:, :3])
+    moved['tangents'] = np.concatenate([turned(geo['tangents'][:, :3]), geo['tangents'][:, 3:]], 1)
+    log('  %s: modelled on the standard rig, under its own Head joint: moved to its own rig (%.1f cm at most)' % (
+        m.name, float(np.abs(moved['positions'] - geo['positions']).max())))
+    return moved
+
+
 def load_model(store, parts, merge_order, log=print, worn=None, held=None):
     """The costume's meshes as one skinned mesh in TTT2 space (model.load_tekken7_model's dict).
     store: tekken8.store.Store; parts: [(tag, skeletal mesh path)] in mesh order; merge_order: the tags in
@@ -251,6 +288,7 @@ def load_model(store, parts, merge_order, log=print, worn=None, held=None):
         m.skeleton['names'] = [names.canonical(n) for n in source]
         geo = m.geometry(0)
         geo = rested(store, m, geo, source, log)    # (joints bound in a clip's pose: rest_pose)
+        geo = unsunk(store, m, geo, path, log)      # (Jack-8's face)
         if geo['weights'].shape[1] > 8:
             raise ValueError('%s: %d skin influences (8 at most)' % (m.name, geo['weights'].shape[1]))
         loaded.append((tag, m, geo, source))

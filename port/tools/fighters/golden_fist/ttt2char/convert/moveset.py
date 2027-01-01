@@ -135,7 +135,11 @@ REQ_FALSE = {
 #        (1+2 with 453(3), 1+3 with 453(5), ...)
 #   667  game mode 4 on (param 1) / off (0) (the mode object, 0x1418a9f00(mode, 4)); 801 the same for mode 14
 #   1028 Heat: the protected gauge at +0x2490 is > 0 (or -1) and activation is not locked (param 1) / empty (0)
-# Left false: 452 the Heat activation lock alone (only in Heat Burst rows) and 668 / 802 a value of game mode 4 / 14
+#   452  the Heat activation lock is set (param 1) / clear (0): never set here, so 452(0) is true. Every fighter's
+#        Heat rows test it beside 1028(1) or 442 (false all the same); alone it is only in Kunimitsu's kunai (ker), the
+#        step to the teleport after a hit: #1763 `[(452, 0)] from 42 -> #1764` and #1640 `[(452, 0)] 31-31 -> #1641`.
+#        Left false the hit played to its end and she never teleported
+# Left false: 668 / 802 a value of game mode 4 / 14
 # (no id map has them), 442 the Heat variables (4 at +0x24a0) == param2 and 1036 / 1065 the opponent's move is the
 # move `param` (a Tekken 8 move number, 14295 ...; TTT2's 647 / 665 test TTT2's: 491 ...): REQ_FALSE, as the other
 # Tekken 8 fighters' evidence pairs them with TTT2's 46, 647 and 665. The rest TTT2 tests alike, their ids mapped and
@@ -150,7 +154,7 @@ REQ_T8ONLY = {476: ('param2', 0, 'player variable'), 439: ('param_lo', 0, 'oppon
               453: ('always', None, 'buttons held'), 667: ('param', 0, 'game mode 4'),
               801: ('param', 0, 'game mode 14'), 1028: ('param', 0, 'Heat'),
               461: ('always', None, 'the opponent\'s throw-break state clear'),
-              799: ('param', 0, 'state 799 clear')}
+              799: ('param', 0, 'state 799 clear'), 452: ('param', 0, 'Heat activation lock clear')}
 # (799 was not read from the requirement function: every saved fighter passes it 0 alone, beside the Heat tests of
 # their Heat rows (Reina's, Victor's ... each with 1028(1) or 668 too: false all the same), and alone on Devil Jin's
 # u/f+4's 4 (Dj_AIR_kickD -> its latch, as Angel Jin's) and Angel Jin's string steps (d+1,1,1's pause -> d+1,1,1,3),
