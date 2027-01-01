@@ -890,6 +890,26 @@ def weapon_parts(weapons):
     return out
 
 
+def costume_weapons(weapons, parts, log=print):
+    """The weapons with the mesh a costume wears in another make put in its place. A costume of Tekken 8's Alisa wears
+    SK_CH_mnt_exp_1p_p_msl where the others wear SK_CH_mnt_exp_1p_msl (her saws, fins and pack, gilded): left a part
+    of the costume it was drawn whole, saws out in every move, beside the weapons' own mesh."""
+    worn = {path.rsplit('/', 1)[-1].lower(): path for _, path in parts if path}
+    out = []
+    for w in weapons:
+        mesh = w.get('mesh')
+        if mesh and mesh.rsplit('/', 1)[-1].lower() not in worn:
+            name = mesh.rsplit('/', 1)[-1].lower()
+            stem = name[:-len('_msl')] if name.endswith('_msl') else name
+            other = [path for n, path in sorted(worn.items()) if n.startswith(stem + '_')]
+            if other:
+                if not any(x.get('mesh') == other[0] for x in out):
+                    log('  weapons: the costume wears %s for %s' % (other[0].rsplit('/', 1)[-1], mesh.rsplit('/', 1)[-1]))
+                w = dict(w, mesh=other[0])
+        out.append(w)
+    return out
+
+
 def colours_over(colours, overrides):
     """A costume's colours object (tekken8.material's costume_colours) with a definition's {material name: {parameter:
     value}} put over it (TEKKEN8['colours_2p']), the costume's own left as it is."""
@@ -932,7 +952,7 @@ def tekken8_model(source, d, donor, log=print, weapons=(), cache=None, fill=None
     colours_2p = source.costume(d, spec['costume_2p'])['colours'] if spec.get('costume_2p') else None
     if colours_2p is None and spec.get('colours_2p'):   # (a fighter Tekken 8 gives no 2P colours: the definition's)
         colours_2p = colours_over(colours, spec['colours_2p'])
-    armed = weapon_parts(weapons)                # (bound to other rigs: re-bound to the costume's as its parts)
+    armed = weapon_parts(costume_weapons(weapons, parts, log))   # (bound to other rigs: re-bound to the costume's as its parts)
     twice = drawn_elsewhere(d, parts, armed)
     parts = [p for p in parts if p[0] not in twice]
     merge_order = [tag for tag in merge_order if tag not in twice]
@@ -1596,8 +1616,21 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
                 rgb = skin.masked(rgb, other, decal, skin_gain if own_gain is None else own_gain,
                                   skin_hue if own_gain is None else None, skin_mask[name].get('other'))
             elif kind == 'skin':                 # TTT2's skin colours (skin.py)
-                rgb = skin.returning(rgb, skin_gain, skin_hue) if getattr(d, 'RETURNING', False) else \
-                    skin.hue(skin.gained(rgb, skin_gain), skin_hue)
+                bare = None                      # (a Tekken 8 face without its scalp in the hair's colour)
+                if source.game == 'tekken8':
+                    from ..tekken8.material import unpainted
+                    if unpainted(colours) != (colours or {}):
+                        try:
+                            bare, _ = bake(name, materials.effective(mat_paths[name], unpainted(colours)))
+                        except (KeyError, ValueError):
+                            bare = None
+                        if bare is not None and bare.shape != rgb.shape:
+                            bare = None
+                if getattr(d, 'RETURNING', False):
+                    rgb = skin.returning(rgb, skin_gain, skin_hue, bare)
+                else:
+                    rgb = skin.hue(skin.gained(rgb, skin_gain, bare), skin_hue,
+                                   None if bare is None else skin.gained(bare, skin_gain))
                 if name in gains:                # (a definition's GAIN: Eliza's body, yellower than her face)
                     rgb = np.clip(rgb * np.asarray(gains[name], rgb.dtype), 0, 1)
             elif name in gains or kind in gains:  # (a definition's GAIN)

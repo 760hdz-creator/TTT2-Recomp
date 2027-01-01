@@ -106,14 +106,16 @@ def gain(source, archives, sex, materials, bake, own=None, log=None):
     return g, target
 
 
-def gained(rgb, g):
+def gained(rgb, g, ref=None):
     """A skin texture (linear rgb) times the gain. The gain turns Tekken 7's orange skin into TTT2's paler, pinker
     skin, lifting blue most (Lidia 1.48, 2.00, 2.47): texels of other colours (the mauve painted on Lidia's lids,
     shown when they close; grey stubble) turned blue with it. So a texel takes the gain as far as it is coloured like
     skin (its red over blue against the texture's mean), the rest a grey gain lifting it as much as the skin's
-    brightness."""
+    brightness. ref: the same texture without what is painted on it (a Tekken 8 face's scalp in the hair's colour):
+    the mean is its. A blond scalp counted as skin made the texture's mean yellow, and Bob's, Nina's, Lili's and
+    Steve's faces came out pink."""
     g = np.asarray(g, np.float64)
-    mean = rgb.reshape(-1, 3).mean(0).astype(np.float64)
+    mean = (rgb if ref is None else ref).reshape(-1, 3).mean(0).astype(np.float64)
     k = float((mean * g) @ LUMA / max(float(mean @ LUMA), 1e-6))
 
     def warmth(c):
@@ -122,12 +124,13 @@ def gained(rgb, g):
     return np.clip(rgb * (k + w * (g - k)).astype(rgb.dtype), 0, 1)
 
 
-def hue(rgb, target):
+def hue(rgb, target, ref=None):
     """A skin texture (linear rgb, after the gain) with its mean's green/red and blue/red within HUE_SPAN of the
-    target's (TTT2's faces): per material, as a fighter's face and its generic body textures differ."""
+    target's (TTT2's faces): per material, as a fighter's face and its generic body textures differ. ref: the texture
+    whose mean counts (gained()'s ref after the gain)."""
     if target is None:
         return rgb
-    m = rgb.reshape(-1, 3).mean(0)
+    m = (rgb if ref is None else ref).reshape(-1, 3).mean(0)
     if m[0] <= 1e-4:
         return rgb
     f = np.ones(3)
@@ -137,19 +140,21 @@ def hue(rgb, target):
     return np.clip(rgb * f.astype(rgb.dtype), 0, 1)
 
 
-def returning(rgb, g, target):
+def returning(rgb, g, target, ref=None):
     """gained() and hue() for a fighter TTT2 has itself, who stands beside his own skin there: by the mean of the texels
     that are skin alone (Heihachi's body textures have white patches where no body is; they passed for pale skin, and
-    the rest stayed orange), nearer to TTT2's hue, and not far from its brightness."""
-    out = gained(rgb, g)
+    the rest stayed orange), nearer to TTT2's hue, and not far from its brightness. ref: gained()'s; the skin texels
+    are found in it (a blond scalp is warmer than skin and passed for it)."""
+    out = gained(rgb, g, ref)
     if target is None:
         return out
-    warm = (out[..., 0] - out[..., 2]) / np.maximum(out.sum(-1), 1e-6)
+    seen = out if ref is None else gained(ref, g)
+    warm = (seen[..., 0] - seen[..., 2]) / np.maximum(seen.sum(-1), 1e-6)
     some = warm[warm > 0.05]
     if not some.size:
         return out
     usual = float(np.median(some))
-    m = out[warm > usual / 2].mean(0).astype(np.float64)
+    m = seen[warm > usual / 2].mean(0).astype(np.float64)
     if m[0] <= 1e-4:
         return out
     f = np.ones(3)
@@ -158,6 +163,8 @@ def returning(rgb, g, target):
         f[c] = want / max(m[c], 1e-6)
     luma, theirs = float((m * f) @ LUMA), float(np.asarray(target) @ LUMA)
     f *= np.clip(luma, theirs / RETURNING_LUMA, theirs * RETURNING_LUMA) / luma
+    if ref is not None:
+        warm = (out[..., 0] - out[..., 2]) / np.maximum(out.sum(-1), 1e-6)
     w = np.clip(warm / max(usual, 1e-3), 0, 1)[..., None].astype(out.dtype)
     return np.clip(out * (1 + w * (f.astype(out.dtype) - 1)), 0, 1)
 

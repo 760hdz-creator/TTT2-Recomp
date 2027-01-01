@@ -226,8 +226,26 @@ void Keep(const V& eye, V& target, const V& head, float fov, float up)
 }
 }
 
+// An added fighter's win scene says one line. The donors' win scenes have parts, and each part says a quote (a round
+// win: `la_wem_1`, then `la_wem_3`; a match win with a partner: `la_wnm_1`, then the pair's): the game's own are short
+// ones, a Tekken 7 or Tekken 8 fighter's are whole lines, and the second began over the first. A move that is no win
+// pose makes the next win's first line free again.
+static bool SecondWinLine(uint8_t* base, uint32_t player, uint32_t id, uint32_t value)
+{
+    static bool said[8];
+    const uint32_t slot = GRead32(base, player + 76);
+    if (slot >= std::size(said) || !added_fighters::Has(base, GRead32(base, player + kId))) return false;
+    const std::string_view name = MoveName(base, player);
+    if (!(name.size() > 5 && name[2] == '_' && name[3] == 'w' && (name[4] == 'e' || name[4] == 'n'))) { said[slot] = false; return false; }
+    if (!(id == 0x82F9 && (value & 0xFFFFF000) == 0x0E003000) && !(id == 0x8300 && (value & 0xFF000000) == 0x0D000000)) return false;
+    if (said[slot]) return true;
+    said[slot] = true;
+    return false;
+}
+
 PPC_FUNC(sub_822EB118)                                    // a move property: (player, {id, value}, pass)
 {
+    if (added_fighters::Active() && !ctx.r5.u32 && SecondWinLine(base, ctx.r3.u32, GRead32(base, ctx.r4.u32), GRead32(base, ctx.r4.u32 + 4))) return;
     if (added_fighters::Active())
     {
         const uint32_t id = GRead32(base, ctx.r4.u32), value = GRead32(base, ctx.r4.u32 + 4);
