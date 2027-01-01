@@ -5,7 +5,7 @@
 
 namespace fight_overlay
 {
-constexpr int kPieces = 3;                      // the sides' combos 0 / 1, the connection 2
+constexpr int kPieces = 4;                      // the sides' combos 0 / 1, the connection 2, the select grid's resting cells 3
 overlay::Place PlaceOf(int piece);
 // As practice_training.h's: for the presenter's thread, `generation` changes with the content.
 bool Shown(int piece, uint32_t& generation);

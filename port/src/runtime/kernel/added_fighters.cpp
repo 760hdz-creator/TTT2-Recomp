@@ -46,6 +46,7 @@
 #include <bit>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -133,6 +134,7 @@ std::vector<Fighter> g_fighters;
 // absent: a fighter this player has not installed. Its line keeps its number, so every fighter has the same id, motion row
 // and record on every PC whatever is installed there. A room of ULTIMATE ONLINE has a roster (Roster below): the fighters
 // all its players have; the others cannot be picked while it lasts.
+std::atomic<uint64_t> g_selectAt{ 0 }, g_selectSince{ 0 };   // the select screen's last frame, and since when it runs
 std::atomic<bool> g_rosterOn{ false };
 std::atomic<uint64_t> g_roster[2];                // bit k: the fighter with id 64 + k is in the room's roster
 bool Allowed(const Fighter& f)
@@ -840,6 +842,19 @@ size_t RosterCount(size_t* installed)
     return in;
 }
 
+bool LeftOut(std::vector<std::pair<int, int>>& cells, bool& newRow, uint32_t& generation)
+{
+    const uint64_t now = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    // (the cells fly in for a second as the screen opens)
+    if (!g_rosterOn.load() || now - g_selectAt.load() > 300 || now - g_selectSince.load() < 1300) return false;
+    cells.clear();
+    for (const Fighter& f : g_fighters)
+        if (f.place >= 0 && !f.absent && !Allowed(f)) cells.push_back({ kPlaces[f.place].column, kPlaces[f.place].row });
+    newRow = g_newRow;
+    generation = uint32_t(g_roster[0].load() * 0x9E3779B97F4A7C15ull >> 32) ^ uint32_t(g_roster[1].load() * 0xC2B2AE3D27D4EB4Full >> 32) ^ (newRow ? 1u : 0u);
+    return !cells.empty();
+}
+
 bool Selectable(uint8_t* base, uint32_t id)
 {
     const Fighter* f = ById(base, id);
@@ -1413,6 +1428,14 @@ PPC_FUNC(sub_8227E400)                                    // the list's input: (
 added_fighters::RememberedCostume added_fighters::ShowRemembered(PPCContext& ctx, uint8_t* base, uint32_t side)
 {
     if (g_fighters.empty()) return {};
+    // (the select screen shows its grid: LeftOut. A room's steps: 17, 18 the SOLO / TAG box, 1, 2, 19 the grid, 20, 22 the
+    // pick; from 27 on the stages and the wait for the other player)
+    if (GRead32(base, side + 316) <= 22)
+    {
+        const uint64_t now = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+        if (now - g_selectAt.load() > 500) g_selectSince = now;
+        g_selectAt = now;
+    }
     Step(ctx, base, side);
     const Fighter* f = GRead32(base, side + 316) == 13 ? ById(base, GRead32(base, side + 64)) : nullptr;
     const int player = f ? PlayerOf(ctx, base, GRead32(base, side + 320) ? 10 : 9) : -1;

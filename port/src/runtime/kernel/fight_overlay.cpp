@@ -8,6 +8,7 @@
 #include "kernel_shared.h"
 #include "display_settings.h"
 #include "fight_overlay.h"
+#include "added_fighters.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -94,6 +95,7 @@ void ComboCounterTick(uint8_t* base, bool paused)
 namespace fight_overlay
 {
 using overlay::Canvas;
+constexpr float kGridTop = 396;                 // of 720: where the select grid's top row begins
 void SetNet(const Net& n)
 {
     std::lock_guard l(g_lock);
@@ -104,11 +106,18 @@ void SetNet(const Net& n)
 overlay::Place PlaceOf(int piece)
 {
     if (piece == 2) return { 640, 5, false, true };
+    if (piece == 3) return { 0, kGridTop };
     return { 58, 214, piece == 1 };                             // under the portraits and names
 }
 
 bool Shown(int piece, uint32_t& generation)
 {
+    if (piece == 3)                                             // (ULTIMATE ONLINE: the fighters a room's roster leaves out)
+    {
+        std::vector<std::pair<int, int>> cells;
+        bool newRow = false;
+        return added_fighters::LeftOut(cells, newRow, generation);
+    }
     std::lock_guard l(g_lock);
     generation = g_generation[piece];
     const ULONGLONG now = GetTickCount64();
@@ -203,10 +212,34 @@ bool PaintCombo(int side, int outH, std::vector<uint32_t>& pixels, int& width, i
     pixels = std::move(c.Pixels());
     return true;
 }
+
+// The select grid's cells of the fighters that rest in this room, dimmed. A cell of column c and row r (added_fighters.cpp
+// kPlaces): 48 wide from 96 + 48 c left of the '?', from 660 + 48 (c - 12) right of it; rows 65 apart from kGridTop, one
+// lower when the grid has its fourth row.
+bool PaintResting(int outH, std::vector<uint32_t>& pixels, int& width, int& height)
+{
+    std::vector<std::pair<int, int>> cells;
+    bool newRow = false;
+    uint32_t generation = 0;
+    if (!added_fighters::LeftOut(cells, newRow, generation)) return false;
+    const float k = outH / 720.f;
+    width = int(1280 * k + .5f);
+    height = int(270 * k + .5f);
+    Canvas c(width, height);
+    if (!c.Ok()) return false;
+    for (const auto& [column, row] : cells)
+    {
+        const float x = column < 12 ? 96.f + 48 * column : 660.f + 48 * (column - 12), y = 4 + 65.f * (row + (newRow ? 1 : 0));
+        c.Round((x + 2) * k, y * k, (x + 46) * k, (y + 66) * k, 5 * k, 0x05070B, .72f);
+    }
+    pixels = std::move(c.Pixels());
+    return true;
+}
 }
 
 bool Paint(int piece, int outH, std::vector<uint32_t>& pixels, int& width, int& height)
 {
+    if (piece == 3) return PaintResting(outH, pixels, width, height);
     return piece == 2 ? PaintNet(outH, pixels, width, height) : PaintCombo(piece, outH, pixels, width, height);
 }
 }
