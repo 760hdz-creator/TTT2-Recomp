@@ -623,7 +623,8 @@ def bake_albedo(eff, textures, grey=False):
     if base.startswith('M_CH_fur_pom') and 'BaseColor' in eff['vectors']:      # (a parallax height map over two colours)
         two = [_col(eff['vectors'][k]) for k in ('BaseColor', 'BaseColor2') if k in eff['vectors']]
         return np.full((32, 32, 3), np.clip(np.mean(two, 0), 0, 1), np.float32), None
-    for slot in ('BaseColor', 'tx01_BaseColor', 'BaseColor_A', 'Diffuse', 'Color', 'Base Color'):      # ('Base Color': King's fur)
+    # ('Base Color': King's fur; 'BaseColorMap': a scene prop's, M_DM_RT_Base: Nina's gun)
+    for slot in ('BaseColor', 'tx01_BaseColor', 'BaseColor_A', 'Diffuse', 'Color', 'Base Color', 'BaseColorMap'):
         if textures.exists(t.get(slot)):
             rgb, a = _texture(textures, t[slot], grey)
             return rgb, None

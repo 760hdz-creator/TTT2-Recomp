@@ -882,12 +882,35 @@ def drawn_elsewhere(d, parts, armed):
 
 def weapon_parts(weapons):
     """[(tag, mesh path)] of a Tekken 8 fighter's weapon meshes (its WEAPONS' 'mesh', each once, in order): parts
-    'wpn0', 'wpn1', ... of its model (tekken8_model), re-posed and decimated with the costume."""
+    'wpn0', 'wpn1', ... of its model (tekken8_model), re-posed and decimated with the costume. A held item ('item':
+    held_parts) is a part for each weapon: Nina's two guns are one mesh."""
     out = []
-    for w in weapons:
-        if w.get('mesh') and w['mesh'] not in [p for _, p in out]:
-            out.append(('wpn%d' % len(out), w['mesh']))
+    for w, tag in zip(weapons, weapon_tags(weapons)):
+        if tag and tag not in [t for t, _ in out]:
+            out.append((tag, w['mesh']))
     return out
+
+
+def weapon_tags(weapons):
+    """The part (weapon_parts) of each weapon's mesh, None without one."""
+    seen, out = [], []
+    for w in weapons:
+        if not w.get('mesh'):
+            out.append(None)
+            continue
+        if w.get('item') or w['mesh'] not in seen:
+            seen.append(w['mesh'])
+            out.append('wpn%d' % (len(seen) - 1))
+        else:
+            out.append('wpn%d' % seen.index(w['mesh']))
+    return out
+
+
+def held_parts(weapons):
+    """{tag: joint} of the weapons that are items of their own rig hung on a joint of the fighter's ('item': the joint.
+    Tekken 8's BaseItem with a SourceMuscleRigMesh: Nina's guns, SK_CH_ngun at L_Have and R_Have), which the model takes
+    as parts bound to that joint (tekken8/model.py HeldItem)."""
+    return {tag: w['item'] for w, tag in zip(weapons, weapon_tags(weapons)) if tag and w.get('item')}
 
 
 def costume_weapons(weapons, parts, log=print):
@@ -957,7 +980,7 @@ def tekken8_model(source, d, donor, log=print, weapons=(), cache=None, fill=None
     parts = [p for p in parts if p[0] not in twice]
     merge_order = [tag for tag in merge_order if tag not in twice]
     parts, merge_order = parts + armed, merge_order + [tag for tag, _ in armed]
-    k = source.load_model(parts, merge_order, log=log, worn=worn)
+    k = source.load_model(parts, merge_order, log=log, worn=worn, held=held_parts(weapons))
     # the materials the definition leaves out (MATERIALS None: the tear lines, the eyes' shadow shells) go before
     # decimating: model.py drops them, and the vertices the decimation left them were lost (Miary Zo's 210)
     left = {name for name, kind in getattr(d, 'MATERIALS', {}).items() if kind is None}
@@ -1120,12 +1143,16 @@ def tekken8_weapons(skel, k, d, weapons, weight_maps, mesh_order, log=print):
     summons8.ROOT_BIND); its mesh's vertices (the part of its 'mesh': weapon_parts) skinned to it from its 'weights'
     joints (default its joint); its points {code: (where, slot)} (weapon_point). -> the skeleton."""
     from . import summons8
-    tags = dict((p, t) for t, p in weapon_parts(weapons))
+    tags = weapon_tags(weapons)
     kidx = {n: i for i, n in enumerate(k['bones']['names'])}
     drawn = collections.Counter()
     for n, w in enumerate(weapons):
-        w = dict(w, tag=tags.get(w.get('mesh')))
+        w = dict(w, tag=tags[n])
         joint = w.get('joint', w['bone'])
+        if w.get('item'):                        # (a held item's joint under the model's name for it: L_Hand@L_Have)
+            from ..tekken8 import names as names8
+            joint = names8.canonical(joint)
+            w['weights'] = (joint,)
         if w.get('root') is not None:
             world = np.eye(4)
             world[:3, 3] = summons8.ROOT_BIND[w['root']]

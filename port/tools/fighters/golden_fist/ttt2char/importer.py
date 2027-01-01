@@ -763,7 +763,8 @@ def _converted_tekken8_moveset(source, archives, d, place, saved, donor_xml, eff
         sk = anim.load_skeleton(source.store, d.TEKKEN8_CODE)
         poses = farlines.poses(sk, bone.read(bon), lambda key: panm.Animation(banks.blob(anmbin.BODY, key)), d)
         roots = summons8.prepare(k, d, log=sub, place=lambda x: moveset.hit_location('t8', x, hit_locations,
-                                                                                      hitboxes), poses=poses)
+                                                                                      hitboxes), poses=poses,
+                                clip=lambda key: panm.Animation(banks.blob(anmbin.BODY, key)))
         plan = snakes8.prepare(k, d, log=sub)       # (a summoned model's clips: convert/snakes8.py)
         prefab_plan = prefabs8.prepare(k, d, log=sub)   # (its summoned creatures: convert/prefabs8.py)
         converter = anim.Converter(sk, bone.read(bon),

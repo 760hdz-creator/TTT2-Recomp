@@ -191,9 +191,9 @@ class Tekken8Source:
         from .tekken8 import costume
         return costume.costume(self.store, d.TEKKEN8_CODE, which)
 
-    def load_model(self, parts, merge_order, log=print, worn=None):
+    def load_model(self, parts, merge_order, log=print, worn=None, held=None):
         from .tekken8 import model
-        return model.load_model(self.store, parts, merge_order, log=log, worn=worn)
+        return model.load_model(self.store, parts, merge_order, log=log, worn=worn, held=held)
 
     @staticmethod
     def cloth(k, parts, log=print, drawn_sims=None):

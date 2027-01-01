@@ -35,6 +35,7 @@ _PARTS8 = {'bdf': ('KOSHI_jnt', 0), 'fac': ('ATAMA_Joint', 2), 'har': ('ATAMA_jn
 _SAWS = _ITEM + '/Meshes/asa/Base/asa_base/Meshes/SK_CH_asa_exp_1P'
 _SAWS8 = '/Game/Character/Item/model/unique/mnt/extra/mnt_exp_1p/meshes/SK_CH_mnt_exp_1p_msl'
 _KATANA = _ITEM + '/Meshes/yos/extra/yos_exp_1p/Meshes/SK_CH_yos_exp_1p'
+_NGUN = '/Game/Demo/Ingame/Model/Props/ngun/meshes/SK_CH_ngun'
 _WINGS = _ITEM + '/Meshes/dvj/extra/dvj_exp_1p/Meshes/SK_CH_dvj_exp_1p'
 FIXES = {                       # {name: {field: value}}; a dict's entries are added to the field's
     # Alisa: 0 and 1 the saws, 2 and 3 the rockets' fins on her forearms, 4 and 5 the pack on her back she
@@ -81,6 +82,17 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
         'WORN': ((0x8232, 0, ('+0',)), (0x8232, 1, ('+1',)), (0x8233, 0, ('-0',)), (0x8233, 1, ('-1',)),
                  (0x8230, 2, ('+4', '+5')), (0x8231, 2, ('-4', '-5')),
                  (0x823b, 42, ('+2',)), (0x823b, 43, ('-2',)), (0x823b, 44, ('+3',)), (0x823b, 45, ('-3',)))},
+    # Nina of Tekken 8: her two guns are no mesh of her costume but one item of its own rig, hung in each hand (BI_kal_ex0_ngun_l
+    # on L_Have, BI_kal_ex1_ngun_r on R_Have), and no property shows them: they are out while her clip holds the joint
+    # (convert/summons8.py hold_rows). The shell beside the slide (MI_CH_bullet, thrown out by the gun's own clips) is left out.
+    'nina8': {
+        'WEAPONS': [
+            {'mesh': _NGUN, 'item': 'L_Have', 'bone': 'L_Have', 'parent': 'TE_L_jnt', 'pair': 0, 'summon': 0},
+            {'mesh': _NGUN, 'item': 'R_Have', 'bone': 'R_Have', 'parent': 'TE_R_jnt', 'pair': 1, 'summon': 1},
+        ],
+        'HELD_SUMMONS': {'L_Have': 0, 'R_Have': 1},
+        'MATERIALS': {'MI_CH_ngun': ('cloth', True, False), 'MI_CH_bullet': None},   # (the gun's material is a scene prop's, M_DM_RT_Base)
+        'TEKKEN8': {'part_vertices': {'wpn0': 900, 'wpn1': 900}}},
     # Yoshimitsu: the sword in his left hand is always out; 1 the second one in his right hand, 2 the same in its sheath
     'yoshimitsu7': {
         'WEAPONS': [

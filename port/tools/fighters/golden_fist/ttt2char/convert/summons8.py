@@ -273,6 +273,67 @@ def split_masks(k, d, stats, named=None):
             mv[field] = made[start]
 
 
+HOLD_MOVED = 2.0                    # cm: a holding joint this far from its rest place holds its object (every fighter's
+                                    # two generic clips near move 370 move it 1.4 cm with nothing in the hand)
+HOLD_SOON = 3                       # a hold from a move's first frames starts with the move (a move entered later too)
+
+
+def hold_rows(k, d, clip, stats):
+    """Definition d's HELD_SUMMONS {a Tekken 8 holding joint: summon}: an item Tekken 8 hangs on the joint (Nina's guns
+    on L_Have and R_Have; her moves have no row that shows them) is out while the
+    fighter's clip keeps the joint off its rest place in the hand: her gun clips move it 3.4 cm along the hand from the
+    frame she draws to the frame she puts the gun back (frames 2 to 80 of 86), her other clips 1.4 cm at most. Each
+    move of such a clip gets a SUMMON row at the frame the hold begins, a DISMISS row at the frame it ends, and a
+    DISMISS as the move ends (a move left early). clip: key -> the fighter's own animation (panm.Animation)."""
+    held = getattr(d, 'HELD_SUMMONS', None)
+    if not held or clip is None:
+        return
+    tracks = {}
+    for i in range(len(_table(k, 'moves'))):
+        key, bank = k.anim_ref(i)
+        if bank == 'own' and key not in tracks:
+            joints = clip(key).joints()
+            tracks[key] = {j: np.asarray(joints[j].translation, np.float64) for j in held if j in joints}
+    holds = {}                                  # clip key -> [(summon, first frame, last frame, the clip's frames)]
+    for j, n in held.items():
+        first = collections.Counter(tuple(np.round(t[j][0], 1)) for t in tracks.values() if j in t and len(t[j]))
+        if not first:
+            continue
+        rest = np.array(first.most_common(1)[0][0])
+        for key, t in tracks.items():
+            if j not in t:
+                continue
+            off = np.abs(t[j] - rest).max(1) > HOLD_MOVED
+            edges = np.flatnonzero(np.diff(np.concatenate([[False], off, [False]]).astype(int)))
+            holds.setdefault(key, []).extend((n, int(a), int(b) - 1, len(off)) for a, b in zip(edges[::2], edges[1::2]))
+    ends = {'extraprops': ('extra_move_properties', lambda r: r['id'] == 0 and r['frame'] == 0),
+            'end_props': ('move_end_props', lambda r: r['id'] == motbin.END_REQ)}
+    last = {field: next((r for r in _table(k, table) if end(r)), None) for field, (table, end) in ends.items()}
+    made = {}
+    for i, mv in enumerate(_table(k, 'moves')):
+        key, bank = k.anim_ref(i)
+        if bank != 'own' or not holds.get(key) or None in last.values():
+            continue
+        skip = k.anim_skip(i)
+        rows = {'extraprops': [], 'end_props': []}
+        for n, a, b, frames in holds[key]:
+            at = a + 1 - skip                   # (the move's frame f shows the clip's frame f - 1 + skip)
+            rows['extraprops'].append(dict(last['extraprops'], frame=0x8001 if at <= HOLD_SOON else at, id=SUMMON, value=n))
+            if b < frames - 2 and b + 2 - skip > 0:
+                rows['extraprops'].append(dict(last['extraprops'], frame=b + 2 - skip, id=DISMISS, value=n))
+            if not any(r['value'] == n for r in rows['end_props']):
+                rows['end_props'].append(dict(last['end_props'], id=DISMISS, value=n))
+        for field, (table, end) in ends.items():
+            start = mv.get(field)
+            new = tuple(tuple(sorted(r.items())) for r in rows[field])
+            if (field, start, new) not in made:
+                have = [r for _, r in k.iter_list(table, start, end)] if start is not None else [last[field]]
+                made[field, start, new] = len(k.tables[table])
+                k.tables[table] += have[:-1] + rows[field] + have[-1:]
+            mv[field] = made[field, start, new]
+        stats['moves whose clip holds an item: shown while it does (HELD_SUMMONS)'] += 1
+
+
 def vars_as_slots(k, d, stats):
     """Definition d's TEKKEN8['var_slots'] {Tekken 8 variable: (flag slot, moves it lasts)}: requirement rows naming the
     variable name the flag slot (which moveset.FLAG8 keeps from move to move): Victor's 2,2 takes the last 2 pressed in
@@ -615,7 +676,7 @@ def fade_value(n, frames):
 # --- end of fades ---
 
 
-def prepare(k, d, log=print, place=None, poses=None):
+def prepare(k, d, log=print, place=None, poses=None, clip=None):
     """Tekken 8 moveset k (motbin.read, its id maps made) made ready for the converter, in place: SHOW_PROP rows
     -> SUMMON / DISMISS n (a definition with summoned weapons), each move's summary hit boxes (place: a hit location
     code -> TTT2's, the converter's hit_location; None keeps boxes 0 and 1) and their codes, those from the ground
@@ -626,6 +687,7 @@ def prepare(k, d, log=print, place=None, poses=None):
         split_masks(k, d, stats)
     if getattr(d, 'SUMMON_ROWS', None):
         split_rows(k, d, stats)
+    hold_rows(k, d, clip, stats)                # (a definition's HELD_SUMMONS; clip: key -> its own animation)
     if place is not None:
         at_root = uses_roots(k)                 # (as the model step found it: its root points, or none)
         wide = getattr(d, 'TEKKEN8', {}).get('wide_root_boxes', False)

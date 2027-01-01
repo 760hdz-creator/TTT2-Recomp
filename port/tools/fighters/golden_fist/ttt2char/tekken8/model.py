@@ -68,6 +68,34 @@ class WornItem:
                 'triangles': [t for _, t in sm.triangles()]}
 
 
+class HeldItem:
+    """An item of its own rig that Tekken 8 hangs on a joint of the fighter's (a BaseItem's SourceMuscleRigMesh: Nina's
+    gun, in each hand's L_Have / R_Have) with a skeletal mesh's interface: a part of the costume bound to that joint, its
+    own root at the joint. Its own joints (the gun's slide, hammer and shell, which its clips move) stay at their bind."""
+
+    def __init__(self, store, path, joint, ref):
+        self.mesh = t8mesh.SkeletalMesh(store, path)
+        self.joint = joint
+        self.skeleton = dict(ref)
+
+    def __getattr__(self, name):
+        return getattr(self.mesh, name)
+
+    def geometry(self, lod_index=0):
+        geo = dict(self.mesh.geometry(lod_index))
+        at = self.skeleton['names'].index(self.joint)
+        g = t7mesh.global_matrices(self.skeleton['pose'], self.skeleton['parents'])[at].astype(np.float64)
+        turn = g[:3, :3] / np.linalg.norm(g[:3, :3], axis=0)
+        n = len(geo['positions'])
+        geo['positions'] = (geo['positions'].astype(np.float64) @ g[:3, :3].T + g[:3, 3]).astype(np.float32)
+        geo['normals'] = (geo['normals'][:, :3].astype(np.float64) @ turn.T).astype(np.float32)
+        geo['tangents'] = np.concatenate([(geo['tangents'][:, :3].astype(np.float64) @ turn.T).astype(np.float32),
+                                          geo['tangents'][:, 3:]], 1)
+        geo['joints'] = np.full((n, 1), at, np.int32)
+        geo['weights'] = np.ones((n, 1), np.float32)
+        return geo
+
+
 def _weighted(geo):
     return set(np.unique(geo['joints'][geo['weights'] > 0]).tolist())
 
@@ -190,7 +218,7 @@ def _rested(m, geo, source, rest, log):
     return out
 
 
-def load_model(store, parts, merge_order, log=print, worn=None):
+def load_model(store, parts, merge_order, log=print, worn=None, held=None):
     """The costume's meshes as one skinned mesh in TTT2 space (model.load_tekken7_model's dict).
     store: tekken8.store.Store; parts: [(tag, skeletal mesh path)] in mesh order; merge_order: the tags in
     skeleton-merge order (the face's first: its joints own the face); worn: {tag: size} of the parts that are static
@@ -203,7 +231,17 @@ def load_model(store, parts, merge_order, log=print, worn=None):
     materials = t8material.Materials(store)
     loaded = []
     worn = worn or {}
+    held = held or {}                            # ({tag: joint} of the items hung on a joint: HeldItem, after the others)
     for tag, path in parts:
+        if tag in held:
+            joint = names.canonical(held[tag])    # (on the rig of the first part that has the joint: a face's has no hands)
+            rigs = [x[1].skeleton for x in sorted(loaded, key=lambda x: merge_order.index(x[0]))
+                    if x[0] not in worn and x[0] not in held and joint in x[1].skeleton['names']]
+            if not rigs:
+                raise ValueError('no part of the costume has the joint %s (held item %s)' % (held[tag], path))
+            m = HeldItem(store, path, joint, rigs[0])
+            loaded.append((tag, m, m.geometry(0), list(m.skeleton['names'])))
+            continue
         if tag in worn:                          # (on the first part's rig, which is the costume's)
             m = WornItem(store, path, worn[tag], next(x[1] for x in loaded if x[0] == merge_order[0]).skeleton)
             loaded.append((tag, m, m.geometry(0), list(m.skeleton['names'])))
