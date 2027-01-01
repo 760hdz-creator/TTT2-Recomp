@@ -56,8 +56,10 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
                         0x8392: {42: ((2, True),), 43: ((2, False),), 44: ((3, True),), 45: ((3, False),)}},
         # TTT2's own Alisa in this body: her moves' 0x8232 n shows a saw, 0x8233 n hides it, 0x8230 2 / 0x8231 2 the pack (seen in the
         # game: Aa_chainsaw, her stance's Co_Change_Kam, Aa_TsStep_chain). (property, value, changes)
+        # The fins: her 0x823b takes Tekken 7's 0x8392 values in the same moves (Aa_missileP_n, Aa_roleP_n, Aa_spiral).
         'WORN': ((0x8232, 0, ('+0',)), (0x8232, 1, ('+1',)), (0x8233, 0, ('-0',)), (0x8233, 1, ('-1',)),
-                 (0x8230, 2, ('+4', '+5')), (0x8231, 2, ('-4', '-5'))),
+                 (0x8230, 2, ('+4', '+5')), (0x8231, 2, ('-4', '-5')),
+                 (0x823b, 42, ('+2',)), (0x823b, 43, ('-2',)), (0x823b, 44, ('+3',)), (0x823b, 45, ('-3',))),
         'WITHOUT': (_SAWS,)},
     # Alisa of Tekken 8: the same six objects in one mesh of her costume (its bones ATH_mnt_*), which was drawn whole: saws and
     # pack always out. Her moves show and hide them with properties of her own, in Tekken 7's order (0x84d0 .. 0x84db for its
@@ -77,7 +79,8 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
                         0x84db: {42: ((2, True),), 43: ((2, False),), 44: ((3, True),), 45: ((3, False),)}},
         # (TTT2's own Alisa in this body: as in the Tekken 7 one)
         'WORN': ((0x8232, 0, ('+0',)), (0x8232, 1, ('+1',)), (0x8233, 0, ('-0',)), (0x8233, 1, ('-1',)),
-                 (0x8230, 2, ('+4', '+5')), (0x8231, 2, ('-4', '-5')))},
+                 (0x8230, 2, ('+4', '+5')), (0x8231, 2, ('-4', '-5')),
+                 (0x823b, 42, ('+2',)), (0x823b, 43, ('-2',)), (0x823b, 44, ('+3',)), (0x823b, 45, ('-3',)))},
     # Yoshimitsu: the sword in his left hand is always out; 1 the second one in his right hand, 2 the same in its sheath
     'yoshimitsu7': {
         'WEAPONS': [

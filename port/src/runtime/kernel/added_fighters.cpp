@@ -56,6 +56,7 @@
 #include <random>
 #include <initializer_list>
 #include <iterator>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -2514,7 +2515,12 @@ bool CustomizeAsked(PPCContext& ctx, uint8_t* base)      // one of the cursor sc
     ctx.r3.s64 = told ? 0 : id;
     std::lock_guard l(g_chosenLock);
     Chosen& c = g_chosen;
-    if (online2v2::CurrentMode() != kModeCustomize) { c = {}; return true; }
+    if (online2v2::CurrentMode() != kModeCustomize)     // the other menus' grids (rankings, replays) have the game's fighters only
+    {
+        c = {};
+        if (!told && id > 62) ctx.r3.s64 = -1;
+        return true;
+    }
     if (!told)
     {
         if (uint32_t(id) == c.cell && c.at < c.ids.size()) ctx.r3.s64 = c.ids[c.at];
@@ -2560,6 +2566,26 @@ PPC_FUNC(sub_8256BB30)                                    // ..PanelReleaseKick(
 {
     { std::lock_guard l(g_chosenLock); g_chosen.panel = false; }
     __imp__sub_8256BB30(ctx, base);
+}
+
+// The shop's item pictures: two files by the fighter's id (key tables of 63 in sub_82717200 and sub_82716D78, the id at +0
+// of the object). An added fighter sells his donor's items, so he shows the donor's pictures.
+ORIGINAL(sub_82717200); ORIGINAL(sub_82716D78);
+PPC_FUNC(sub_82717200)                                    // (pictures, id): ask for the first file
+{
+    const uint32_t pictures = ctx.r3.u32, id = ctx.r4.u32;
+    const Fighter* f = ById(base, id);
+    if (f) ctx.r4.u64 = f->donorId;
+    __imp__sub_82717200(ctx, base);
+    if (f) GWrite32(base, pictures, id);
+}
+PPC_FUNC(sub_82716D78)                                    // (pictures): the first file is there: ask for the second
+{
+    const uint32_t pictures = ctx.r3.u32, id = GRead32(base, pictures);
+    const Fighter* f = ById(base, id);
+    if (f) GWrite32(base, pictures, f->donorId);
+    __imp__sub_82716D78(ctx, base);
+    if (f && GRead32(base, pictures) == f->donorId) GWrite32(base, pictures, id);
 }
 
 PPC_FUNC(sub_8270B2C0)                                    // the script's loadCharacter(model number, ..)

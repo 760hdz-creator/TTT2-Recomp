@@ -473,7 +473,7 @@ return add_line[y][x];
 IsFocusableCharacter( x, y )
 {
 if ( x < 0 || x > 25 || y < 0 || y > 3 ) { return false; }
-if ( y == 3 || x > 21 || ( y == 0 && ( x < 3 || x > 17 ) ) ) { return AddedFighter( x, y ) >= 0; }
+if ( y == 3 || x > 21 || ( y == 0 && ( x < 3 || x > 17 ) ) ) { return GetFighterID( x, y ) >= 0; }
 if ( y == 0 ) { if ( lib::MNcheckFighterRelease( GetFighterID( x, y ) ) ) { return true; } else { return false; } }
 return true;
 }
