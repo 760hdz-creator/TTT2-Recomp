@@ -249,6 +249,8 @@ def fighter(pack, place, archives, start, extra, packs):
             text += 'colour %s %s\n' % (n, ' '.join('%.5f' % x for x in a + b))
     if 'body' in ini:
         text += 'giant %s %s\n' % (ini['body'], ini['camera'])
+    if has('shop.bxml'):                       # (wardrobe.SHOP_FILE: Customize has garments for it)
+        text += 'wardrobe\n'
     to = os.path.join(extra, code)
     if 'gauge' in ini:
         text += 'gauge %s\n' % ini['gauge']
@@ -477,8 +479,16 @@ return true;
 }
 """ % ('if ( y > 2 ) { return 148 - 65; }\nreturn 148 + y * 65;' if new_row else 'return 148 - 65 + y * 65;',
        ',\n'.join('[ %s ]' % ', '.join(map(str, row)) for row in table))
-    named = b'if ( y > 2 || x > 21 || ( y == 0 && ( x < 3 || x > 17 ) ) ) { return AddedFighter( x, y ); } ' + last
-    text = parts[0] + ours.replace('\n', '\r\n').encode() + parts[2].replace(last, named)
+    # The port hears the cell the cursor is set on and says which fighter a cell means now: a version of its fighter, once
+    # the player has gone to one (MNgetFighterFromModelNo with numbers no model has; added_fighters.cpp, CustomizeAsked).
+    named = (b'id : -1; if ( y > 2 || x > 21 || ( y == 0 && ( x < 3 || x > 17 ) ) ) { id = AddedFighter( x, y ); } '
+             b'else { id = chr_line[y][x]; } return lib::MNgetFighterFromModelNo( -200000 - id );')
+    head = re.match(rb'CursorSetCharacter\( x, y, strPrefix \)\s*\{', parts[2])
+    if not head:
+        log('Customize: the menu script is not the one the importer knows; the added fighters stay out of its grid')
+        return {}
+    told = b' lib::MNgetFighterFromModelNo( -100000 - GetFighterID( x, y ) );'
+    text = parts[0] + ours.replace('\n', '\r\n').encode() + head.group(0) + told + parts[2][head.end():].replace(last, named)
     # the same length: the lines' indentation goes, what is missing then is spaces at the end
     if len(text) > len(body):
         text = re.sub(rb'\n[ \t]+', b'\n', text)

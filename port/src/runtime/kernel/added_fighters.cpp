@@ -7,6 +7,7 @@
 //     puppet <bone> <move> <file>       # one that moves by itself, by a clip of fighters/<code>/ (ReadClip below)
 //     held <bone> <move> <hand bone>    # one the fighter holds, and how it lies in the hand from a frame of the move on:
 //     key <frame> <12 numbers>          # the object's space to the model's bind pose, four rows of three; between keys mixed
+//     wardrobe                          # Customize's shop list has garments for it (the importer put them there)
 // and their files are in the archives under names of their own code (<code>.xml .nud .nut .bon .mop .havok.xml .motion
 // .moveset .mvl, costume parts as members of <code>/parts/<kind>). Without the file nothing changes.
 //
@@ -125,7 +126,7 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0;  std::vector<std::string> outfits; std::vector<std::array<float, 3>> face; std::vector<added_fighters::WornRule> worn; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0; bool wardrobe = false;  std::vector<std::string> outfits; std::vector<std::array<float, 3>> face; std::vector<added_fighters::WornRule> worn; };
 // version: the game it is from (7, 8) when it is another version of a fighter with a cell (`of`, select id `base`); place: its cell, -1 for those
 std::vector<Fighter> g_fighters;
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
@@ -206,6 +207,11 @@ void Load(uint8_t* base)
         if (std::sscanf(line, " voice %u %u %u %u %u %u", &v.quotes, &v.shout, &v.shouts, &v.effect, &v.effects, &v.name) == 6)
         {
             if (added && v.quotes && (v.quotes | v.shout | v.shouts | v.effect | v.effects | v.name) < 1024) g_fighters.back().voice = v;
+            continue;
+        }
+        if (char word[12]; std::sscanf(line, " %11s", word) == 1 && !std::strcmp(word, "wardrobe"))       // Customize has garments for it
+        {
+            if (added) g_fighters.back().wardrobe = true;
             continue;
         }
         added_fighters::Giant g;
@@ -867,8 +873,10 @@ PPC_FUNC(sub_82276270)                                    // the record's own fu
 
 namespace { thread_local bool t_loading = false; }
 
+bool CustomizeAsked(PPCContext& ctx, uint8_t* base);   // (below, with Customize)
 PPC_FUNC(sub_822762E0)
 {
+    if (CustomizeAsked(ctx, base)) return;
     const uint32_t at = Record(base, ctx.r3.u32);
     if (uint32_t(ctx.lr) == 0x825BF7F0) t_next = at ? ById(base, GRead32(base, at + kId)) : nullptr;
     if (!at) { __imp__sub_822762E0(ctx, base); return; }
@@ -2024,7 +2032,7 @@ PPC_FUNC(sub_8227ED80)
         c.looks.insert(c.looks.begin(), owner == id ? std::string() : f->code);
         c.looks.resize(std::min<size_t>(c.looks.size(), 14));              // (the game takes no costume number above 13)
         std::vector<std::array<uint8_t, 12>> made;        // the rows of his customised costumes, which come after his bodies
-        for (uint32_t row = c.first; owner == id && row < rows; ++row)
+        for (uint32_t row = c.first; row < rows; ++row)   // (a version's page: the store was read again for it)
             std::memcpy(made.emplace_back().data(), base + at(row), 12);
         rows = c.first = uint32_t(c.looks.size());
         for (uint32_t row = 0; row < rows; ++row)
@@ -2482,6 +2490,77 @@ PPC_FUNC(sub_8227A078)
     else __imp__sub_8227A078(ctx, base);
 }
 
+
+
+// The versions of a fighter have no cell. The importer's cursor script tells which fighter the cursor is set on
+// (MNgetFighterFromModelNo(-100000 - id), a number no model has) and asks which one that cell means
+// (-200000 - id): X on the grid goes to the next version that has a wardrobe, and back to the cell's own after the
+// last. The script has the version's id from then on, so its panel, store and model are that fighter's.
+extern "C" PPC_FUNC(__imp__sub_82570FF8);
+extern "C" PPC_FUNC(__imp__sub_8256BB30);
+PPC_EXTERN_FUNC(sub_8256DA68);                            // the menu pad's keys pressed this frame
+namespace {
+constexpr uint32_t kModeCustomize = 21, kKeyX = 0x4000;   // (the pad's own bit)
+struct Chosen { uint32_t cell = ~0u; size_t at = 0; std::vector<uint32_t> ids; bool grid = false, panel = false; std::string hint; };
+Chosen g_chosen;
+std::mutex g_chosenLock;
+}
+bool CustomizeAsked(PPCContext& ctx, uint8_t* base)      // one of the cursor script's two questions: answered
+{
+    const int32_t asked = ctx.r3.s32;
+    if (asked > -100000) return false;
+    const bool told = asked > -199999;
+    const int32_t id = (told ? -100000 : -200000) - asked;
+    ctx.r3.s64 = told ? 0 : id;
+    std::lock_guard l(g_chosenLock);
+    Chosen& c = g_chosen;
+    if (online2v2::CurrentMode() != kModeCustomize) { c = {}; return true; }
+    if (!told)
+    {
+        if (uint32_t(id) == c.cell && c.at < c.ids.size()) ctx.r3.s64 = c.ids[c.at];
+        return true;
+    }
+    c.panel = false;
+    if (std::find(c.ids.begin(), c.ids.end(), uint32_t(id)) != c.ids.end()) return true;      // (set on the same cell again)
+    c.cell = uint32_t(id);
+    c.at = 0;
+    c.ids.assign(1, c.cell);
+    for (const uint32_t v : VersionsOf(c.cell))
+        if (const Fighter* f = ById(base, v); f && f->wardrobe) c.ids.push_back(v);
+    return true;
+}
+namespace added_fighters {
+void CustomizeScreen(const std::string& name)
+{
+    std::lock_guard l(g_chosenLock);
+    g_chosen.grid = name == "FrameCharacterSelect";
+    if (!g_chosen.grid) g_chosen.panel = false;
+}
+const char* CustomizeGridFrame(PPCContext& ctx, uint8_t* base)
+{
+    std::lock_guard l(g_chosenLock);
+    Chosen& c = g_chosen;
+    if (online2v2::CurrentMode() != kModeCustomize || !c.grid || c.panel || c.ids.size() < 2) return nullptr;
+    PPCContext call = ctx;
+    call.r1.u32 = (ctx.r1.u32 - 256) & ~15u;
+    sub_8256DA68(call, base);
+    if (call.r3.u32 & kKeyX) c.at = (c.at + 1) % c.ids.size();
+    const Fighter* f = ById(base, c.ids[c.at]);
+    c.hint = !f || !f->version ? "VERSION: TEKKEN TAG 2" : "VERSION: TEKKEN " + std::to_string(f->version);
+    if (c.ids.size() > 2) c.hint += " (" + std::to_string(c.at + 1) + "/" + std::to_string(c.ids.size()) + ")";
+    return c.hint.c_str();
+}
+}
+PPC_FUNC(sub_82570FF8)                                    // the script's MenuCharacterSelectCostumePanelSetupKick(id): the panel opens
+{
+    { std::lock_guard l(g_chosenLock); g_chosen.panel = true; }
+    __imp__sub_82570FF8(ctx, base);
+}
+PPC_FUNC(sub_8256BB30)                                    // ..PanelReleaseKick(): back on the grid
+{
+    { std::lock_guard l(g_chosenLock); g_chosen.panel = false; }
+    __imp__sub_8256BB30(ctx, base);
+}
 
 PPC_FUNC(sub_8270B2C0)                                    // the script's loadCharacter(model number, ..)
 {

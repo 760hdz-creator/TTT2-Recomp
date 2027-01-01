@@ -9,6 +9,10 @@ namespace added_fighters {
 bool Active();      // some are installed: offline and in ULTIMATE ONLINE (ultimate_online.h) only
 bool Installed();   // their list file is there (asked before it is read)
 uint32_t Fingerprint();   // which, in their order, with the files a fight depends on (0: none)
+// Customize's character grid (menu_ext.cpp tells the screen and asks once a frame while the key hints are printed):
+// the hint for X while the cursor is on a fighter with other versions that have a wardrobe, nullptr: none. X is read here.
+void CustomizeScreen(const std::string& name);
+const char* CustomizeGridFrame(PPCContext& ctx, uint8_t* base);
 bool Has(uint8_t* base, uint32_t id);      // select id of one of them (sub_82276760, classic_offline.cpp: selectable)
 void SideIds(uint8_t* base, uint32_t at, uint32_t side);    // the ids of a side of the match (at), as picked
 // The costume a player took last of an added fighter, in the game's table while it reads it.

@@ -33,6 +33,7 @@
 #include "gin_service.h"
 #include "unlock_all.h"
 #include "practice_training.h"
+#include "added_fighters.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -2850,6 +2851,7 @@ void CustomizeScreen(uint8_t* base, uint32_t nameAddr, int32_t frames, uint32_t 
     std::lock_guard l(g_customize.m);
     if (!InCustomize()) return;
     const std::string name = GuestString(base, nameAddr, 64);
+    added_fighters::CustomizeScreen(name);
     if (name == g_customize.screen || !CustomizeLine()) return;
     g_customize.screen = name;
     const char* shown = name.empty() ? "(none)" : name.c_str();
@@ -3167,6 +3169,7 @@ PPC_FUNC(sub_82A8C170)
 // DISPLAY, A OK, B CLOSE / LEAVE).
 extern "C" PPC_FUNC(__imp__sub_8241B588);
 // TTT2_SRV_TRACE=1 logs each key / text pair once: which key number is which button.
+constexpr uint32_t kCustomizeLastHint = 2;                // (BACK)
 PPC_FUNC(sub_8241B588)
 {
     static const bool trace = EnvFlag("TTT2_SRV_TRACE");
@@ -3190,6 +3193,26 @@ PPC_FUNC(sub_8241B588)
     // ONLINE MODE's X "SEARCH FOR Xbox LIVE PARTY": no Xbox LIVE parties on a PC, the button does nothing - no hint.
     if (key == 0xE027 && ctx.r5.u32 && GuestString(base, ctx.r5.u32, 48).find("LIVE PARTY") != std::string::npos) return;
     __imp__sub_8241B588(ctx, base);
+    // Customize's character grid: X changes the version of the fighter under the cursor (added_fighters.cpp); its hint
+    // comes after the script's last one (B, BACK).
+    if (key == kCustomizeLastHint && uint32_t(ctx.lr) == 0x8241FA04u)
+        if (const char* hint = added_fighters::CustomizeGridFrame(ctx, base))
+        {
+            static std::map<std::string, uint32_t> texts;
+            uint32_t& text = texts[hint];
+            if (!text) text = TableText(base, hint);
+            const PPCContext saved = ctx;
+            {
+                GuestFrame frame(ctx, base, 0x100);
+                ctx.r3.u64 = window;
+                ctx.r4.u64 = 0xE027;
+                ctx.r5.u64 = text;
+                ctx.r6.u64 = r6;
+                ctx.r7.u64 = r7;
+                __imp__sub_8241B588(ctx, base);
+            }
+            ctx = saved;
+        }
     if (key != 0xE026) return;
     const uint32_t manager = GRead32(base, 0x82F30B94);
     if (!manager || GRead32(base, manager + 12) != 35) return;
