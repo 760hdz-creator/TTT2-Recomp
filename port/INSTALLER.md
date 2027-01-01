@@ -67,8 +67,10 @@ Update: run the installer over an install (the one Add or remove programs names)
 Update / Full reinstall / Cancel. Update (`RunUpdate`) needs no disc image or title update: it
 checks `game\tekken.img` is the image this exe was recompiled from (SHA-1) and the game is not
 running, writes the payload to `<install>\update.tmp`, moves each file over the old one, then
-refreshes `uninstall.exe` and the HKLM key (version, size). Game files, shortcuts and
-`%LOCALAPPDATA%\TTT2Recomp` are left alone. Scripted: `ttt2_setup_probe.exe /update [folder]`
+refreshes `uninstall.exe` and the HKLM key (version, size). Game files and
+`%LOCALAPPDATA%\TTT2Recomp` are left alone. Shortcuts: one that still opens the game itself, as an older
+installer made it, is pointed at the launcher, and the Start menu keeps one entry (`StartMenuToLauncher`,
+`DesktopIconToLauncher`); a shortcut the player changed stays. Scripted: `ttt2_setup_probe.exe /update [folder]`
 (log next to the exe; with the probe, no HKLM refresh).
 
 Uninstall: `uninstall.exe` (or `/uninstall [/quiet]`). It only deletes a folder that has

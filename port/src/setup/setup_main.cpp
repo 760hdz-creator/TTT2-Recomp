@@ -191,6 +191,38 @@ static bool MakeShortcut(const std::wstring& lnkPath, const std::wstring& target
     return ok;
 }
 
+// What a shortcut opens ("" when it cannot be read), and whether it passes arguments.
+static std::wstring ShortcutTarget(const std::wstring& path, bool& hasArgs) {
+    IShellLinkW* link = nullptr;
+    IPersistFile* pf = nullptr;
+    wchar_t target[MAX_PATH] = {}, args[8] = {};
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&link)) &&
+        SUCCEEDED(link->QueryInterface(IID_IPersistFile, (void**)&pf)) && SUCCEEDED(pf->Load(path.c_str(), STGM_READ))) {
+        link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH);
+        link->GetArguments(args, 8);
+    }
+    if (pf) pf->Release();
+    if (link) link->Release();
+    hasArgs = args[0] != 0;
+    return target;
+}
+
+// Up to 0.2.28 the Start menu had two entries: the game itself, which went past the launcher, and the launcher. An
+// update from there leaves one, with the game's name, that opens the launcher: the entry of the game is pointed at the
+// launcher when it is still as the installer made it (so a pin of it keeps working), and the launcher's own entry,
+// then a second one for the same thing, goes. A player who has changed theirs keeps it.
+static void StartMenuToLauncher(const std::wstring& dir, const std::wstring& game, const std::wstring& launcher) {
+    for (REFKNOWNFOLDERID id : { FOLDERID_CommonPrograms, FOLDERID_Programs }) {
+        const std::wstring d = KnownDir(id), path = d + L"\\" + kShortcut, second = d + L"\\" + kLauncherLink;
+        if (d.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        bool args = false;
+        const std::wstring target = ShortcutTarget(path, args);
+        if (!_wcsicmp(target.c_str(), game.c_str()) && !args && !MakeShortcut(path, launcher, dir, game)) continue;
+        if (_wcsicmp(ShortcutTarget(path, args).c_str(), launcher.c_str()) || args) continue;   // theirs: both stay
+        if (!_wcsicmp(ShortcutTarget(second, args).c_str(), launcher.c_str()) && !args) DeleteFileW(second.c_str());
+    }
+}
+
 // Up to 0.2.27 the desktop's icon opened the game itself. An update from there points it at the launcher, when it is
 // still as the installer made it: a player who has changed it, or changes it back later, keeps theirs.
 static void DesktopIconToLauncher(const std::wstring& dir, const std::wstring& game, const std::wstring& launcher) {
@@ -349,7 +381,7 @@ static bool ReadWhole(const std::wstring& path, std::vector<uint8_t>& out) {
 }
 
 static void MakeShortcuts(const InstallJob* job) {
-    // The desktop's icon opens the launcher (its PLAY starts the game); the Start menu has both.
+    // Every shortcut opens the launcher (its PLAY starts the game): one that opened the game went past it.
     const std::wstring game = job->dest + L"\\" + kGameExeName, launcher = job->dest + L"\\" + kLauncherExe;
     if (job->scDesktop) {
         std::wstring d = KnownDir(FOLDERID_Desktop);
@@ -357,8 +389,8 @@ static void MakeShortcuts(const InstallJob* job) {
     }
     if (job->scStartMenu) {
         const std::wstring s = StartMenu();
-        if (!s.empty()) MakeShortcut(s + L"\\" + kShortcut, game, job->dest, game);
-        if (!s.empty()) MakeShortcut(s + L"\\" + kLauncherLink, launcher, job->dest, launcher);
+        if (!s.empty()) MakeShortcut(s + L"\\" + kShortcut, launcher, job->dest, game);
+        if (!s.empty()) StartMenuToLauncher(job->dest, game, launcher);        // a reinstall: the older second entry goes
     }
 }
 
@@ -537,11 +569,8 @@ static bool RunUpdate(InstallJob* job) {
     Register(job->dest);
     if (std::tie(was[0], was[1], was[2]) < std::make_tuple(0, 2, 28))
         DesktopIconToLauncher(job->dest, game, job->dest + L"\\" + kLauncherExe);
-    // The launcher came after 0.2.26: a player who has the game in the Start menu gets it there too.
-    if (const std::wstring s = StartMenu(); !s.empty() && GetFileAttributesW((s + L"\\" + kShortcut).c_str()) != INVALID_FILE_ATTRIBUTES) {
-        const std::wstring launcher = job->dest + L"\\" + kLauncherExe;
-        MakeShortcut(s + L"\\" + kLauncherLink, launcher, job->dest, launcher);
-    }
+    if (std::tie(was[0], was[1], was[2]) < std::make_tuple(0, 2, 29))
+        StartMenuToLauncher(job->dest, game, job->dest + L"\\" + kLauncherExe);
 
     job->ok = true;
     job->Set(100, L"Done.");

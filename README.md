@@ -137,7 +137,7 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 1. Download **[ttt2_setup.zip](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases/latest)**, unzip it and run `ttt2_setup.exe` (or pick a version on the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page, which also has the bare `.exe`).
    The installer isn't code-signed, so Windows or your antivirus may warn about it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 2. Point it at your own *Tekken Tag Tournament 2 (USA, Europe)* Xbox 360 disc image and Title Update 3.
-3. Open the launcher with the icon on your desktop and press **PLAY**. The Start menu has the launcher and the game itself.
+3. Open the launcher with the icon on your desktop and press **PLAY**. The Start menu entry opens the launcher too.
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** This project contains no game files; the installer builds them on your PC from your disc image.
@@ -147,7 +147,7 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 <a id="launcher"></a>
 ## Launcher
 
-The icon on your desktop opens it. It is also in the Start menu and in the game's folder as `TTT2 Launcher`. You can still start the game directly from the Start menu.
+The icon on your desktop opens it. The Start menu entry opens it too, and it is in the game's folder as `TTT2 Launcher`. An update changes a Start menu entry that still opened the game itself, and removes the second entry; one you changed yourself stays.
 
 ![The patch notes page of the launcher](.github/assets/launcher-notes.jpg)
 
