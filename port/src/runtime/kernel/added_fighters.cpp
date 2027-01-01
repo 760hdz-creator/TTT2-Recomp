@@ -39,6 +39,7 @@
 #include "added_fighters.h"
 #include "kernel_shared.h"
 #include "online_2v2.h"
+#include "profiles.h"
 #include "save_store.h"
 #include "ultimate_online.h"
 #include <bit>
@@ -66,7 +67,8 @@ ORIGINAL(sub_8227A0D8); ORIGINAL(sub_8227DC40); ORIGINAL(sub_8227DB70); ORIGINAL
 ORIGINAL(sub_82555070); ORIGINAL(sub_82555168); ORIGINAL(sub_82554F08); ORIGINAL(sub_82657DB0); ORIGINAL(sub_82659F48);
 ORIGINAL(sub_8245F628); ORIGINAL(sub_8247C480);
 ORIGINAL(sub_826417A0); ORIGINAL(sub_82386280); ORIGINAL(sub_82643A08); ORIGINAL(sub_826409E0); ORIGINAL(sub_8262B2D0); ORIGINAL(sub_8262BEE0);  ORIGINAL(sub_82AC4DE0);
-ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930);
+ORIGINAL(sub_8227ED80); ORIGINAL(sub_827188A0); ORIGINAL(sub_82718930); ORIGINAL(sub_8227A078); ORIGINAL(sub_8270B2C0); ORIGINAL(sub_827116F0); ORIGINAL(sub_827188B8); ORIGINAL(sub_82725088);
+PPC_EXTERN_FUNC(sub_8272B028);   // empties a customised costume file's records
 ORIGINAL(sub_825A3318); ORIGINAL(sub_825A2F08); ORIGINAL(sub_825A2DF8); ORIGINAL(sub_82591360); ORIGINAL(sub_82591960);
 ORIGINAL(sub_825A55F8); ORIGINAL(sub_825A5300); ORIGINAL(sub_825A6010); ORIGINAL(sub_825A0FD0); ORIGINAL(sub_825A3CD8);
 ORIGINAL(sub_8265A3B0); ORIGINAL(sub_82658188); ORIGINAL(sub_825BF5A8); ORIGINAL(sub_8265AA28); ORIGINAL(sub_8265ACA0); ORIGINAL(sub_8256E210); ORIGINAL(sub_8227D5A0); ORIGINAL(sub_8227D6A8); ORIGINAL(sub_8227A800);
@@ -1165,7 +1167,7 @@ uint8_t g_remembered[4][kMostFighters];                   // the game's main thr
 // the list as any choice does, then the version's own list opens in its place: while a side is in steps 7 to 9 (wait for
 // the pictures, build the list, input) its cell says the version's id.
 constexpr uint32_t kNextPage = 0x200, kPageBefore = 0x100;  // RB, LB
-constexpr uint32_t kStep = 316, kWait = 300, kListRows = 92, kListCount = 88, kMostRows = 17, kPadRow = 3;
+constexpr uint32_t kStep = 316, kWait = 300, kListRows = 92, kListCount = 88, kMostRows = 17, kPadRow = 3;     // kPadRow: the kind of a customised costume's row, which come last
 struct Chooser
 {
     uint32_t first = 0, cell = 0, shown = 0;              // the first version's row; our copy of the cell; the side's +60 before
@@ -2021,6 +2023,9 @@ PPC_FUNC(sub_8227ED80)
         c.looks = f->outfits;
         c.looks.insert(c.looks.begin(), owner == id ? std::string() : f->code);
         c.looks.resize(std::min<size_t>(c.looks.size(), 14));              // (the game takes no costume number above 13)
+        std::vector<std::array<uint8_t, 12>> made;        // the rows of his customised costumes, which come after his bodies
+        for (uint32_t row = c.first; owner == id && row < rows; ++row)
+            std::memcpy(made.emplace_back().data(), base + at(row), 12);
         rows = c.first = uint32_t(c.looks.size());
         for (uint32_t row = 0; row < rows; ++row)
         {
@@ -2028,6 +2033,7 @@ PPC_FUNC(sub_8227ED80)
             GWrite8(base, at(row) + 4, 0);
             GWrite32(base, at(row) + 8, pictures + row + (owner == id ? 0 : more));
         }
+        for (size_t k = 0; k < made.size() && rows < kMostRows; ++k, ++rows) std::memcpy(base + at(rows), made[k].data(), 12);
         GWrite8(base, side + kListCount, uint8_t(rows));
     }
     else if (owner != id)                                 // TTT2's own costumes on another version: none of the made ones
@@ -2078,18 +2084,81 @@ PPC_FUNC(sub_8256E210)
     __imp__sub_82276218(ctx, base);
 }
 
-// Customised costumes: set 12 of the save data, one file per id, 63 of them. An added fighter has none: it loads the file
-// of 62, a mob nobody can customise, and what is made of it (sub_82718930) goes by the donor.
-PPC_FUNC(sub_827188A0)                                    // (manager, side, id): load it
+// Customised costumes: set 12 of the save data, one file per id, 63 of them, each read into one of the store's two places
+// ({state, id, .., the file's bytes from +16, .., read at all}) by sub_8272A5F0 and written from it by sub_8272A3C8. An
+// added fighter's is a file of ours beside the save data, read and written at once: the game's own way waits for the
+static bool CustomizeTrace() { static const bool on = std::getenv("TTT2_CUSTOMIZE_TRACE") != nullptr; return on; }
+constexpr uint32_t kStorePlace = 0x4FF30, kStoreBytes = 0x4FF10, kStoreRead = 0x4FF20;
+// save data, which has no such file.
+
+static std::filesystem::path StoreFile(const Fighter& f)
 {
-    if (ById(base, ctx.r5.u32)) ctx.r5.u64 = 62;
-    __imp__sub_827188A0(ctx, base);
+    const wchar_t* given = _wgetenv(L"TTT2_SAVE_ROOT");
+    const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+    std::filesystem::path root;
+    if (given && *given) root = given;
+    else if (local && *local) root = std::filesystem::path(local) / L"TTT2Recomp" / L"saves";
+    else return {};
+    wchar_t hex[17];
+    swprintf(hex, 17, L"%016llX", static_cast<unsigned long long>(profiles::ActiveXuid()));
+    return root / hex / ("customize-" + f.code + ".dat");      // (a file: a folder there would be taken for save content)
 }
 
-PPC_FUNC(sub_82718930)                                    // (manager, side, side, id)
+PPC_FUNC(sub_827188A0)                                    // (manager, place, id): load it
+{
+    const Fighter* f = ById(base, ctx.r5.u32);
+    const uint32_t store = GRead32(base, ctx.r3.u32 + 32), place = store + kStorePlace * ctx.r4.u32;
+    if (CustomizeTrace()) std::fprintf(stderr, "[customize] store: load %u to place %u (from %08X)\n", ctx.r5.u32, ctx.r4.u32, uint32_t(ctx.lr));
+    if (!f || !store || ctx.r4.u32 > 1 || GRead32(base, place)) { if (f) ctx.r5.u64 = 62; __imp__sub_827188A0(ctx, base); return; }
+    Call(sub_8272B028, ctx, base, place + 16);            // (nothing customised, as the game starts its own read)
+    GWrite32(base, place + 4, f->id);
+    GWrite8(base, place + kStoreRead, 0);
+    std::vector<uint8_t> bytes(kStoreBytes);
+    std::error_code failed;
+    const std::filesystem::path file = StoreFile(*f);
+    if (file.empty() || std::filesystem::file_size(file, failed) != kStoreBytes || failed) return;
+    if (FILE* in = _wfopen(file.c_str(), L"rb"))
+    {
+        if (std::fread(bytes.data(), 1, bytes.size(), in) == bytes.size())
+        {
+            std::memcpy(base + place + 16, bytes.data(), bytes.size());
+            GWrite8(base, place + kStoreRead, 1);
+        }
+        std::fclose(in);
+    }
+}
+
+PPC_FUNC(sub_827188B8)                                    // (manager, place, id): store it
+{
+    const Fighter* f = ById(base, ctx.r5.u32);
+    const uint32_t store = GRead32(base, ctx.r3.u32 + 32), place = store + kStorePlace * ctx.r4.u32;
+    if (!f || !store || ctx.r4.u32 > 1) { __imp__sub_827188B8(ctx, base); return; }
+    std::error_code failed;
+    const std::filesystem::path file = StoreFile(*f), part = file.wstring() + L".part";
+    if (file.empty()) return;
+    std::filesystem::create_directories(file.parent_path(), failed);
+    FILE* out = _wfopen(part.c_str(), L"wb");
+    if (!out) return;
+    const bool written = std::fwrite(base + place + 16, 1, kStoreBytes, out) == kStoreBytes;
+    if (std::fclose(out) == 0 && written) std::filesystem::rename(part, file, failed);
+    if (std::getenv("TTT2_FIGHTERS_TRACE")) std::fprintf(stderr, "[fighters] %s's customised costumes are stored\n", f->code.c_str());
+}
+
+PPC_FUNC(sub_82718930)                                    // (manager, side, side, id): the decals of it, which go by the donor
 {
     if (const Fighter* f = ById(base, ctx.r6.u32)) ctx.r6.u64 = f->donorId;
     __imp__sub_82718930(ctx, base);
+}
+
+// The shop's names of a fighter's items are a file of his, its key from a list by id: the donor's, whose items they are
+// (the fighter's rows of the shop list are the donor's, by the same labels).
+PPC_FUNC(sub_82725088)                                    // (shop): ask for the names of the fighter at +60
+{
+    const uint32_t shop = ctx.r3.u32, id = GRead32(base, shop + 60);
+    const Fighter* f = ById(base, id);
+    if (f) GWrite32(base, shop + 60, f->donorId);
+    __imp__sub_82725088(ctx, base);
+    if (f) GWrite32(base, shop + 60, id);
 }
 
 // Saved ghosts: set 8 of the save data, one of 64 KB per select id, 63 of them. Added fighters have none: a request for
@@ -2196,6 +2265,9 @@ PPC_FUNC(sub_82719148)                                    // (shop, side, number
     const uint32_t shop = ctx.r3.u32, side = ctx.r4.u32;
     const PPCContext caller = ctx;
     __imp__sub_82719148(ctx, base);
+    if (CustomizeTrace() && side < 2)
+        std::fprintf(stderr, "[customize] block of side %u: costume %u of %u, %s (the store's place holds %u)\n", side, caller.r5.u32, caller.r6.u32,
+                     GRead8(base, shop + 96 + 4096 * side) ? "customised" : "plain", GRead32(base, shop + 32) ? GRead32(base, GRead32(base, shop + 32) + kStorePlace * side + 4) : 0);
     if (side > 1 || g_fighters.empty()) return;
     PPCContext c = caller;
     c.r1.u32 = (caller.r1.u32 - 256) & ~15u;
@@ -2400,6 +2472,36 @@ PPC_FUNC(sub_82475680)                                    // (manager, entry, ro
     __imp__sub_82475680(ctx, base);
     if (!g_fighters.empty() && ctx.r3.u32 & 0xFF && std::getenv("TTT2_FIGHTERS_TRACE"))
         std::fprintf(stderr, "[fighters] row %u is %u, %s (from %08X)\n", row, GRead32(base, entry), GuestString(base, entry + 36).c_str(), uint32_t(ctx.lr));
+}
+
+// Customize (mode 21). Its character grid is the menu script's: it names a fighter by id and asks for the costume panel
+// (sub_82570FF8), whose pictures' container comes from a table of 63 keys by id.
+PPC_FUNC(sub_8227A078)
+{
+    if (const Fighter* f = ById(base, ctx.r3.u32)) ctx.r3.u64 = Key(f->code + "/art/costumes.nut");
+    else __imp__sub_8227A078(ctx, base);
+}
+
+
+PPC_FUNC(sub_8270B2C0)                                    // the script's loadCharacter(model number, ..)
+{
+    if (CustomizeTrace()) std::fprintf(stderr, "[customize] loadCharacter %u %u\n", ctx.r3.u32, ctx.r4.u32);
+    __imp__sub_8270B2C0(ctx, base);
+}
+
+PPC_FUNC(sub_827116F0)                                    // (masters, entry, model number): the fighter's entry by it
+{
+    const uint32_t list = GRead32(base, ctx.r3.u32 + 8), wanted = ctx.r5.u32;
+    if (static bool once = false; CustomizeTrace() && !once && list)
+    {
+        once = true;
+        uint32_t n = 0;
+        for (uint32_t node = GRead32(base, list); node && node != list && n < 400; node = GRead32(base, node), ++n)
+            std::fprintf(stderr, "[customize] master %u: %u %u %u '%s' '%s'\n", n, GRead32(base, node + 12), GRead32(base, node + 16),
+                         GRead32(base, node + 20), GuestString(base, node + 24).c_str(), GuestString(base, node + 52).c_str());
+    }
+    __imp__sub_827116F0(ctx, base);
+    if (CustomizeTrace()) std::fprintf(stderr, "[customize] master of model %u: %s\n", wanted, ctx.r3.u32 & 0xFF ? "found" : "none");
 }
 
 PPC_FUNC(sub_8245F628)

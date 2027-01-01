@@ -78,8 +78,13 @@ class Game:
         return ids
 
     def write(self, new):
-        assert not set(new) & {e[0] for e in archive.parse_index(self.ofs)}, 'an update entry would be hidden'
         o, b = self.ofs, bytearray(self.bin)
+        own = {e[0]: e for e in archive.parse_index(self.ofs)}
+        for key in set(new) & set(own):         # one of the update's own files: only one as long, in its place
+            _, _, start, size = own[key]
+            assert len(new[key]) == size, 'an update entry would be hidden'
+            b[0x100 + start:0x100 + start + size] = new[key]
+        new = {key: data for key, data in new.items() if key not in own}
         c = archive._chunks(o)
         (pi, si), (po, so) = c[b'ofsi'], c[b'ofsd']
         off = list(struct.unpack_from('>%dI' % (so // 4), o, po))

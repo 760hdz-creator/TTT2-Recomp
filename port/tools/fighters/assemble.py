@@ -387,6 +387,116 @@ def version_lists(packs, archives, costumes, files):
     return new
 
 
+def shop_list(packs, archives):
+    """Customize's shop list with a Fighter element for every pack that has one of its own (its donor's rows that it can
+    wear, made by the converter), under the fighter's id -> {key: the list}"""
+    from ttt2char.convert import wardrobe
+    from ttt2char.ttt2 import bxml
+    if not archives.has(wardrobe.SALE_KEY):
+        return {}
+    fighters = bxml.parse(archives.read(wardrobe.SALE_KEY))
+    known = len(fighters)
+    for place, p in enumerate(packs):
+        if os.path.exists(os.path.join(p, wardrobe.SHOP_FILE)):
+            for own in bxml.parse(read(p, wardrobe.SHOP_FILE)):
+                fighters.append(dict(own, attrs=[(k, str(64 + place) if k == 'id' else v) for k, v in own['attrs']]))
+    return {wardrobe.SALE_KEY: bxml.write(fighters)} if len(fighters) > known else {}
+
+
+GRID_SCRIPT, GRID_MOVES = 0xB43EB78F, 0x4615C394       # the menus' cursor class (source), Customize's menu (compiled)
+GRID_COLUMNS, GRID_ROWS = 26, 4                        # the cursor's columns and rows once ours are in (the game: 22 and 3)
+
+
+def _grid_moves():
+    """Customize's four cursor moves as compiled: (bytes, offset of the number in them, the number for our grid)"""
+    def move(axis, back, limit):
+        own, least = bytes([0x2E, 1, 0, axis]), bytes([3, 2, 0]) if back else bytes([3, 2, limit])
+        return (own + bytes([3, 2, 1, 0x0E if back else 0x0D, 0, 1, 2, 3, 0, 0x2F, 0, 0, axis]) + own + least
+                + (bytes([0x1F, 1, 2, 3]) if back else bytes([0x1F, 2, 1, 3])) + bytes([0x1D, 0, 0, 6, 0, 0x0D, 3, 0])
+                + bytes([limit if back else 0, 0x2F, 0, 0, axis]))
+    out = []
+    for axis, old, ours in ((0, 21, GRID_COLUMNS - 1), (1, 2, GRID_ROWS - 1)):
+        out.append((move(axis, True, old), 36, ours))               # below 0: to the last
+        out.append((move(axis, False, old), 23, ours))              # past the last: to 0
+    return out
+
+
+def customize_grid(packs, archives, log=print):
+    """Customize's character grid is a menu script's: a cursor over 22 columns and 3 rows that names the fighter of
+    a cell. Ours has the added fighters' cells too, for those whose pack has a shop list: the new columns after the
+    game's (22 and 23 right of them, 24 and 25 left), the new top row as row 3. Both files keep their length.
+    -> {key: file}, none when the game's scripts are not the ones this knows"""
+    import re
+    from ttt2char import pack as packs_of
+    from ttt2char.convert import wardrobe
+    if not (archives.has(GRID_SCRIPT) and archives.has(GRID_MOVES)):
+        return {}
+    source, moves = (archives.stored(*archives.where[k]) for k in (GRID_SCRIPT, GRID_MOVES))
+    cells = cells_of([settings(p)['code'] for p in packs])
+    new_row = packs_of.needs_new_row(k for k in cells.values() if k is not None)
+    table = [[-1] * GRID_COLUMNS for _ in range(GRID_ROWS)]
+    for k, p in enumerate(packs):
+        at = packs_of.place(cells[k]) if cells[k] is not None else None
+        if at is None or at['column'] is None or not os.path.exists(os.path.join(p, wardrobe.SHOP_FILE)):
+            continue
+        c, r = at['column'], at['grid_row']
+        table[GRID_ROWS - 1 if r < 0 else r][GRID_COLUMNS + c if c < 0 else c - 1 if c > 11 else c] = 64 + k
+    start, end = source.find(b'global::CharacterSelectCursor : class'), source.find(b'global::CharacterSelect : singleton')
+    body = source[start:end]
+    first, rest = body.find(b'GetCursorPosX( x )'), body.find(b'CursorSetCharacter( x, y, strPrefix )')
+    parts = body[:first], body[first:rest], body[rest:]
+    last = b'return chr_line[y][x];'
+    if start < 0 or end < start or not 0 <= first < rest or parts[2].count(last) != 1:
+        log('Customize: the menu script is not the one the importer knows; the added fighters stay out of its grid')
+        return {}
+    ours = """GetCursorPosX( x )
+{
+c : x;
+if ( c > 23 ) { c = c - 26; }
+px : -523 + c * 48;
+if ( c > 10 ) { px = px + 40; }
+return px;
+}
+GetCursorPosY( y )
+{
+%s
+}
+AddedFighter( x, y )
+{
+add_line : [
+%s
+];
+return add_line[y][x];
+}
+IsFocusableCharacter( x, y )
+{
+if ( x < 0 || x > 25 || y < 0 || y > 3 ) { return false; }
+if ( y == 3 || x > 21 || ( y == 0 && ( x < 3 || x > 17 ) ) ) { return AddedFighter( x, y ) >= 0; }
+if ( y == 0 ) { if ( lib::MNcheckFighterRelease( GetFighterID( x, y ) ) ) { return true; } else { return false; } }
+return true;
+}
+""" % ('if ( y > 2 ) { return 148 - 65; }\nreturn 148 + y * 65;' if new_row else 'return 148 - 65 + y * 65;',
+       ',\n'.join('[ %s ]' % ', '.join(map(str, row)) for row in table))
+    named = b'if ( y > 2 || x > 21 || ( y == 0 && ( x < 3 || x > 17 ) ) ) { return AddedFighter( x, y ); } ' + last
+    text = parts[0] + ours.replace('\n', '\r\n').encode() + parts[2].replace(last, named)
+    # the same length: the lines' indentation goes, what is missing then is spaces at the end
+    if len(text) > len(body):
+        text = re.sub(rb'\n[ \t]+', b'\n', text)
+    if len(text) > len(body):
+        text = re.sub(rb'[ \t]*//[^\n]*(?=\r\n)', b'', text)
+    if len(text) > len(body):
+        log('Customize: the grid does not fit the menu script; the added fighters stay out of its grid')
+        return {}
+    source = source[:start] + text + b' ' * (len(body) - len(text)) + source[end:]
+    for old, at, number in _grid_moves():
+        if moves.count(old) != 1:
+            log('Customize: the menu is not the one the importer knows; the added fighters stay out of its grid')
+            return {}
+        k = moves.index(old) + at
+        moves = moves[:k] + bytes([number]) + moves[k + 1:]
+    return {GRID_SCRIPT: source, GRID_MOVES: moves}
+
+
 def shared_pictures(packs, archives, log=None):
     """the pictures all added fighters share: names, cells, portraits, the fight's display -> {key: our file}"""
     from ttt2char import characters, pack as packs_of, shared
@@ -489,6 +599,8 @@ def build(game, packs, log=print):
     new[start_key] = start
     new[subtitles.KEY] = subtitles.table(archives.disc(subtitles.KEY), lines, subtitles.glyph_codes(archives.disc(subtitles.FONT)))
     new.update(shared_pictures(packs, archives, log))
+    new.update(shop_list(packs, archives))
+    new.update(customize_grid(packs, archives, log))
     new.update(version_lists(packs, archives, costumes, lambda code, name: listed_files[W.key_of('%s/%s' % (code, name))]))
     archives.close()
     both = (set(new) | seen) & set(costumes)
