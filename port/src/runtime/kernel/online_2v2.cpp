@@ -547,6 +547,7 @@ void Receive(uint64_t from, const uint8_t* data, size_t size)
     if (PlacesReceive(from, data, size)) return;
     if (PickReceive(from, data, size)) return;
     if (TeamReceive(from, data, size)) return;
+    if (ultimate::RosterReceive(from, data, size)) return;
     if (stagemirror::Receive(from, data, size)) return;
     if (rematch::Receive(from, data, size)) return;
     if (size >= sizeof(GoPacket))

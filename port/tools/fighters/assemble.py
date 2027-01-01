@@ -211,6 +211,17 @@ def weapons(ini, bones=None):
     return out + ('rest %s\n' % ini['rest_summons'] if 'rest_summons' in ini else '')
 
 
+NUMBERS = None                  # build: {pack: its fighter's number}
+
+
+def numbered(packs):
+    """[(number, pack)]. A fighter's id is 64 + its number, and its files carry the number. build's `numbers` make it the fighter's
+    place among everyone the importer knows (import_fighters.ORDER), so that it is the same on every PC whichever fighters are
+    installed there: two players with different sets can then fight with the ones both have (the room's roster,
+    ultimate_online.cpp). Without them it is the place among the packs."""
+    return [(NUMBERS[p] if NUMBERS else k, p) for k, p in enumerate(packs)]
+
+
 def settings(pack):
     with open(os.path.join(pack, 'character.ini'), encoding='utf-8') as f:
         return dict(l.strip().split(' = ', 1) for l in f if ' = ' in l)
@@ -398,7 +409,7 @@ def shop_list(packs, archives):
         return {}
     fighters = bxml.parse(archives.read(wardrobe.SALE_KEY))
     known = len(fighters)
-    for place, p in enumerate(packs):
+    for place, p in numbered(packs):
         if os.path.exists(os.path.join(p, wardrobe.SHOP_FILE)):
             for own in bxml.parse(read(p, wardrobe.SHOP_FILE)):
                 fighters.append(dict(own, attrs=[(k, str(64 + place) if k == 'id' else v) for k, v in own['attrs']]))
@@ -437,12 +448,12 @@ def customize_grid(packs, archives, log=print):
     cells = cells_of([settings(p)['code'] for p in packs])
     new_row = packs_of.needs_new_row(k for k in cells.values() if k is not None)
     table = [[-1] * GRID_COLUMNS for _ in range(GRID_ROWS)]
-    for k, p in enumerate(packs):
+    for k, (number, p) in enumerate(numbered(packs)):
         at = packs_of.place(cells[k]) if cells[k] is not None else None
         if at is None or at['column'] is None or not os.path.exists(os.path.join(p, wardrobe.SHOP_FILE)):
             continue
         c, r = at['column'], at['grid_row']
-        table[GRID_ROWS - 1 if r < 0 else r][GRID_COLUMNS + c if c < 0 else c - 1 if c > 11 else c] = 64 + k
+        table[GRID_ROWS - 1 if r < 0 else r][GRID_COLUMNS + c if c < 0 else c - 1 if c > 11 else c] = 64 + number
     start, end = source.find(b'global::CharacterSelectCursor : class'), source.find(b'global::CharacterSelect : singleton')
     body = source[start:end]
     first, rest = body.find(b'GetCursorPosX( x )'), body.find(b'CursorSetCharacter( x, y, strPrefix )')
@@ -513,10 +524,11 @@ def shared_pictures(packs, archives, log=None):
     from ttt2char.convert import art
     known = {d.CODE: d for d in map(characters.definition, characters.CHARACTERS)}
     listed = []
-    for place, p in enumerate(packs):
+    for place, p in numbered(packs):
         listed.append((place, known[settings(p)['code']], p))
     sources, _ = shared.own_sources(listed, lambda d: None)
     cells = cells_of([settings(p)['code'] for p in packs])
+    cells = {place: cells[k] for k, (place, _) in enumerate(numbered(packs))}
     from ttt2char.convert import wardrobe
     # (Customize's grid shows without colours the fighters it stays closed to: those whose pack has no shop list)
     closed = {d.CODE for _, d, p in listed if not os.path.exists(os.path.join(p, wardrobe.SHOP_FILE))}
@@ -582,15 +594,21 @@ def others(game):
     return {key: d for key, d in entries(game).items() if key not in own and key not in mine}
 
 
-def build(game, packs, log=print):
-    """These packs, in this order, are the game's added fighters from now on. All or nothing: the game changes at the end."""
+def build(game, packs, log=print, numbers=None, absent=()):
+    """These packs, in this order, are the game's added fighters from now on. All or nothing: the game changes at the end.
+    numbers: each pack's number (numbered), rising; absent: [(number, code, donor)] of the fighters that are not installed, whose
+    numbers the list keeps."""
+    global NUMBERS
     from ttt2char.convert import subtitles
+    NUMBERS = dict(zip(packs, numbers)) if numbers else None
+    if numbers and (len(set(numbers)) != len(packs) or list(numbers) != sorted(numbers) or set(numbers) & {n for n, _, _ in absent}):
+        raise ValueError('the fighters\' numbers are not in order, or one is there twice')
     own = sum(version_of(settings(p)['code']) is None for p in packs)
-    if own > MOST or len(packs) > ALL:
+    if own > MOST or max([len(packs)] + [n + 1 for n in numbers or ()] + [n + 1 for n, _, _ in absent]) > ALL:
         raise ValueError('%d fighters, %d with a place of their own: there is room for %d and %d' % (len(packs), own, ALL, MOST))
     costumes, update = others(game), os.path.join(game, 'update')
     archives = game360.use(game)[0]()
-    new, seen, lines, text, listed_files = {}, set(), {}, '# code donor sex\n', {}
+    new, seen, lines, text, listed_files = {}, set(), {}, {n: '%s %s 1\n absent\n' % (c, d) for n, c, d in absent}, {}
     extra = os.path.join(game, 'fighters.new')
     own = os.path.join(update, 'added.new')
     for folder in (extra, own):
@@ -598,7 +616,7 @@ def build(game, packs, log=print):
     os.makedirs(own)
     start_key = W.key_of('se_Slt_StartChar.nus3bank')
     start = archives.disc(start_key)
-    for place, p in enumerate(packs):
+    for place, p in numbered(packs):
         files, more, start = fighter(p, place, archives, start, extra, packs)
         if set(files) & seen:
             raise ValueError('two fighters have the same file')
@@ -607,9 +625,10 @@ def build(game, packs, log=print):
         pictures = W.key_of('%s/art/costumes.nut' % settings(p)['code'])
         if pictures in files:
             listed_files[pictures] = files[pictures]
-        text += more
+        text[place] = more
         lines[64 + place] = subtitles.read_lines(p)
         log('%s: %d files' % (settings(p)['code'], len(files)))
+    text = '# code donor sex\n' + ''.join(text[n] for n in sorted(text))
     new[start_key] = start
     new[subtitles.KEY] = subtitles.table(archives.disc(subtitles.KEY), lines, subtitles.glyph_codes(archives.disc(subtitles.FONT)))
     new.update(shared_pictures(packs, archives, log))

@@ -13,4 +13,6 @@ std::string PagesText(uint32_t id);       // the Player Match pages' help lines 
 // A room that was asked for by an invite, a Discord Join or its number: false when its fighters are not this PC's (0: an
 // ordinary room, always true). Tells the player why.
 bool CanJoin(uint32_t room);
+// A room packet that is a player's list of added fighters (true: it was; online_2v2.cpp hands the packets round).
+bool RosterReceive(uint64_t from, const uint8_t* data, size_t size);
 }

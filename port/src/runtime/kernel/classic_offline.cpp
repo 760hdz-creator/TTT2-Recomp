@@ -166,8 +166,17 @@ uint16_t GameButtonMask() { return g_hint ? uint16_t(~kButtonX) : uint16_t(0xFFF
 // Is fighter r3 selectable? -> r3. In CLASSIC OFFLINE the fighters still to unlock are not.
 PPC_FUNC(sub_82276760)
 {
-    if (added_fighters::Has(base, ctx.r3.u32)) { ctx.r3.u64 = 1; return; }
     using namespace classic_offline;
+    if (added_fighters::Has(base, ctx.r3.u32))
+    {
+        // (one the room's roster leaves out, ULTIMATE ONLINE: skipped as a locked one is; the new top row has no others)
+        const bool out = !added_fighters::Selectable(base, ctx.r3.u32);
+        ctx.r3.u64 = out ? 0 : 1;
+        if (!out || !g_walk.active || ctx.lr != 0x8227AFD4 || ++g_walk.steps <= kMaxWalk) return;
+        ctx.r31.u64 = g_walk.startSlot;
+        ctx.r3.u64 = 1;
+        return;
+    }
     const uint32_t fighter = ctx.r3.u32;
     const bool walking = g_walk.active && ctx.lr == 0x8227AFD4;   // the cursor walk's call
     __imp__sub_82276760(ctx, base);
@@ -186,7 +195,7 @@ PPC_FUNC(sub_82276760)
 PPC_FUNC(sub_8227AEA8)
 {
     using namespace classic_offline;
-    if (!g_active) { __imp__sub_8227AEA8(ctx, base); return; }
+    if (!g_active && !added_fighters::Active()) { __imp__sub_8227AEA8(ctx, base); return; }
     g_walk = Walk{ true, PPC_LOAD_U32(ctx.r3.u32 + 56), 0 };
     __imp__sub_8227AEA8(ctx, base);
     g_walk.active = false;

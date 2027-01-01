@@ -127,9 +127,20 @@ enum : uint32_t { kId = 0, kSlot = 4, kPicture = 8, kRow = 12, kSex = 16, kInit 
 struct Colour { uint32_t palette; float rgb[2][3]; };
 // Its bank: the donor's tones first, `quotes` the first win quote's, more shouts and effects at the places given.
 struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
-struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0; bool wardrobe = false;  std::vector<std::string> outfits; std::vector<std::array<float, 3>> face; std::vector<added_fighters::WornRule> worn; };
+struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0; bool wardrobe = false;  std::vector<std::string> outfits; std::vector<std::array<float, 3>> face; std::vector<added_fighters::WornRule> worn; bool absent = false; };
 // version: the game it is from (7, 8) when it is another version of a fighter with a cell (`of`, select id `base`); place: its cell, -1 for those
 std::vector<Fighter> g_fighters;
+// absent: a fighter this player has not installed. Its line keeps its number, so every fighter has the same id, motion row
+// and record on every PC whatever is installed there. A room of ULTIMATE ONLINE has a roster (Roster below): the fighters
+// all its players have; the others cannot be picked while it lasts.
+std::atomic<bool> g_rosterOn{ false };
+std::atomic<uint64_t> g_roster[2];                // bit k: the fighter with id 64 + k is in the room's roster
+bool Allowed(const Fighter& f)
+{
+    if (f.absent) return false;
+    const uint32_t k = f.id - 64;
+    return !g_rosterOn.load() || (g_roster[k >> 6 & 1].load() >> (k & 63) & 1);
+}
 thread_local const Fighter* t_pick = nullptr;     // the one whose pick is being checked
 thread_local const Fighter* t_next = nullptr;     // the one who gets a place in Team Battle's next fight (sub_825BF5A8)
 bool g_registered = false;
@@ -208,6 +219,11 @@ void Load(uint8_t* base)
         if (std::sscanf(line, " voice %u %u %u %u %u %u", &v.quotes, &v.shout, &v.shouts, &v.effect, &v.effects, &v.name) == 6)
         {
             if (added && v.quotes && (v.quotes | v.shout | v.shouts | v.effect | v.effects | v.name) < 1024) g_fighters.back().voice = v;
+            continue;
+        }
+        if (char word[12]; std::sscanf(line, " %11s", word) == 1 && !std::strcmp(word, "absent"))         // not installed: only its number is kept
+        {
+            if (added) g_fighters.back().absent = true;
             continue;
         }
         if (char word[12]; std::sscanf(line, " %11s", word) == 1 && !std::strcmp(word, "wardrobe"))       // Customize has garments for it
@@ -373,6 +389,7 @@ void Load(uint8_t* base)
     int cells = 0;
     for (Fighter& n : g_fighters)
     {
+        if (n.absent) { n.version = 0; continue; }
         const int from = n.version ? FighterOf(base, n.of) : -1;
         const auto own = std::find_if(g_fighters.begin(), g_fighters.end(), [&](const Fighter& o) { return n.version && !o.version && o.code == n.of; });
         if (from >= 0) n.base = uint32_t(from);
@@ -521,7 +538,7 @@ void Register(const PPCContext& ctx, uint8_t* base)
     const uint32_t registry = GRead32(base, kRegistry);
     if (!scratch || !registry) return;
     std::vector<std::pair<const Fighter*, std::string>> bodies;
-    for (const Fighter& f : All(base)) bodies.push_back({ &f, f.code });
+    for (const Fighter& f : All(base)) if (!f.absent) bodies.push_back({ &f, f.code });
     for (const Fighter& f : All(base)) for (const std::string& c : f.outfits) bodies.push_back({ &f, c });
     for (const auto& [fighter, body] : bodies)            // an outfit has a body of its own and the fighter's other files
     {
@@ -703,43 +720,63 @@ struct Archive
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> files;
 };
 
-static uint32_t Compute()
+constexpr uint32_t kRules = 3;
+// One fighter: its line, its number, and the files a fight depends on.
+static uint32_t HashOf(const Fighter& f, const Archive& shared, const std::string& update)
 {
-    constexpr uint32_t kRules = 2;
     uint64_t hash = 0xCBF29CE484222325ull;
     auto add = [&hash](const void* data, size_t size) {
         for (size_t i = 0; i < size; ++i) hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001B3ull;
     };
-    const std::string update = std::string(GameFilesRoot()) + "/update/";
-    const Archive shared(update + "data100");
     add(&kRules, sizeof kRules);
-    for (const Fighter& f : g_fighters)
+    std::string line = f.code + " " + f.donor + " " + std::to_string(f.id) + " " + std::to_string(f.sex);
+    for (const Weapon& w : f.weapons)
     {
-        std::string line = f.code + " " + f.donor + " " + std::to_string(f.id) + " " + std::to_string(f.sex);
-        for (const Weapon& w : f.weapons)
-        {
-            line += " " + std::to_string(w.bone) + ":" + std::to_string(w.parent) + ":" + std::to_string(w.summon);
-            for (const Weapon::Point& p : w.points) line += "," + std::to_string(p.number) + ">" + std::to_string(p.slot);
-        }
-        line += " " + std::to_string(f.rest);
-        if (f.giant.height > 0) line += " giant " + std::to_string(f.giant.body) + " " + std::to_string(f.giant.height);
-        if (f.gauge.most)
-            for (const int v : { f.gauge.most, f.gauge.stock, f.gauge.gain[0], f.gauge.gain[1], f.gauge.gain[2], f.gauge.gain[3] }) line += " " + std::to_string(v);
-        if (f.version) line += " version " + std::to_string(f.version) + " " + f.of;
-        for (const std::string& o : f.outfits) line += " " + o;                          // (who owns fewer costumes could not show them)
-        add(line.c_str(), line.size() + 1);
-        const Archive own(update + "added/" + f.code);
-        const auto file = [&](uint32_t key) {
-            std::vector<uint8_t> bytes;
-            if (!own.Read(key, bytes)) shared.Read(key, bytes);
-            const uint32_t size = uint32_t(bytes.size());
-            add(&size, sizeof size);
-            add(bytes.data(), bytes.size());
-            return size != 0;
-        };
-        for (const char* name : { ".moveset", ".motion", ".mvl", ".bon", ".mop", ".xml", ".havok.xml" })
-            if (!file(Key(f.code + name))) std::fprintf(stderr, "[fighters] %s%s is not in the update archive\n", f.code.c_str(), name);
+        line += " " + std::to_string(w.bone) + ":" + std::to_string(w.parent) + ":" + std::to_string(w.summon);
+        for (const Weapon::Point& p : w.points) line += "," + std::to_string(p.number) + ">" + std::to_string(p.slot);
     }
+    line += " " + std::to_string(f.rest);
+    if (f.giant.height > 0) line += " giant " + std::to_string(f.giant.body) + " " + std::to_string(f.giant.height);
+    if (f.gauge.most)
+        for (const int v : { f.gauge.most, f.gauge.stock, f.gauge.gain[0], f.gauge.gain[1], f.gauge.gain[2], f.gauge.gain[3] }) line += " " + std::to_string(v);
+    if (f.version) line += " version " + std::to_string(f.version) + " " + f.of;
+    for (const std::string& o : f.outfits) line += " " + o;                          // (who owns fewer costumes could not show them)
+    add(line.c_str(), line.size() + 1);
+    const Archive own(update + "added/" + f.code);
+    const auto file = [&](uint32_t key) {
+        std::vector<uint8_t> bytes;
+        if (!own.Read(key, bytes)) shared.Read(key, bytes);
+        const uint32_t size = uint32_t(bytes.size());
+        add(&size, sizeof size);
+        add(bytes.data(), bytes.size());
+        return size != 0;
+    };
+    for (const char* name : { ".moveset", ".motion", ".mvl", ".bon", ".mop", ".xml", ".havok.xml" })
+        if (!file(Key(f.code + name))) std::fprintf(stderr, "[fighters] %s%s is not in the update archive\n", f.code.c_str(), name);
+    const uint32_t folded = uint32_t(hash) ^ uint32_t(hash >> 32);
+    return folded ? folded : 1;
+}
+
+// By fighter, 0 for one that is not installed. Read once (all the files: a second or two).
+static const std::vector<uint32_t>& Hashes()
+{
+    static const std::vector<uint32_t> all = [] {
+        const std::string update = std::string(GameFilesRoot()) + "/update/";
+        const Archive shared(update + "data100");
+        std::vector<uint32_t> made;
+        for (const Fighter& f : g_fighters) made.push_back(f.absent ? 0 : HashOf(f, shared, update));
+        return made;
+    }();
+    return all;
+}
+
+static uint32_t Compute()
+{
+    uint64_t hash = 0xCBF29CE484222325ull;
+    const std::vector<uint32_t>& all = Hashes();
+    for (size_t k = 0; k < all.size(); ++k)
+        for (const uint32_t word : { uint32_t(k), all[k] })
+            for (int i = 0; i < 4; ++i) hash = (hash ^ (word >> 8 * i & 0xFF)) * 0x100000001B3ull;
     const uint32_t folded = uint32_t(hash) ^ uint32_t(hash >> 32);
     return folded ? folded : 1;
 }
@@ -749,6 +786,64 @@ uint32_t Fingerprint()
     if (g_fighters.empty()) return 0;
     static const uint32_t value = Compute();
     return value;
+}
+
+uint32_t Rules() { return kRules; }
+
+std::vector<Owned> Own()
+{
+    std::vector<Owned> own;
+    const std::vector<uint32_t>& all = Hashes();
+    for (size_t k = 0; k < g_fighters.size(); ++k)
+        if (!g_fighters[k].absent && g_fighters[k].code.size() == 3)
+        {
+            Owned o{ {}, uint8_t(k), all[k] };
+            std::memcpy(o.code, g_fighters[k].code.data(), 3);
+            own.push_back(o);
+        }
+    return own;
+}
+
+void Roster(const std::vector<Owned>* common)
+{
+    uint64_t bits[2] = {};
+    if (common)
+    {
+        const std::vector<uint32_t>& all = Hashes();
+        for (const Owned& o : *common)
+            if (o.place < g_fighters.size() && !g_fighters[o.place].absent && all[o.place] == o.hash && !std::memcmp(o.code, g_fighters[o.place].code.data(), 3))
+                bits[o.place >> 6 & 1] |= 1ull << (o.place & 63);
+    }
+    const bool on = common != nullptr;
+    if (on == g_rosterOn.load() && bits[0] == g_roster[0].load() && bits[1] == g_roster[1].load()) return;
+    g_roster[0] = bits[0];
+    g_roster[1] = bits[1];
+    g_rosterOn = on;
+    size_t in = 0, installed = 0;
+    std::string out;
+    for (const Fighter& f : g_fighters)
+    {
+        if (f.absent) continue;
+        ++installed;
+        if (Allowed(f)) ++in;
+        else if (out.size() < 400) out += " " + f.code;
+    }
+    if (on) std::fprintf(stderr, "[fighters] the room's roster: %zu of the %zu installed%s%s\n", in, installed, out.empty() ? "" : "; left out:", out.c_str());
+    else std::fprintf(stderr, "[fighters] no room's roster: all %zu installed\n", installed);
+}
+
+size_t RosterCount(size_t* installed)
+{
+    size_t in = 0, all = 0;
+    for (const Fighter& f : g_fighters) if (!f.absent) { ++all; in += Allowed(f); }
+    if (installed) *installed = all;
+    return in;
+}
+
+bool Selectable(uint8_t* base, uint32_t id)
+{
+    const Fighter* f = ById(base, id);
+    return !f || Allowed(*f);
 }
 
 bool Has(uint8_t* base, uint32_t id) { return ById(base, id) || (t_pick && id == t_pick->donorId); }
@@ -1270,7 +1365,8 @@ static std::vector<uint32_t> Wardrobe(uint8_t* base, uint32_t id)
     const uint32_t first = f && f->version ? f->base : id;
     std::vector<uint32_t> ids{ id };
     if (first != id) ids.push_back(first);
-    for (const uint32_t other : VersionsOf(first)) if (other != id) ids.push_back(other);
+    for (const uint32_t other : VersionsOf(first))
+        if (const Fighter* o = ById(base, other); other != id && o && Allowed(*o)) ids.push_back(other);
     return ids;
 }
 
@@ -1351,6 +1447,7 @@ PPC_FUNC(sub_8227DC40)
         return;
     }
     const Fighter* f = ById(base, ctx.r7.u32);
+    if (f && !Allowed(*f)) f = nullptr;                   // not in the room's roster: refused
     for (uint32_t i = 0; f && i < GRead32(base, side + 340) && i < 8; ++i)          // the side has it already: refused
         if (GRead32(base, side + 348 + 4 * i) - FirstRecord(*f) < kSlots) f = nullptr;
     if (!f || t_pick || Online(base)) { __imp__sub_8227DC40(ctx, base); return; }
@@ -1386,6 +1483,7 @@ static std::vector<const Fighter*> Drawable(uint8_t* base, uint32_t side)
             has |= GRead32(base, side + 348 + 4 * i) - FirstRecord(f) < kSlots;
         if (t_drawn) for (const uint32_t id : *t_drawn) has |= id == f.id;
         has |= f.place < 0;                               // (a version is not drawn: its fighter is)
+        has |= !Allowed(f);
         if (!has) ours.push_back(&f);
     }
     return ours;
@@ -2054,18 +2152,25 @@ PPC_FUNC(sub_8227ED80)
         GWrite8(base, side + kListCount, uint8_t(rows));
     }
     if (owner != id) { c.rows.clear(); return; }
+    // the versions' pictures lie in their order before his own, so a row keeps its version's place among them (which) when
+    // the room's roster leaves others out
+    const uint32_t versions = uint32_t(c.rows.size());
+    std::vector<uint32_t> which;
+    for (uint32_t k = 0; k < versions; ++k)
+        if (const Fighter* v = ById(base, c.rows[k]); v && Allowed(*v)) { c.rows[which.size()] = c.rows[k]; which.push_back(k); }
+    c.rows.resize(which.size());
     if (c.rows.size() > kMostRows - c.first) c.rows.resize(kMostRows - c.first);
-    if (c.rows.empty() || !c.first) { c.rows.clear(); return; }
+    if (!versions || !c.first) { c.rows.clear(); return; }
     if (std::getenv("TTT2_FIGHTERS_TRACE")) std::fprintf(stderr, "[fighters] list of %u: %u of his own, then %zu versions\n", id, c.first, c.rows.size());
     const uint32_t more = uint32_t(c.rows.size()), pictures = GRead32(base, at(0) + 8);
     rows = std::min(rows + more, kMostRows);
     for (uint32_t row = rows; row-- > c.first + more;) std::memmove(base + at(row), base + at(row - more), 12);
-    for (uint32_t row = 0; row < c.first; ++row) GWrite32(base, at(row) + 8, pictures + more + row);
+    for (uint32_t row = 0; row < c.first; ++row) GWrite32(base, at(row) + 8, pictures + versions + row);
     for (uint32_t k = 0; k < more; ++k)
     {
         GWrite32(base, at(c.first + k), 0);
         GWrite8(base, at(c.first + k) + 4, 0);
-        GWrite32(base, at(c.first + k) + 8, pictures + k);
+        GWrite32(base, at(c.first + k) + 8, pictures + which[k]);
     }
     GWrite8(base, side + kListCount, uint8_t(rows));
 }
@@ -2322,7 +2427,7 @@ static std::string Look(const PPCContext& ctx, uint8_t* base, uint32_t slot, uin
     const int stock = FighterOf(base, code);
     if (stock >= 0) return uint32_t(stock) == Name(base, id) && uint32_t(stock) != id ? code : std::string();
     for (const Fighter& f : g_fighters)
-        if (f.code == code || std::find(f.outfits.begin(), f.outfits.end(), code) != f.outfits.end())
+        if (!f.absent && (f.code == code || std::find(f.outfits.begin(), f.outfits.end(), code) != f.outfits.end()))
             return Name(base, f.id) == Name(base, id) && !(f.id == id && f.code == code) ? code : std::string();
     return {};
 }
@@ -2638,7 +2743,8 @@ PPC_FUNC(sub_8247C480)
         Call(sub_823011F8, caller, base, code, string);
         Call(__imp__sub_8247C480, caller, base, list, number, row, name, code);     // (it ends both strings)
     };
-    for (const Fighter& f : All(base)) add(f.id, f.row, f.codeString);
-    uint32_t number = kFirstOutfit;                       // a body is found by its code here: an outfit has a number nobody else uses
-    for (const Fighter& f : All(base)) for (const std::string& c : f.outfits) add(number++, f.row, String(base, c));
+    for (const Fighter& f : All(base)) if (!f.absent) add(f.id, f.row, f.codeString);
+    // a body is found by its code here: an outfit has a number nobody else uses, the same on every PC (32 a fighter)
+    for (const Fighter& f : All(base))
+        for (size_t i = 0; i < f.outfits.size() && i < 32; ++i) add(kFirstOutfit + 32 * (f.id - kFirstId) + uint32_t(i), f.row, String(base, f.outfits[i]));
 }

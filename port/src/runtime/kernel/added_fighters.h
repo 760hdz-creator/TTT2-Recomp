@@ -9,6 +9,15 @@ namespace added_fighters {
 bool Active();      // some are installed: offline and in ULTIMATE ONLINE (ultimate_online.h) only
 bool Installed();   // their list file is there (asked before it is read)
 uint32_t Fingerprint();   // which, in their order, with the files a fight depends on (0: none)
+// A room's roster (ultimate_online.cpp). Each installed fighter by its code, its place in the list (its id is 64 + place,
+// the same on every PC) and the hash of what a fight depends on; Roster: the ones every player of the room has are the only
+// ones that can be picked (nullptr: no room, all of them); RosterCount: how many can be, of how many installed.
+struct Owned { char code[3]; uint8_t place; uint32_t hash; };
+std::vector<Owned> Own();
+void Roster(const std::vector<Owned>* common);
+size_t RosterCount(size_t* installed);
+uint32_t Rules();         // one more whenever a change in the port changes what happens in an added fighter's fight
+bool Selectable(uint8_t* base, uint32_t id);      // false: an added fighter the room's roster leaves out
 // Customize's character grid (menu_ext.cpp tells the screen and asks once a frame while the key hints are printed):
 // the hint for X while the cursor is on a fighter with other versions that have a wardrobe, nullptr: none. X is read here.
 void CustomizeScreen(const std::string& name);

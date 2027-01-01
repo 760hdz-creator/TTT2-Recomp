@@ -190,6 +190,8 @@ def set_code(game, data):
             word = line.split()
             if len(word) == 3 and len(word[0]) == 3 and word[2] in '12':
                 fighters.append(word[0])
+            if word == ['absent']:                      # (not installed: the line before only keeps its number)
+                fighters.pop()
             if word and word[0] not in ('#', 'voice', 'colour', 'prop', 'held', 'key', 'puppet', 'bind', 'at'):
                 h.update(line.encode())
                 lines.append(line.strip())
@@ -203,6 +205,17 @@ def set_code(game, data):
     with open(os.path.join(data, 'logs', 'set.txt'), 'w', encoding='utf-8') as f:
         f.write('set %s, importer %s, %s\n%s\n' % (code, stamp(data, 'Tekken 7'), stamp(data, 'Tekken 8'), '\n'.join(lines)))
     return code
+
+
+def numbers_of(codes):
+    """(the numbers of the fighters with these codes, [(number, code, donor)] of everyone else): a fighter's number is its place
+    in ORDER whatever is installed, so every PC gives it the same id and two players can fight with the fighters both have"""
+    from ttt2char import characters
+    everyone = [characters.definition(n) for n in ORDER]
+    place = {d.CODE: k for k, d in enumerate(everyone)}
+    if sorted(codes, key=place.get) != list(codes):
+        raise Problem('the fighters are not in the order of their places')
+    return [place[c] for c in codes], [(k, d.CODE, d.DONOR) for k, d in enumerate(everyone) if d.CODE not in codes]
 
 
 def choice(game, data, names):
@@ -292,7 +305,9 @@ def main():
                 assemble.remove(a.game)
                 say('done')
             else:
-                assemble.build(a.game, [os.path.join(a.data, 'packs', c).replace(os.sep, '/') for c in a.names])
+                numbers, absent = numbers_of(a.names)
+                assemble.build(a.game, [os.path.join(a.data, 'packs', c).replace(os.sep, '/') for c in a.names], numbers=numbers,
+                               absent=absent)
     except (Problem, ValueError, OSError) as e:
         say('error', e)
         sys.exit(1)
