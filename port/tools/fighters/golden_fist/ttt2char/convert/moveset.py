@@ -1317,11 +1317,15 @@ def generic_animations(k, cls, donor_anim):
     playing one of the fighter's own clips borrows it (Reina's sWALK_00BMv plays her stance): the donor's animation
     of that move would replace her own clip in her own moves, so those clips are left out. So is motOrigin, the empty
     first move: Tekken 8's points at the clip of the trip sDm_Fjn40C, TTT2's at the jump (sJUMP_00_), and the opponent
-    tripped by Devil Jin's f,n,d,D/F+3 jumped up instead of falling (Angel Jin's and Miary Zo's imports)."""
+    tripped by Devil Jin's f,n,d,D/F+3 jumped up instead of falling (Angel Jin's and Miary Zo's imports). A clip of
+    the common bank that one of the fighter's own moves ('K') plays is borrowed alike: Jack-8's stance is an older
+    clip of the shared bank, his sWALK_00BMv plays it too, and the donor's animation of that move (a step back of 20
+    frames) stood in for his stance: he leaned back and slid away."""
+    own = {k.anim_ref(i)[0] for i, c in enumerate(cls) if c == 'K'}
     out = {}
     for i, c in enumerate(cls):
         key, bank = k.anim_ref(i) if c == 'G' and k.move_name(i) != 'motOrigin' else (None, None)
-        if key is not None and bank == 'com':
+        if key is not None and bank == 'com' and key not in own:
             out.setdefault(key, donor_anim(i))
     return out
 
