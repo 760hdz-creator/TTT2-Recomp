@@ -13,6 +13,8 @@ uint32_t Fingerprint();   // which, in their order, with the files a fight depen
 // the hint for X while the cursor is on a fighter with other versions that have a wardrobe, nullptr: none. X is read here.
 void CustomizeScreen(const std::string& name);
 const char* CustomizeGridFrame(PPCContext& ctx, uint8_t* base);
+// Customize: the fighter is an added one the shop dresses, so his costume panel gets a plain costume A (extra_costumes.cpp).
+bool CustomizePlain(uint8_t* base, uint32_t id);
 bool Has(uint8_t* base, uint32_t id);      // select id of one of them (sub_82276760, classic_offline.cpp: selectable)
 void SideIds(uint8_t* base, uint32_t at, uint32_t side);    // the ids of a side of the match (at), as picked
 // The costume a player took last of an added fighter, in the game's table while it reads it.

@@ -2542,6 +2542,13 @@ void CustomizeScreen(const std::string& name)
     g_chosen.grid = name == "FrameCharacterSelect";
     if (!g_chosen.grid) g_chosen.panel = false;
 }
+bool CustomizePlain(uint8_t* base, uint32_t id)
+{
+    if (online2v2::CurrentMode() != kModeCustomize) return false;
+    const Fighter* f = ById(base, id);
+    return f && f->wardrobe;
+}
+
 const char* CustomizeGridFrame(PPCContext& ctx, uint8_t* base)
 {
     std::lock_guard l(g_chosenLock);

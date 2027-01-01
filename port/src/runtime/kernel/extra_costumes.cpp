@@ -16,6 +16,7 @@
 // fighter stands in A. A player without the suits, on any version, sees that. Checked for all 53 fighters.
 // Without the file nothing changes.
 #include "kernel_shared.h"
+#include "added_fighters.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -76,6 +77,19 @@ std::map<uint32_t, Extra>& Extras(uint8_t* base)
 
 PPC_FUNC(sub_82413AC0)
 {
+    // An added fighter the shop dresses has no row in the table (59 fighters). His Customize panel gets costume A, as
+    // every fighter's has: the first fighter's first entry for the length of the call. The panel's picture of it is the
+    // first one of the fighter's own costume pictures.
+    if (added_fighters::CustomizePlain(base, ctx.r4.u32) && GRead32(base, kCostumeTable + 4) && GRead32(base, GRead32(base, kCostumeTable)) == 0)
+    {
+        const uint32_t from = GRead32(base, kCostumeTable), count = GRead32(base, kCostumeTable + 4);
+        GWrite32(base, kCostumeTable + 4, 1);
+        ctx.r4.u64 = 0;
+        __imp__sub_82413AC0(ctx, base);
+        GWrite32(base, kCostumeTable, from);
+        GWrite32(base, kCostumeTable + 4, count);
+        return;
+    }
     const auto& extras = Extras(base);
     const auto it = extras.find(ctx.r4.u32);
     if (it != extras.end())
