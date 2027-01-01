@@ -194,7 +194,7 @@ The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 
 - **Online (ULTIMATE ONLINE):** players with different sets can meet. A room compares the players' added fighters by itself and plays with the ones all of them have. The others rest for that room: the cursor passes them, and a note says how many can be picked. Nothing is removed, and no trip to the launcher is needed. A fighter you do not have cannot be sent to you: converted game files are never shared.
 - **REMOVE THEM** puts the original files back. Nintendo costumes stay.
 
-The character converter comes from [Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher) by **Petexy / Linexy** (MIT License). Ours, by 8gram Labs, on top of it: reading the Xbox 360 game (no Wii U copy needed), the Tekken 7 and Tekken 8 versions of TTT2's own fighters with one shared wardrobe, the item shop (Customize) for added fighters, weapons and objects in moves, and online rooms between players with different sets. See [Credits](#credits).
+The character converter comes from [Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher) by **Petexy / Linexy** (MIT License). Ours, by 8gram Labs, on top of it: reading the Xbox 360 game (no Wii U copy needed), the Tekken 7 and Tekken 8 versions of TTT2's own fighters with one shared wardrobe, the item shop (Customize) for added fighters, weapons and objects in moves, online rooms between players with different sets, and a faster conversion (a Tekken 8 fighter in about two thirds of the time, the same files to the last byte). See [Credits](#credits).
 
 <a id="frame-data"></a>
 ## Frame data, combo counter and online overlay (in the works)

@@ -6,6 +6,7 @@ u8 format (0 BC1, 1 BC2, 2 BC3, 8/14/17 plain), u16 width, u16 height, 24 zero b
 padded to 16, only with more than one mip], "eXt\\0" u32 0x20 u32 0x10 u32 0, "GIDX" u32 0x10 u32 id u32 0, then
 the mips back to back (linear, not tiled, unpadded). The id (GIDX) is what a model's material names.
 """
+import hashlib
 import struct
 
 import numpy as np
@@ -16,6 +17,7 @@ FMT_BLOCK = {0: 8, 1: 16, 2: 16}       # bytes per 4x4 block
 FMT_BPP = {8: 2, 14: 4, 17: 4}         # bytes per pixel of the plain formats
 
 
+_MADE = {}                      # make_texture: (the picture's hash, how it is made) -> its levels
 SOLID_GAIN = 4.0                # make_texture(solid): how steep a level's alpha gets about the test's reference
 
 
@@ -104,8 +106,14 @@ def make_texture(rgba, gidx, fmt=0, mips=None, min_size=4, solid=None, distinct=
     min_size, or `mips` levels), each level BC1 (fmt 0) or BC3 (fmt 2). solid: an alpha test's reference: each level's
     alpha steepened about it (SOLID_GAIN), as the materials that blend what passes the test would show a thin strand
     half transparent; the test passes the same texels. distinct: as bc.encode's (the same bytes, sooner for pictures
-    with many empty blocks)."""
+    with many empty blocks).
+
+    A fighter's costumes share most of their pictures: the levels made from the same picture in the same way are kept
+    (8gram Labs) and given again, the same bytes as a new encoding's."""
     img = np.asarray(rgba, np.uint8)
+    key = hashlib.sha1(np.ascontiguousarray(img).tobytes()).digest(), img.shape, fmt, mips, min_size, solid, bool(distinct)
+    if key in _MADE:
+        return dict(fmt=fmt, w=img.shape[1], h=img.shape[0], mips=list(_MADE[key]), gidx=gidx)
     levels = []
     cur = img.astype(np.float32)
     while True:
@@ -118,4 +126,5 @@ def make_texture(rgba, gidx, fmt=0, mips=None, min_size=4, solid=None, distinct=
         if (mips and len(levels) >= mips) or (not mips and (w <= min_size or h <= min_size)):
             break
         cur = cur.reshape(h // 2, 2, w // 2, 2, 4).mean((1, 3))
+    _MADE[key] = tuple(levels)
     return dict(fmt=fmt, w=img.shape[1], h=img.shape[0], mips=levels, gidx=gidx)

@@ -606,7 +606,24 @@ def layer_colour(rgb, gain=LAYER_GAIN):
 def bake_albedo(eff, textures, grey=False):
     """Linear albedo (H, W, 3) and alpha (H, W) or None of a material with its parameters in effect
     (material.Materials.effective; textures: material.Textures), or (None, None) when it has no colour to bake.
-    grey: a colour texture taken by its brightness alone (costume colours give the hue anyway)."""
+    grey: a colour texture taken by its brightness alone (costume colours give the hue anyway).
+
+    A fighter's costumes share most of their materials, and a costume asks for one several times (its colour, its
+    kind, its skin's gain): what was baked from the same parameters with the same textures is kept (8gram Labs) and
+    given again as a copy, the same numbers as a new bake's."""
+    import json
+    try:                                            # (kept with the game's files: every costume reads the same ones)
+        key = json.dumps([eff, bool(grey), type(textures).__name__, textures.max_size, textures.direct_size],
+                         sort_keys=True, allow_nan=False)
+        kept = textures.store.__dict__.setdefault('_baked_albedo', {})
+    except (TypeError, ValueError, AttributeError):     # (parameters json cannot say exactly, another kind of
+        return _bake_albedo(eff, textures, grey)        # textures: baked each time)
+    if key not in kept:
+        kept[key] = _bake_albedo(eff, textures, grey)
+    return tuple(None if a is None else a.copy() for a in kept[key])
+
+
+def _bake_albedo(eff, textures, grey=False):
     base, t = eff['base'] or '', eff['textures']
     if base in ID4_BASES and textures.exists(t.get('BaseColor_A')):
         return bake_id4(eff, textures)
