@@ -30,6 +30,12 @@ PRESETS = (
     ('yamabushi_c1', 'Yamabushi c1'),
 )
 
+# the Yamabushi robe is one cloth, body and wide sleeves: 35 chains from his spine, collarbones, shoulder blades and arms,
+# of which 20 run sideways into the sleeves. Re-posed to hang straight down as flowing cloth is, they tore the sleeves from
+# the shoulders (a gap either side of the collar: he had no shoulders) and the sleeves stood off him as shells. The robe
+# keeps the shape it is modelled in
+CLOTH_MODELLED = ('yamabushi',)
+
 DONOR = 'lar'                 # Lars Alexandersson: a slim male skeleton
 DONOR_ROW = 38
 

@@ -22,6 +22,7 @@ load_tekken7_model makes of a Tekken 7 costume (the TTT2 side of model.convert t
 
 Written for this project from the files themselves (no third-party code).
 """
+import re
 from types import SimpleNamespace
 
 import numpy as np
@@ -137,6 +138,143 @@ def rebind(skel, geo, ref, always=False):
     pose = np.array([t7mesh.matrix_to_pose(np.linalg.inv(new[p]) @ new[i] if p >= 0 else new[i])
                      for i, p in enumerate(skel['parents'])], np.float32)
     return dict(skel, pose=pose), out
+
+
+NECK_NEAR = 3.0                 # cm: a body's skin this near the face's neck rim belongs to the seam
+NECK_SHARED = 0.02              # cm: a rim vertex with a skin vertex this near shares the seam
+NECK_OFF = 0.1                  # cm: the rim's median distance from the skin from which the two do not meet
+NECK_CRACK = 1.0                # cm: a rim vertex this near the skin's new edge is put on it
+
+
+def _open_loops(positions, triangles):
+    """The open edges of triangles (n, 3), vertices welded by place -> [vertex numbers of each loop] (one vertex a
+    place), widest first."""
+    place = {}
+    weld = np.array([place.setdefault(tuple(v), len(place)) for v in np.round(positions, 2).tolist()])
+    first = np.full(len(place), -1, np.int64)
+    first[weld[::-1]] = np.arange(len(weld))[::-1]
+    t = weld[triangles]
+    edges = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1)
+    edges = edges[edges[:, 0] != edges[:, 1]]
+    edges, count = np.unique(edges, axis=0, return_counts=True)
+    link = {}
+    for x, y in edges[count == 1].tolist():
+        link.setdefault(x, []).append(y)
+        link.setdefault(y, []).append(x)
+    loops, seen = [], set()
+    for start in link:
+        if start in seen:
+            continue
+        todo, loop = [start], []
+        while todo:
+            u = todo.pop()
+            if u not in seen:
+                seen.add(u)
+                loop.append(u)
+                todo += link[u]
+        loops.append(first[loop])
+    return sorted(loops, key=lambda l: -np.ptp(positions[l], axis=0).max())
+
+
+def neck_seam(face, body, mesh, tag, log=print, face_mesh=None):
+    """A body whose bare neck does not end on the face's neck rim, joined to it. Tekken 8's bodies share the rim with
+    the face vertex for vertex; Jin's Demon dogi and hooded jacket are bound to another rig (Neck 4.9 cm higher, Head
+    2.7), and moved to his own their neck skin ends up to 1.4 cm inside the rim and short of it at the nape: an open
+    ring round the base of his neck, his head seeming to float. The skin's vertices that lie under the face's neck (over
+    the rim, inside it) and its open edge within NECK_NEAR of the rim are moved to the nearest rim vertex, with its
+    normal and its skin weights (face_mesh: the face's mesh, for its joints' names; a vertex at the rim's place but
+    weighted otherwise leaves it in every pose but the bind's: a hairline open at the side of the neck): the skin ends
+    on the rim. The skin has fewer vertices round the neck than the rim, so a rim vertex none came
+    to is put on the skin's new edge (under NECK_CRACK from it: a sliver open at the nape otherwise).
+    -> (the face's geometry, the body's): as they are when the seam is shared or no skin is near."""
+    skin = [t for i, t in enumerate(body['triangles'])
+            if re.search('skin', mesh.material_name(mesh.lods[0].sections[i].material_index), re.I)]
+    fp = face['positions'].astype(np.float64)
+    loops = [l for l in _open_loops(fp, np.concatenate(face['triangles'])) if np.ptp(fp[l], axis=0).max() > 8.0]
+    if not skin or not loops:
+        return face, body
+    rim = min(loops, key=lambda l: fp[l][:, 2].mean())          # (the lowest wide loop: the neck's)
+    rp = fp[rim]
+    bp = body['positions'].astype(np.float64)
+    used = np.unique(np.concatenate(skin))
+    gap = np.linalg.norm(bp[used][:, None] - rp[None], axis=2)      # (skin vertex, rim vertex)
+    if (gap.min(0) < NECK_SHARED).mean() > 0.9 or gap.min() > NECK_NEAR:
+        return face, body
+    # how far the rim is from the skin's surface: a skin of another mesh density lying on the rim needs nothing
+    near = used[gap.min(1) < 2 * NECK_NEAR]
+    if np.median(np.linalg.norm(bp[near][:, None] - rp[None], axis=2).min(0)) < NECK_OFF:
+        return face, body
+    centre = rp[:, :2].mean(0)
+    angle = lambda q: np.arctan2(q[:, 1] - centre[1], q[:, 0] - centre[0])
+    order = np.argsort(angle(rp))
+    ring = np.concatenate([angle(rp)[order] - 2 * np.pi, angle(rp)[order], angle(rp)[order] + 2 * np.pi])
+    height = lambda q: np.interp(angle(q), ring, np.tile(rp[order, 2], 3))
+    radius = lambda q: np.interp(angle(q), ring, np.tile(np.linalg.norm(rp[order, :2] - centre, axis=1), 3))
+    q = bp[used]
+    under = (q[:, 2] > height(q)) & (np.linalg.norm(q[:, :2] - centre, axis=1) < radius(q) + 1.5)
+    edge = np.zeros(len(bp), bool)
+    for loop in _open_loops(bp, np.concatenate(skin)):
+        edge[loop] = True
+    # (a welded place stands for every vertex at it)
+    place = {}
+    weld = np.array([place.setdefault(tuple(v), len(place)) for v in np.round(bp[used], 2).tolist()])
+    at_edge = np.zeros(len(place), bool)
+    at_edge[weld[edge[used]]] = True
+    move = under | (at_edge[weld] & (gap.min(1) < NECK_NEAR))
+    if not move.any():
+        return face, body
+    to = rim[gap[move].argmin(1)]
+    out = dict(body)
+    out['positions'] = body['positions'].copy()
+    out['normals'] = body['normals'].copy()
+    out['positions'][used[move]] = face['positions'][to]
+    out['normals'][used[move], :3] = face['normals'][to, :3]
+    if face_mesh is not None:
+        names = mesh.skeleton['names']
+        index = np.array([names.index(n) if n in names else -1 for n in face_mesh.skeleton['names']])
+        fj, fw = index[face['joints'][to]], face['weights'][to].astype(np.float32)
+        known = ((fj >= 0) | (fw <= 0)).all(1)              # (every joint that holds it is one of the body's)
+        width = max(fj.shape[1], body['joints'].shape[1])
+        wide = lambda x, k: np.concatenate([x, np.zeros((len(x), k - x.shape[1]), x.dtype)], 1)
+        out['joints'], out['weights'] = wide(body['joints'], width), wide(body['weights'], width)
+        out['joints'][used[move][known]] = wide(np.where(fw > 0, fj, 0).astype(body['joints'].dtype), width)[known]
+        out['weights'][used[move][known]] = wide(fw.astype(body['weights'].dtype), width)[known]
+    # the skin's edges along the rim now, and the rim vertices between their ends
+    now = np.full(len(bp), -1, np.int64)
+    now[used[move]] = to
+    t = now[np.concatenate(skin)]
+    sides = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    sides = np.unique(np.sort(sides[(sides >= 0).all(1) & (sides[:, 0] != sides[:, 1])], 1), axis=0)
+    closed = 0
+    if len(sides):
+        a, b = fp[sides[:, 0]], fp[sides[:, 1]]
+        ab = b - a
+        new_face = face['positions'].copy()
+        joints, weights = face['joints'].copy(), face['weights'].copy()
+        for v in np.setdiff1d(rim, to):
+            along = np.clip(((fp[v] - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0.0, 1.0)
+            on = a + ab * along[:, None]
+            k = np.linalg.norm(on - fp[v], axis=1).argmin()
+            if np.linalg.norm(on[k] - fp[v]) < NECK_CRACK:
+                here = np.abs(fp - fp[v]).max(1) < 0.005                  # (every face vertex at that place)
+                new_face[here] = on[k]
+                # held as the edge it lies on is, at that point of it: it stays on the edge in every pose
+                mix = {}
+                for end, share in ((sides[k, 0], 1.0 - along[k]), (sides[k, 1], along[k])):
+                    for j, w in zip(face['joints'][end].tolist(), face['weights'][end].tolist()):
+                        if w > 0 and share > 0:
+                            mix[j] = mix.get(j, 0.0) + w * share
+                top = sorted(mix.items(), key=lambda x: -x[1])[:joints.shape[1]]
+                total = sum(w for _, w in top)
+                joints[here], weights[here] = 0, 0
+                for n, (j, w) in enumerate(top):
+                    joints[here, n], weights[here, n] = j, w / total
+                closed += 1
+        face = dict(face, positions=new_face, joints=joints, weights=weights)
+    log('  %s: its neck skin did not end on the face\'s neck rim (%.1f cm from it at most): %d vertices moved to the rim '
+        '(%d that lay under the face\'s neck, %.1f cm at most), %d rim vertices put on the skin\'s edge' % (
+            tag, float(gap.min(0).max()), int(move.sum()), int(under.sum()), float(gap[move].min(1).max()), closed))
+    return face, out
 
 
 def section_uvs(materials, m, geo):
@@ -316,6 +454,14 @@ def load_model(store, parts, merge_order, log=print, worn=None, held=None):
                 tag, merge_order[0], float(np.abs(rebound['positions'] - geo['positions']).max())))
             rigs[tag] = SimpleNamespace(skeleton=rig)
             loaded[[x[0] for x in loaded].index(tag)] = (tag, m, rebound, source)
+    # a bare neck that does not end on the face's neck rim (Jin's Demon dogi): joined to it
+    face = next((x for x in loaded if x[0] == 'fac'), None)
+    for i, (tag, m, geo, source) in enumerate(loaded):
+        if face is not None and tag.startswith('bd') and tag not in worn and tag not in held:
+            at = [x[0] for x in loaded].index('fac')
+            joined, geo = neck_seam(loaded[at][2], geo, m, tag, log, loaded[at][1])
+            loaded[i] = (tag, m, geo, source)
+            loaded[at] = loaded[at][:2] + (joined,) + loaded[at][3:]
     by_tag = {tag: (m, geo) for tag, m, geo, _ in loaded}
     merged, remaps = cm.merge_skeletons([(t, rigs.get(t, by_tag[t][0]), _weighted(by_tag[t][1]))
                                          for t in merge_order])

@@ -1287,6 +1287,11 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
         cloths = cloth.find(paks, k, worn, log) if getattr(d, 'CLOTH', True) else []
         for c in cloths if getattr(d, 'CLOTH_SLEEVES', ()) else ():
             c['sleeves'] = tuple(d.CLOTH_SLEEVES)    # (a coat's sleeves along these arm joints: not draped, cloth.rig)
+        # (a definition's CLOTH_MODELLED: words of the mesh names whose cloth keeps the shape it is modelled in)
+        for c in cloths if getattr(d, 'CLOTH_MODELLED', ()) else ():
+            c['modelled'] = any(word.lower() in dict(worn).get(c['part'], '').lower() for word in d.CLOTH_MODELLED)
+            if c['modelled']:
+                log('  %s: left in the shape it is modelled in' % c['name'])
     if cloths:                                   # (the room the other extra bones leave: weapons up to 4 each)
         from . import snakes8, prefabs8          # (a definition's own SKELETON_BONES: Miary Zo's, with her snakes')
         room = getattr(d, 'SKELETON_BONES', cloth.SKELETON) - len(donor['names']) - sum(

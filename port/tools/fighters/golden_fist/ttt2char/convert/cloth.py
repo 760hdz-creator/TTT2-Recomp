@@ -352,7 +352,8 @@ def rig(k, cloths, log=print, spacing=SPACING, link=LINK):
     Reina's jacket is skinned to her busts where it starts to swing), its 'leg_parent' a chain from the leg its
     vertices' own weights hold (_leg), its 'spring' goes with its chains (springs()), and 'leg_moves' marks those on a
     leg (chain 'leg': its side; springs()); its 'sleeves' (TTT2 joint names) leaves its chains hung from those joints
-    as modelled (no drape).
+    as modelled (no drape), and its 'modelled' leaves every chain of it so (a robe whose wide sleeves are one cloth with
+    its body: Akuma's Yamabushi).
     A vertex skinned to one arm or leg stays off a chain hung from another (CROSSED).
     -> [{'part', 'bones' (k bone indices), 'neighbours' (chain numbers)}] in chain number order."""
     s0 = k['prims'][0]
@@ -534,6 +535,7 @@ def rig(k, cloths, log=print, spacing=SPACING, link=LINK):
                     weights[vi, q] = w / total
                 moved += 1
         drapes += [(bones_of[m[0]], m[1], c.get('flowing', FLOWING), c.get('down')) for m in made if m is not None
+                   and not c.get('modelled')
                    and skeleton.t7_weight_target(names[out[m[0]]['parent']], None) not in c.get('sleeves', ())]
         if not number:                               # (every chain too short: nothing hangs from it)
             continue
