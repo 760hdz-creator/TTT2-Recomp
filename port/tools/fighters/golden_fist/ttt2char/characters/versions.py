@@ -122,6 +122,13 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
         'REST_SUMMONS': (2,), 'HANDS': 4,
         # (his mask and shell are called skin, but take none of the colours a person's does)
         'MATERIALS': {'MI_CH_yos_skin_%s' % part: ('cloth', True, False) for part in ('face', 'neck', 'body')}},
+    # Julia of Tekken 7: the two braids of her old costume's hair (1p_old) are chains of six bones Tekken 7 swings, modelled
+    # straight out behind her head (52 cm): unswung they stood out level. Posed hanging down her back, and swinging.
+    'julia7': {'CHAINS': [('har', 'Hair_jul_1p_old_OPT%03d' % n,
+                           [(0, -0.4, -1), (0, -1, -0.7), (0, -1, -0.3), (0, -1, -0.1), (0, -1, 0), (0, -1, 0)]) for n in (1, 7)]},
+    # Kazuya of Tekken 8: his costumes list his devil form's wings and horns (ex0, ex1), which Tekken 8 shows only while he is
+    # transformed. Drawn always, he fought as a man with wings and horns: left out.
+    'kazuya8': {'MATERIALS': {'MI_CH_grl_exp_1p': None, 'MI_CH_grl_horn': None}},
     # Devil Jin's wings are no part of any costume's list
     'deviljin7': {'WITH': (('ext', _WINGS),)},
 }

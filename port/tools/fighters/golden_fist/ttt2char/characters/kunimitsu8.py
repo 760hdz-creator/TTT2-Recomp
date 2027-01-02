@@ -72,6 +72,9 @@ WEAPONS = [
 SUMMON_ROWS = {0x8370: {n: ((n, True),) for n in (0, 1, 2, 4, 5, 6, 7, 8, 10, 11)},
                0x8371: {n: ((n, False),) for n in (0, 1, 2, 4, 5, 6, 7, 8, 10, 11)}}
 REST_SUMMONS = (4, 5, 8)
+# her mask is twice in its mesh: on her face (ATH_Head_mask) and off it in her left hand (ATH_L_hand_mask), and Tekken 8 shows
+# one of the two. Both were drawn: she held a second mask in every move. The one in her hand is left out, as Kunimitsu II's.
+HIDE = [('gla', 'ATH_L_hand_mask')]
 WEAPON_DISMISS = r'^Kt_sKAM00_$'
 # her joined swords' hit codes, read in their ends' frames with offsets (summons8.joint_spots)
 HIT_JOINTS = {147: ('ATH_R_weapon_wsaber_top', None), 148: ('ATH_L_weapon_wsaber_end', None),

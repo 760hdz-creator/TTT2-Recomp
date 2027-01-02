@@ -105,7 +105,7 @@ def _near(m):
     return np.abs(m[:3, 3]).max() < 0.05 and np.abs(m[:3, :3] - np.eye(3)).max() < 1e-3
 
 
-def rebind(skel, geo, ref):
+def rebind(skel, geo, ref, always=False):
     """A part bound to another rig than ref (a skeleton dict: names, parents, pose) -> (its skeleton with ref's joint
     poses, its geometry moved with them: each vertex by its joints' changes of bind, blended by its weights; normals
     and tangents turned), or (skel, geo) as they are when every joint skinned agrees. A joint ref lacks (or under
@@ -120,7 +120,7 @@ def rebind(skel, geo, ref):
             p >= 0 and ref['parents'][j] >= 0 and ref['names'][ref['parents'][j]].lower() == skel['names'][p].lower()))
         new[i] = rg[j] if same_parent else (new[p] @ np.linalg.inv(g[p]) @ g[i] if p >= 0 else g[i])
     change = new @ np.linalg.inv(g)
-    if all(_near(change[i]) for i in _weighted(geo)):
+    if not always and all(_near(change[i]) for i in _weighted(geo)):
         return skel, geo
     w = geo['weights'].astype(np.float64)
     w = w / np.maximum(w.sum(1, keepdims=True), 1e-12)
@@ -252,6 +252,7 @@ def unsunk(store, m, geo, path, log=print):
     moved['tangents'] = np.concatenate([turned(geo['tangents'][:, :3]), geo['tangents'][:, 3:]], 1)
     log('  %s: modelled on the standard rig, under its own Head joint: moved to its own rig (%.1f cm at most)' % (
         m.name, float(np.abs(moved['positions'] - geo['positions']).max())))
+    m.unsunk = True
     return moved
 
 
@@ -295,9 +296,19 @@ def load_model(store, parts, merge_order, log=print, worn=None, held=None):
     # parts bound to another rig than the first's: re-bound to it (the meshes keep their own skeletons: cloth.py
     # moves their vertices by the merged bind over the mesh's own)
     rigs, ref = {}, None
+    # (Jack-8's face mesh names his spine, neck and head where his body has them, but his shoulders where the standard rig
+    # has them, 22 cm lower: with its rig as the costume's, his body's shoulders and arms were re-bound that much down, and
+    # his neck stood bare as a long column. Such a face takes the body's rig instead)
+    body = next((x for x in loaded if x[0].startswith('bd') and x[0] not in worn and x[0] not in held), None)
     for tag, m, geo, source in sorted(loaded, key=lambda x: merge_order.index(x[0])):
         if ref is None:
             ref = m.skeleton
+            if getattr(m, 'unsunk', False) and body is not None and body[1] is not m:
+                ref = body[1].skeleton
+                # (its vertices stay where unsunk put them: only its joints' bind places become the body's)
+                rig, _ = rebind(m.skeleton, geo, ref, always=True)
+                log('  %s: its rig has joints where the standard rig has them: it takes %s\'s rig' % (tag, body[0]))
+                rigs[tag] = SimpleNamespace(skeleton=rig)
             continue
         rig, rebound = rebind(m.skeleton, geo, ref)
         if rebound is not geo:

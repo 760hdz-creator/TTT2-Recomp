@@ -1278,7 +1278,8 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
         k = load_tekken7_model(paks, worn, list(t7['merge_order']) + [tag for tag, _ in extra])
         log('  Tekken 7 model: %d bones, %d sections' % (len(k['bones']['names']), len(k['prims'])))
         chains = [(part, hanging.find(k, part, root), directions)
-                  for part, root, directions in getattr(d, 'CHAINS', [])]
+                  for part, root, directions in getattr(d, 'CHAINS', [])
+                  if part in k['parts'] and root in k['parts'][part]['names']]    # (a costume with another hair has none)
         if chains:                               # hair and tails Tekken 7 simulates: posed hanging (chains.py)
             moved = hanging.drape(k, [(bones, directions) for _, bones, directions in chains])
         # cloth Tekken 7 simulates: chains of bones like Lars's coat tails (cloth.py); a definition's CLOTH = False:
@@ -1354,7 +1355,7 @@ def _convert(source, archives, d, slot=0, log=print, standing=None, weapons=None
             len(cloth_springs['pairs']), len(cloth_springs['links'])))
     hidden = None
     if getattr(d, 'HIDE', None):                 # chains left out: the triangles skinned to them
-        bones = [b for part, root in d.HIDE for b in hanging.find(k, part, root)]
+        bones = [b for part, root in d.HIDE if part in k['parts'] for b in hanging.find(k, part, root)]    # (a costume without the part)
         s0 = k['prims'][0]
         hidden = ((np.isin(s0['joints'], bones) & (s0['weights'] > 0)) * s0['weights']).sum(1) > 0.5
         log('  left out: %s (%d vertices)' % (', '.join(root for _, root in d.HIDE), int(hidden.sum())))
