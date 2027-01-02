@@ -292,7 +292,11 @@ def fighter(pack, place, archives, start, extra, packs):
         folders.sort()
         for f in sorted(files):
             p = os.path.join(folder, f)
-            new[k('%s/%s' % (code, os.path.relpath(p, pack).replace(os.sep, '/')))] = ours(read(p))
+            d, name = ours(read(p)), os.path.relpath(p, pack).replace(os.sep, '/')
+            # (a costume is a body under a code of its own, and the game names a body's effect files after its code: without
+            # them under each costume's code, a fighter in any costume but his first had no fireball, mist or trail)
+            for c in [code] + others:
+                new[k('%s/%s' % (c, name))] = d
     return new, text, start
 
 
