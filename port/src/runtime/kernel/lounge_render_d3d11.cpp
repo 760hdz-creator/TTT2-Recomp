@@ -5,6 +5,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include "lounge_fighters.h"
 #include "lounge_render_d3d11.h"
 #include "lounge_detail.h"
 #include <windows.h>
@@ -1307,7 +1308,9 @@ bool Renderer::Render(const Frame& frame, ID3D11RenderTargetView* target, const 
         r.avatarDraws.emplace_back();
         Impl::AvatarDraw& draw = r.avatarDraws.back();
         draw.fighter = at; draw.instance = n++;
-        lounge_anim::Pose(f.skeleton, a.anim, draw.bones.bones);
+        lounge_anim::State anim = a.anim;
+        anim.female = lounge_fighters::Female(a.fighter);
+        lounge_anim::Pose(f.skeleton, anim, draw.bones.bones);
     }
     if (dynamicEnd > firstDynamic) r.batches[batches++] = {r.cubeMesh, firstDynamic, dynamicEnd - firstDynamic};
     uint32_t mirrorCount = 0, mirrorOutside = 0;
