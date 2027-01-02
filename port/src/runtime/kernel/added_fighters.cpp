@@ -131,6 +131,7 @@ struct Voice { uint32_t quotes, shout, shouts, effect, effects, name; };
 struct Fighter { std::string code, donor; uint32_t id, row, donorId, records, codeString, sex; std::vector<Colour> colours; Voice voice; std::vector<added_fighters::Prop> props; std::vector<added_fighters::Weapon> weapons; uint32_t rest; added_fighters::Giant giant; added_fighters::GaugeRule gauge; uint32_t donorRow = 0; int version = 0, place = -1; std::string of; uint32_t base = 0; bool wardrobe = false;  std::vector<std::string> outfits; std::vector<std::array<float, 3>> face; std::vector<added_fighters::WornRule> worn; bool absent = false; };
 // version: the game it is from (7, 8) when it is another version of a fighter with a cell (`of`, select id `base`); place: its cell, -1 for those
 std::vector<Fighter> g_fighters;
+bool g_numbered = false;                                 // the list says each id is the one of the fighter's place in the importer's ORDER, the same on every PC
 // absent: a fighter this player has not installed. Its line keeps its number, so every fighter has the same id, motion row
 // and record on every PC whatever is installed there. A room of ULTIMATE ONLINE has a roster (Roster below): the fighters
 // all its players have; the others cannot be picked while it lasts.
@@ -210,6 +211,7 @@ void Load(uint8_t* base)
     bool added = false;
     while (std::fgets(line, sizeof line, f))
     {
+        if (g_fighters.empty() && line[0] == '#' && std::strstr(line, "numbers")) g_numbered = true;
         Colour c;
         if (std::sscanf(line, " colour %u %f %f %f %f %f %f", &c.palette, &c.rgb[0][0], &c.rgb[0][1], &c.rgb[0][2],
                         &c.rgb[1][0], &c.rgb[1][1], &c.rgb[1][2]) == 7)
@@ -925,6 +927,14 @@ const GaugeRule* GaugeOf(const std::string& code)
     for (const Fighter& f : g_fighters)
         if (f.code == code) return f.gauge.most ? &f.gauge : nullptr;
     return nullptr;
+}
+
+bool SameEverywhere(uint32_t id)
+{
+    if (!g_numbered) return false;
+    for (const Fighter& f : g_fighters)
+        if (f.id == id) return !f.absent;
+    return false;
 }
 
 std::string CodeOf(uint32_t id)

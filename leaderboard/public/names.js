@@ -5,7 +5,22 @@ window.FIGHTERS = { 0: "Paul", 1: "Law", 2: "Lei", 3: "King", 4: "Yoshimitsu", 5
   30: "Armor King", 31: "Lili", 32: "Dragunov", 33: "Eddy", 34: "Bob", 35: "Zafina", 36: "Miguel", 37: "Leo", 38: "Lars", 39: "Alisa",
   40: "Jinpachi", 41: "True Ogre", 42: "Jun", 43: "Panda", 44: "Unknown", 45: "Kunimitsu", 46: "Slim Bob", 47: "Forest Law", 48: "Miharu",
   49: "Combot", 50: "Angel", 51: "Michelle", 52: "P-JACK", 53: "Alex", 54: "Ancient Ogre", 55: "Violet", 56: "Dr. Bosconovitch",
-  57: "Sebastian", 58: "Tiger Jackson" };
+  57: "Sebastian", 58: "Tiger Jackson",
+  // Added fighters (Tekken 7 and 8): 64 + the place in ORDER of port/tools/fighters/import_fighters.py. New ones only go behind the last.
+  64: "Reina", 65: "Victor", 66: "Azucena", 67: "Azazel", 68: "Kazumi", 69: "Lucky Chloe", 70: "Claudio (T7)", 71: "Akuma", 72: "Gigas",
+  73: "Josie", 74: "Katarina", 75: "Master Raven", 76: "Shaheen (T7)", 77: "Geese", 78: "Noctis", 79: "Angel Jin", 80: "Leroy (T8)",
+  81: "Kunimitsu (T8)", 82: "Eliza", 83: "Fahkumram (T7)", 84: "Leroy (T7)", 85: "Lidia (T7)", 86: "Kunimitsu II", 87: "Negan",
+  88: "Miary Zo", 89: "Clive", 90: "Heihachi (T7)", 91: "Paul (T7)", 92: "Law (T7)", 93: "King (T7)", 94: "Yoshimitsu (T7)",
+  95: "Hwoarang (T7)", 96: "Xiaoyu (T7)", 97: "Jin (T7)", 98: "Bryan (T7)", 99: "Kazuya (T7)", 100: "Steve (T7)", 101: "JACK-7",
+  102: "Asuka (T7)", 103: "Devil Jin (T7)", 104: "Feng (T7)", 105: "Lili (T7)", 106: "Dragunov (T7)", 107: "Leo (T7)", 108: "Lars (T7)",
+  109: "Alisa (T7)", 110: "Nina (T7)", 111: "Lee (T7)", 112: "Bob (T7)", 113: "Kuma (T7)", 114: "Panda (T7)", 115: "Eddy (T7)",
+  116: "Miguel (T7)", 117: "Anna (T7)", 118: "Lei (T7)", 119: "Marduk (T7)", 120: "Armor King (T7)", 121: "Julia (T7)", 122: "Zafina (T7)",
+  123: "Ganryu (T7)", 124: "Paul (T8)", 125: "Law (T8)", 126: "King (T8)", 127: "Yoshimitsu (T8)", 128: "Hwoarang (T8)",
+  129: "Xiaoyu (T8)", 130: "Jin (T8)", 131: "Bryan (T8)", 132: "Kazuya (T8)", 133: "Steve (T8)", 134: "JACK-8", 135: "Asuka (T8)",
+  136: "Devil Jin (T8)", 137: "Feng (T8)", 138: "Lili (T8)", 139: "Dragunov (T8)", 140: "Leo (T8)", 141: "Lars (T8)", 142: "Alisa (T8)",
+  143: "Claudio (T8)", 144: "Shaheen (T8)", 145: "Nina (T8)", 146: "Lee (T8)", 147: "Kuma (T8)", 148: "Panda (T8)", 149: "Zafina (T8)",
+  150: "Jun (T8)", 151: "Raven (T8)", 152: "Eddy (T8)", 153: "Lidia (T8)", 154: "Heihachi (T8)", 155: "Anna (T8)", 156: "Fahkumram (T8)",
+  157: "Armor King (T8)", 158: "Bob (T8)" };
 window.STAGES = { 0: "Arena", 1: "Festive Parade", 2: "Eternal Paradise", 3: "Historic Town Square", 4: "Condor Canyon", 5: "Arctic Dream",
   6: "Dusk after the Rain", 7: "Bountiful Sea", 8: "Moonlit Wilderness", 9: "Wayang Kulit", 10: "Fontana di Trevi", 11: "Sakura Schoolyard",
   12: "Tempest", 13: "Winter Palace", 14: "Hall of Judgement", 15: "Naraku", 16: "Heavenly Garden", 17: "Fallen Garden", 25: "Strategic Space",

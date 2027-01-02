@@ -265,7 +265,8 @@ A server whose WELCOME has flag bit 7 keeps how each match went (it needs the ma
 match each game sends MATCH_RESULT (type 23): u64 session, u8 outcome (0 no winner,
 1 the sender's PC won, 2 the other PC won), u8 rounds the sender's PC won, u8 rounds the other PC won (255: not
 known), u8 stage (255: not known), u8 flags (bit 0: a Fighting Lounge cabinet match), u8 count + u8 fighters of the
-sender's PC, u8 count + u8 fighters of the other PC (at most 2 each: a tag team). The game sends the frame only to a
+sender's PC, u8 count + u8 fighters of the other PC (at most 2 each: a tag team; the game's character ids, and
+64 + its place in `ORDER` of `port/tools/fighters/import_fighters.py` for an added fighter). The game sends the frame only to a
 server that set the bit (to any other it is an unknown frame type, which closes the connection).
 
 - The result belongs to the sender's match of that session: the open one, or the one closed last (it takes results 2

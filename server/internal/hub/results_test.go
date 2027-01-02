@@ -45,7 +45,7 @@ func TestMatchResult(t *testing.T) {
 	a.matchResult(room, resultWon, 3, 1, 7, resultLounge, []uint8{10, 11}, []uint8{20, 21})
 	a.matchResult(room, resultLost, 0, 3, 7, resultLounge, nil, nil) // said already: ignored
 	a.matchEvent(room, matchEnded, 1)
-	b.matchResult(room, resultLost, 1, 3, 7, resultLounge, []uint8{20, 22}, []uint8{10, 11})
+	b.matchResult(room, resultLost, 1, 3, 7, resultLounge, []uint8{20, 158}, []uint8{10, 11})
 
 	// match 2: both say they won
 	a.matchEvent(room, matchStarted, 1, peerB)
@@ -91,7 +91,7 @@ func TestMatchResult(t *testing.T) {
 		t.Fatalf("%d public matches, %v", len(pub), err)
 	}
 	if m := pub[1]; m.Board != store.BoardLounge || m.Stage != 7 || len(m.Sides) != 2 || !m.Sides[0].Won || m.Sides[0].Rounds != 3 ||
-		m.Sides[1].Rounds != 1 || m.Sides[0].Delta == nil || len(m.Sides[1].Fighters) != 2 || m.Sides[1].Fighters[1] != 22 {
+		m.Sides[1].Rounds != 1 || m.Sides[0].Delta == nil || len(m.Sides[1].Fighters) != 2 || m.Sides[1].Fighters[1] != 158 {
 		t.Fatalf("match 1 as the pages show it: %+v", m)
 	}
 	if m := pub[0]; m.Board != "" || m.Stage != -1 || m.Sides[0].Rounds != -1 || m.Sides[0].Delta != nil || !m.Sides[0].Won || m.Sides[1].Won || m.Sides[0].Name != "GUEST B" {

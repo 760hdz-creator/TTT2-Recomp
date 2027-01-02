@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "ultimate_online.h"
+#include "added_fighters.h"
 #include <cstring>
 #include <algorithm>
 #include <map>
@@ -495,7 +496,8 @@ uint64_t XSessionCurrentId()
 // fighters picked and the stage played.
 //  - this PC's side: the save holder's side ([0x82E70F04 + 12], online_2v2_rewards.cpp);
 //  - each side's fighters: the side's player record ([[0x82E6C5A8] + 256] + 60 + 4 * side), the character at the
-//    start of its two fighter slots (+640, +4928; 63 and above: none).
+//    start of its two fighter slots (+640, +4928; 63: none, 64 and above: an added fighter, added_fighters.h;
+//    a fighter alone is in both, and is named once).
 namespace {
 struct MatchResult
 {
@@ -520,7 +522,8 @@ void XSessionMatchWinner(uint8_t* base, int side)
         const uint32_t rec = GRead32(base, pm + 60 + 4 * uint32_t(s));
         if (!rec) continue;
         for (const uint32_t slot : { 640u, 4928u })
-            if (const uint8_t c = GRead8(base, rec + slot); c < 63) r.fighters[s].push_back(c);
+            if (const uint8_t c = GRead8(base, rec + slot); (c < 63 || added_fighters::SameEverywhere(c)) && (r.fighters[s].empty() || r.fighters[s][0] != c))
+                r.fighters[s].push_back(c);
     }
     const int stage = lounge::MatchStage() >= 0 ? lounge::MatchStage() : RollbackLastStage();
     r.stage = stage >= 0 && stage < 255 ? stage : -1;

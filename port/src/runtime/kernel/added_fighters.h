@@ -18,6 +18,7 @@ void Roster(const std::vector<Owned>* common);
 size_t RosterCount(size_t* installed);
 uint32_t Rules();         // one more whenever a change in the port changes what happens in an added fighter's fight
 bool Selectable(uint8_t* base, uint32_t id);
+bool SameEverywhere(uint32_t id);      // an installed fighter's id, from a list whose ids are the same on every PC (the server's match results)
 // While the select screen shows: the grid cells {column, row} of the fighters the room's roster leaves out (drawn dim by
 // fight_overlay.cpp), whether the grid has its fourth row, and a number that changes with them. Any thread.
 bool LeftOut(std::vector<std::pair<int, int>>& cells, bool& newRow, uint32_t& generation);      // false: an added fighter the room's roster leaves out
