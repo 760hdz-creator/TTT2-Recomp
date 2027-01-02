@@ -8,6 +8,10 @@
 namespace display_settings {
 
 enum Mode : int { Windowed = 0, Borderless = 1, Fullscreen = 2 };
+// A Steam Deck: Steam sets SteamDeck=1 for what it starts there, under Proton too. The first start on one (no
+// [Display] Mode in settings.ini yet) is BORDERLESS: its screen is the game's window, a window with a frame is not
+// for it. The player's own choice, once made, stays.
+bool OnSteamDeck();
 
 struct Resolution { uint32_t width, height; };
 

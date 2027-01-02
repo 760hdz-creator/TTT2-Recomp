@@ -39,6 +39,7 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [PAIR PLAY with a friend (beta)](#pair-play-with-a-friend)
 - [RecompLauncher](#recomplauncher)
 - [Linux (beta)](#linux-beta)
+- [Steam Deck (beta)](#steam-deck-beta)
 - [Controllers](#controllers)
 - [Ratings site](#ratings-site)
 - [Custom music (TEKKEN TUNES)](#custom-music-tekken-tunes)
@@ -261,6 +262,23 @@ Already have a `game` folder from the Windows installer (by default `C:\Program 
 - **Not on Linux yet:** the in-game updater (download new versions from Releases), Discord, the Fighting Lounge's courtyard view (the lounge uses its menu list) and PlayStation/keyboard button icons.
 - **It's a beta:** it has only been tested booting to the attract mode. Controllers, online matches and gameplay on real hardware are untested, so please [report](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Linux:%20) how it goes.
 - Building it yourself: see the Linux section of [BUILDING.md](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/src/branch/linux/BUILDING.md) (branch `linux`).
+
+<a id="steam-deck-beta"></a>
+## Steam Deck (beta)
+
+The Windows version runs on the Steam Deck through Proton: the installer, the launcher and the game. It is the current version with every feature, and it meets Windows players online. (The native [Linux](#linux-beta) build is older.)
+
+1. Switch to **Desktop Mode** and download `ttt2_setup.exe` from the [Releases](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/releases) page. Have your disc image and Title Update 3 on the Deck too.
+2. In Steam: **Add a Game > Add a Non-Steam Game**, pick `ttt2_setup.exe`. In its **Properties > Compatibility**, force **Proton Experimental** or GE-Proton.
+3. Start it from Steam and install. Your Deck's files are under drive `Z:` in the file window.
+4. Back in **Properties > Shortcut**, change **Target** to the launcher, and **Start In** to its folder:
+   `.../steamapps/compatdata/<number>/pfx/drive_c/Program Files/Tekken Tag Tournament 2/TTT2 Launcher.exe`
+   The `<number>` folder is the newest one in `compatdata`. Keep this one shortcut: another shortcut would get its own empty settings.
+5. Return to **Gaming Mode** and start it. Press **PLAY**.
+
+- On a Deck the game starts **borderless** the first time; change it in Options > Display Settings.
+- The Deck's buttons work as an Xbox controller. The launcher takes the controller too.
+- **It's a beta:** checked with GE-Proton on a PC (install, update, launcher, an arcade fight). **Not checked on a real Steam Deck:** speed, sound, the controls, online play. Please [report](https://git.8gramlabs.com/8gramlabs/TTT2-Recomp/issues/new?title=Steam%20Deck:%20) what you see.
 
 ## Controllers
 

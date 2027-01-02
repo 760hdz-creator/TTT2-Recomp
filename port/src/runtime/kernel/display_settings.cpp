@@ -141,6 +141,18 @@ int IndexOf(const std::vector<int>& list, int value)
     return 0;
 }
 
+bool OnSteamDeck()
+{
+    static const bool deck = [] {
+        char v[8] = {};
+        const DWORD n = GetEnvironmentVariableA("SteamDeck", v, sizeof(v));
+        const bool on = n == 1 && v[0] == '1';
+        if (on) std::fprintf(stderr, "[display] Steam Deck: the first start is borderless\n");
+        return on;
+    }();
+    return deck;
+}
+
 Graphics Clamped(Graphics g)
 {
     g.renderScale = std::clamp(g.renderScale, 0, int(RenderScales().size()) - 1);
@@ -161,7 +173,7 @@ void LoadLocked()
     g_loaded = true;
     const std::string ini = IniPath();
     const std::string fileNote = FileNote(ini);
-    g_mode = std::clamp<int>(GetPrivateProfileIntA("Display", "Mode", Windowed, ini.c_str()), Windowed, Fullscreen);
+    g_mode = std::clamp<int>(GetPrivateProfileIntA("Display", "Mode", OnSteamDeck() ? Borderless : Windowed, ini.c_str()), Windowed, Fullscreen);
     char res[32] = {};
     GetPrivateProfileStringA("Display", "Resolution", "1280x720", res, sizeof(res), ini.c_str());
     unsigned w = 0, h = 0;
