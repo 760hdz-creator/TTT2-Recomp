@@ -216,17 +216,31 @@ The Wii U version has Nintendo costumes. The launcher can add them from **your o
 
 The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 on Steam. No game files come with this project: everything is made on your PC, and it stays there. Never share the finished files.
 
-1. Close Steam. Open **Extras** in the launcher, then **TEKKEN 7 + 8 FIGHTERS**.
-2. Press **READ MY GAMES**. The launcher starts Steam and your games by itself, reads the fighters' moves and closes them again.
-3. Choose your fighters and add them.
+![The launcher's Extras tab: the TEKKEN 7 + 8 FIGHTERS page with the new fighters ticked](.github/assets/launcher-fighters.jpg)
 
-- **Your account stays offline meanwhile.** While your games are read, Windows blocks Steam and both games from the internet. The block is removed at the end, also after an error. After a crash or a power cut, the launcher removes it at its next start.
+**How to add them**
+
+1. Close Steam (Steam menu, Exit). Open the launcher, go to **EXTRAS**, then **TEKKEN 7 + 8 FIGHTERS**.
+2. Press **READ MY GAMES**. The launcher starts Steam, Tekken 8 and Tekken 7 by itself, reads the fighters' moves and closes them again. It takes about 3 minutes. Do not press anything in their windows.
+3. Tick your fighters. The page has four lists: **NEW FIGHTERS**, **TEKKEN 7 VERSIONS**, **TEKKEN 8 VERSIONS** and **ALL**. The number behind a name is its game. A `*` means that fighter is not tried yet.
+4. Add them. The launcher makes each fighter on your PC and puts it into the game. This takes a while for a large set.
+5. Press **PLAY**. New fighters have their own cell on the select screen. A Tekken 7 or Tekken 8 version is in its fighter's costume list (CHANGE COSTUME), marked **7** or **8**.
+
+Later, **CHANGE THE SET** adds or takes out fighters, **READ AGAIN** reads your games once more (after you bought a DLC fighter, for example), and **REMOVE THEM** puts the original files back. Nintendo costumes stay.
+
+- **Your account stays offline meanwhile.** While your games are read, Windows blocks Steam and both games from the internet, and asks for your permission to do so. The block is removed at the end, also after an error. After a crash or a power cut, the launcher removes it at its next start.
 - **You only get fighters you own.** Fighters sold as DLC need their DLC.
-- **All of them fit into the select screen.** New fighters get their own cell. The Tekken 7 and Tekken 8 versions of TTT2's own fighters are in their fighter's costume list, marked **7** and **8**.
 - **They bring their own costumes, moves, weapons and voices.** A version has its fighter's costumes of that game. Customize and the item shop take the added fighters too.
 - **It is a beta:** some props and move effects of Tekken 8 fighters are still missing, and a few costumes have faults.
-- **Online (ULTIMATE ONLINE):** players with different sets can meet. A room compares the players' added fighters by itself and plays with the ones all of them have. The others rest for that room: the cursor passes them, and a note says how many can be picked. Nothing is removed, and no trip to the launcher is needed. A fighter you do not have cannot be sent to you: converted game files are never shared.
-- **REMOVE THEM** puts the original files back. Nintendo costumes stay.
+
+**How online works with them**
+
+- **Added fighters are played in ONLINE MODE > ULTIMATE ONLINE.** The row is there once you have added fighters. Only players who have added fighters see its rooms.
+- **Players with different sets can meet there.** A room compares the players' added fighters by itself and plays with the ones **all** of them have.
+- **The others rest for that room.** They are dimmed on the select screen, the cursor passes them, and a note says how many can be picked. Nothing is removed, and no trip to the launcher is needed. In the next room they are back.
+- **A fighter you do not have cannot be sent to you.** Converted game files are never shared: to play a fighter against a friend, both of you add it from your own games.
+- **After an update the launcher may say the fighters were added by an older version.** Press **UPDATE THEM** (about a minute). Online needs that.
+- **Ranked Match, Player Match and the Fighting Lounge stay as they are:** TTT2's own fighters only, and you meet everyone there, also players without added fighters or on an older version.
 
 The character converter comes from [Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher) by **Petexy / Linexy** (MIT License). Ours, by 8gram Labs, on top of it: reading the Xbox 360 game (no Wii U copy needed), the Tekken 7 and Tekken 8 versions of TTT2's own fighters with one shared wardrobe, the item shop (Customize) for added fighters, weapons and objects in moves, online rooms between players with different sets, and a faster conversion (a Tekken 8 fighter in about two thirds of the time, the same files to the last byte). See [Credits](#credits).
 
