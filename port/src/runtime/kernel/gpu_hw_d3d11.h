@@ -588,6 +588,7 @@ inline D3D11_SAMPLER_DESC SamplerDesc(const uint32_t info[4], uint32_t mip = 0, 
 class Backend
 {
     struct ColorSurface;
+    struct Resolved;
     // "<path> (<file version>)" of a loaded DLL, plus a note when it is not the one in the Windows
     // system directory (a replacement such as DXVK placed next to the exe). version.dll is loaded
     // from System32 here rather than linked: a static VERSION.dll import is resolved next to the
@@ -899,6 +900,101 @@ public:
     struct VsEntry { ComPtr<ID3D11VertexShader> vs; VsTranslation t; bool failed = false; };
 
     static constexpr uint32_t kSceneColor = 0x530, kSceneDepth = 0x260;     // the fight's scene, 1280x720
+    // ---- COLOR GRADING (Graphics Settings; display_settings::Graphics::colorGrade): a look of our own for the
+    // stages, asked for in forge #23 after Tekken Revolution's warmer stages (no file of that game is used). The
+    // scene's resolve is graded, before the game's glare / depth of field / tone pass read it and long before the
+    // HUD is drawn on the front buffer: the stage and the fighters change, the bars and the text do not.
+    //   1 WARM   warmer light in the middle and bright tones, blue skies towards turquoise, more contrast and colour
+    //   2 VIVID  more contrast and colour, no tint
+    // TTT2_COLOR_GRADE=<n> forces one; =<path> reads the number from that file while the game runs (tests).
+    bool sceneDrawn_ = false;               // geometry went into the scene since its last graded resolve
+    ComPtr<ID3D11PixelShader> gradePs_[3];
+    ComPtr<ID3D11Texture2D> gradeTex_;
+    ComPtr<ID3D11ShaderResourceView> gradeSrv_;
+    int ColorGrade() const
+    {
+        static const char* const env = std::getenv("TTT2_COLOR_GRADE");
+        if (!env || !*env) return std::clamp(gfx_.colorGrade, 0, 2);
+        if (env[0] >= '0' && env[0] <= '9' && !env[1]) return std::clamp(env[0] - '0', 0, 2);
+        // TEST ONLY: a file holding the number, read every 200 ms (the same moment in every look)
+        static int value = 0;
+        static auto last = std::chrono::steady_clock::time_point{};
+        if (const auto now = std::chrono::steady_clock::now(); now - last > std::chrono::milliseconds(200))
+        {
+            last = now;
+            if (FILE* f = std::fopen(env, "rb")) { const int c = std::fgetc(f); std::fclose(f); if (c >= '0' && c <= '9') value = c - '0'; }
+        }
+        return std::clamp(value, 0, 2);
+    }
+    void GradeScene(Resolved& r, int grade)
+    {
+        if (!r.tex || !r.rtv) return;
+        D3D11_TEXTURE2D_DESC d{};
+        r.tex->GetDesc(&d);
+        if (d.SampleDesc.Count != 1) return;
+        D3D11_TEXTURE2D_DESC have{};
+        if (gradeTex_) gradeTex_->GetDesc(&have);
+        if (!gradeTex_ || have.Width != d.Width || have.Height != d.Height || have.Format != d.Format)
+        {
+            D3D11_TEXTURE2D_DESC t = d;
+            t.MipLevels = 1; t.ArraySize = 1; t.Usage = D3D11_USAGE_DEFAULT; t.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            t.CPUAccessFlags = 0; t.MiscFlags = 0;
+            gradeTex_.Reset(); gradeSrv_.Reset();
+            if (FAILED(device_->CreateTexture2D(&t, nullptr, &gradeTex_)) ||
+                FAILED(device_->CreateShaderResourceView(gradeTex_.Get(), nullptr, &gradeSrv_))) { gradeTex_.Reset(); gradeSrv_.Reset(); return; }
+        }
+        ComPtr<ID3D11PixelShader>& ps = gradePs_[grade];
+        if (!ps)
+        {
+            BlitVs();
+            // warm, colour, contrast, turquoise
+            const char* k = grade == 1 ? "float4(1.0, 0.10, 0.16, 0.35)" : "float4(0.0, 0.22, 0.24, 0.0)";
+            const std::string src = std::string(
+                "Texture2D<float4> src : register(t0);\n"
+                "static const float4 k = ") + k + ";\n"
+                "float4 main(float4 pos : SV_Position) : SV_Target {\n"
+                "  float4 c = src.Load(int3(int2(pos.xy), 0));\n"
+                "  float3 x = saturate(c.rgb);\n"
+                // blue that leads red and green (a sky, water): towards turquoise
+                "  float lead = saturate(x.b - max(x.r, x.g * 0.92));\n"
+                "  x.g += k.w * lead * 0.55; x.b -= k.w * lead * 0.10; x.r -= k.w * lead * 0.12;\n"
+                // warm light: the middle and bright tones, the shadows stay as they are; blue-led pixels are left out
+                "  float l = dot(x, float3(0.299, 0.587, 0.114));\n"
+                "  float lit = smoothstep(0.08, 0.65, l) * (1 - saturate(lead * 6)) * k.x;\n"
+                "  x *= lerp(float3(1, 1, 1), float3(1.045, 1.005, 0.925), lit);\n"
+                // colour: more for the pale ones than for those already strong
+                "  l = dot(x, float3(0.299, 0.587, 0.114));\n"
+                "  float strong = max(x.r, max(x.g, x.b)) - min(x.r, min(x.g, x.b));\n"
+                "  x = l + (x - l) * (1 + k.y * (1.35 - strong));\n"
+                // contrast: an S curve about the middle
+                "  x = saturate(x);\n"
+                "  x = lerp(x, x * x * (3 - 2 * x), k.z);\n"
+                "  return float4(x, c.a); }\n";
+            auto code = Compile(src, "ps_5_0", "ttt2 colour grade ps");
+            Check(device_->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &ps), "CreateGradePs");
+        }
+        pipe_.valid = false;
+        ID3D11ShaderResourceView* nulls[32] = {};
+        context_->PSSetShaderResources(0, 32, nulls);
+        context_->CopyResource(gradeTex_.Get(), r.tex.Get());
+        ID3D11RenderTargetView* rtv = r.rtv.Get();
+        context_->OMSetRenderTargets(1, &rtv, nullptr);
+        context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+        context_->OMSetDepthStencilState(nullptr, 0);
+        D3D11_VIEWPORT vp{ 0, 0, float(d.Width), float(d.Height), 0, 1 };
+        context_->RSSetViewports(1, &vp);
+        context_->RSSetState(raster_.Get());
+        D3D11_RECT sc{ 0, 0, LONG(d.Width), LONG(d.Height) };
+        context_->RSSetScissorRects(1, &sc);
+        context_->IASetInputLayout(nullptr);
+        context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context_->VSSetShader(blitVs_.Get(), nullptr, 0);
+        context_->PSSetShader(ps.Get(), nullptr, 0);
+        ID3D11ShaderResourceView* v = gradeSrv_.Get();
+        context_->PSSetShaderResources(0, 1, &v);
+        context_->Draw(3, 0);
+        context_->PSSetShaderResources(0, 1, nulls);
+    }
     bool sceneDue_ = false;                                                 // things of our own belong in it (scene_view.h)
     float sceneView_[16] = {};
     bool sceneFarFirst_ = false;
@@ -1515,6 +1611,7 @@ cbuffer WarpLook : register(b2) { float4 look; float4 lookScale; };
                            UINT indexCount, UINT firstIndex, INT baseVertex, float reachX, float reachY)
     {
         if (fighter_look::g_active.load(std::memory_order_relaxed) && st.zEnable && !WarpLook(regs, psCode, ps)) return;     // vanished
+        if (st.colorBase == kSceneColor && st.zEnable && st.writeMask) sceneDrawn_ = true;     // (COLOR GRADING)
         // The mushroom and the hitboxes: a draw into the fight's scene brings the frame's own view matrix.
         if ((mushroom::On() || hitboxes::On()) && st.colorBase == kSceneColor && st.depthBase == kSceneDepth && st.zEnable && st.writeMask && !sceneDue_)
             if ((sceneDue_ = scene_view::Match(regs + 0x4000, sceneView_)))
@@ -1907,6 +2004,13 @@ cbuffer WarpLook : register(b2) { float4 look; float4 lookScale; };
         r.cpuCoherent = false;
         r.swapRB = swapRB;          // copy_dest_swap: the guest bytes hold red/blue exchanged
         DropTexturesOverlapping(dest, r.size);
+        // COLOR GRADING: the scene as drawn, on its way to the game's post effects (its first resolve after the
+        // geometry; the filters' own passes through the same surface come later and are left alone).
+        if (!depth && !rg16f && colorBase == kSceneColor && sceneDrawn_)
+        {
+            sceneDrawn_ = false;
+            if (const int grade = ColorGrade()) GradeScene(r, grade);
+        }
         slowMark();
         static const bool writeback = [] { const char* e = std::getenv("TTT2_GPU_HW_WRITEBACK"); return e && std::strcmp(e, "1") == 0; }();
         // Tiny resolves are CPU readbacks (the game's auto exposure reads its 32x1 average-colour

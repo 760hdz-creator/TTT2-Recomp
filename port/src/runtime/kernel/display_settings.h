@@ -182,6 +182,7 @@ struct Graphics
     bool bloom = true;          // the game's glare around bright light (post_dof.cpp)
     bool lightShafts = true;    // the game's sun shafts (post_dof.cpp)
     bool weather = true;        // the stages' particle emitters, falling rain among them (stage_fx.cpp)
+    int colorGrade = 0;         // 0 ORIGINAL, 1 WARM, 2 VIVID: our own grade of the fight's scene, under the HUD (gpu_hw_d3d11.h GradeScene)
 };
 const std::vector<int>& RenderScales();      // percent: 100 125 150 200
 const std::vector<int>& Anisotropies();      // 1 (off) 2 4 8 16

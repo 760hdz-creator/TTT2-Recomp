@@ -26,6 +26,7 @@
 //   AntiAliasing=0|1|2 (FXAA=0|1 before it)  Anisotropy=1|2|4|8|16  Sharpen=0..3
 //   Shadows=0|1  Brightness=0..10  FpsCounter=0|1  NetOverlay=0|1  ComboCounter=0|1  WetLook=0..100
 //   DepthOfField=0|1  Bloom=0|1  LightShafts=0|1  Weather=0|1   (the game's own effects drawn / not)
+//   ColorGrading=0|1|2   (ORIGINAL, WARM, VIVID: the fight's scene graded, the HUD not)
 //   [Online]
 //   Netcode=0..3          (STANDARD, PRIORITIZE RESPONSE, PRIORITIZE GRAPHICS, CUSTOM)
 //   CustomDelay=1..6      (CUSTOM's input delay, frames)
@@ -150,6 +151,7 @@ Graphics Clamped(Graphics g)
     g.sharpen = std::clamp(g.sharpen, 0, 3);
     g.brightness = std::clamp(g.brightness, 0, 10);
     g.wetLook = std::clamp(g.wetLook, 0, 100);
+    g.colorGrade = std::clamp(g.colorGrade, 0, 2);
     return g;
 }
 
@@ -217,6 +219,7 @@ void LoadLocked()
     g.bloom = GetPrivateProfileIntA("Graphics", "Bloom", d.bloom, ini.c_str()) != 0;
     g.lightShafts = GetPrivateProfileIntA("Graphics", "LightShafts", d.lightShafts, ini.c_str()) != 0;
     g.weather = GetPrivateProfileIntA("Graphics", "Weather", d.weather, ini.c_str()) != 0;
+    g.colorGrade = std::clamp(int(GetPrivateProfileIntA("Graphics", "ColorGrading", d.colorGrade, ini.c_str())), 0, 2);
     g = Clamped(g);
     const int lowLatencyTest16 = GetPrivateProfileIntA("Display", "LowLatency", LowLatencyOff, ini.c_str()) == LowLatencyOn ? LowLatencyOn : LowLatencyOff;
     g_lowLatency = std::clamp<int>(GetPrivateProfileIntA("Display", "LowLatencyMode", lowLatencyTest16, ini.c_str()), LowLatencyAuto, LowLatencyOff);
@@ -310,6 +313,7 @@ void SaveLocked()
     put("Bloom", g.bloom);
     put("LightShafts", g.lightShafts);
     put("Weather", g.weather);
+    put("ColorGrading", g.colorGrade);
     auto putVoice = [&](const char* key, int v) {
         std::snprintf(value, sizeof(value), "%d", v);
         WritePrivateProfileStringA("Voice", key, value, ini.c_str());
@@ -505,7 +509,7 @@ void SetGraphics(const Graphics& wanted)
     if (g.vsync == o.vsync && g.renderScale == o.renderScale && g.upscaler == o.upscaler && g.fsrMode == o.fsrMode &&
         g.antiAliasing == o.antiAliasing && g.anisotropy == o.anisotropy && g.sharpen == o.sharpen &&
         g.shadows == o.shadows && g.brightness == o.brightness && g.wetLook == o.wetLook && g.fpsCounter == o.fpsCounter && g.netOverlay == o.netOverlay && g.comboCounter == o.comboCounter && g.depthOfField == o.depthOfField &&
-        g.bloom == o.bloom && g.lightShafts == o.lightShafts && g.weather == o.weather)
+        g.bloom == o.bloom && g.lightShafts == o.lightShafts && g.weather == o.weather && g.colorGrade == o.colorGrade)
         return;
     g_graphics = g;
     MirrorLocked();
