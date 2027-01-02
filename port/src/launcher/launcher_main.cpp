@@ -256,9 +256,10 @@ public:
         if (p == L"confirm" || p == L"steam") ask_ = p == L"confirm" ? AskRemove : AskSteam;
         if (p == L"working") { busy_ = true; s_->percent = 62; strcpy_s(s_->what, "Converting the costumes"); }
         if (p == L"error") Say(L"This is not Tekken Tag Tournament 2: Wii U Edition.", true);
-        if (p == L"update" || p == L"toast" || p == L"loading") { up_.state = p == L"loading" ? updater::State::Downloading : updater::State::Available; up_.latest = "0.2.29"; up_.percent = 43; }
+        if (p == L"update" || p == L"toast" || p == L"loading") { up_.state = p == L"loading" ? updater::State::Downloading : updater::State::Available; up_.latest = "0.2.30"; up_.percent = 43; }
         if (p == L"toast") card_ = 12;
-        notes_ = { { "0.2.29", "- **Fighters from Tekken 7 and Tekken 8 (beta).** Added from your own copies on Steam.\n- **Practice frame data, combo counter, online overlay.**\n- **Color grading:** new looks for the stages." },
+        notes_ = { { "0.2.30", "- **Fixed: the launcher did not list the Tekken 7 and Tekken 8 versions.** Add your fighters again after this update.\n- **Fixed: torn frames in the game's videos.**" },
+                   { "0.2.29", "- **Fighters from Tekken 7 and Tekken 8 (beta).** Added from your own copies on Steam.\n- **Practice frame data, combo counter, online overlay.**\n- **Color grading:** new looks for the stages." },
                    { "0.2.28", "- **Fixed: the launcher and the installer looked broken under Proton and Wine.**\n- **The desktop icon opens the launcher.** Press PLAY there to start the game." },
                    { "0.2.27", "- **New launcher and installer.** Mouse, keyboard and controller.\n- **Nintendo costumes from the Wii U version.** Offline and online.\n- **Free camera in offline fights.** Press F8, or both sticks in." } };
     }

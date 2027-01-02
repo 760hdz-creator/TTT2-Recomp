@@ -394,6 +394,17 @@ public:
     // Highest write sequence on any page of the range (Sync it first). p109: whole 64-page blocks (256 KB) by their
     // own highest sequence - exact, as every page write sets its block's too (sequences only grow); a texture bind
     // looked at every page of the texture (a 2 MB one: 512).
+    // Lowest write sequence on the pages that lie wholly inside the range (Sync it first): above a texture's own
+    // sequence only when every one of them was written since (VIDEO PLANES, FindTexture).
+    uint32_t Oldest(uint32_t start, uint32_t size) const
+    {
+        if (pageSeq_.empty() || !size) return 0;
+        const uint64_t p = (uint64_t(start) + 4095) >> 12, e = std::min<uint64_t>((uint64_t(start) + size) >> 12, pageSeq_.size());
+        if (p >= e) return 0;
+        uint32_t oldest = ~0u;
+        for (uint64_t q = p; q < e; ++q) oldest = std::min(oldest, pageSeq_[q]);
+        return oldest;
+    }
     uint32_t Newest(uint32_t start, uint32_t size) const
     {
         if (pageSeq_.empty() || !size) return 0;
@@ -4113,6 +4124,7 @@ private:
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
         bool promptFont = false;           // the menu font or controller atlas: redrawn for the controller
         uint32_t promptGeneration = 0;     // button_prompts::Generation() it was painted for
+        uint32_t held = 0;                 // draws its newer bytes waited for a whole frame (VIDEO PLANES)
     };
     // p107: memoKind - 0: from the fetch constant alone (fallback), 1: guest texture bytes (the ranges), 2: resolved data.
     struct Bound { ID3D11ShaderResourceView* srv; uint32_t swizzle, mode, width, height; float scaleX, scaleY; uint32_t slices = 1, levels = 1;
@@ -6854,6 +6866,23 @@ private:
         if (CensusOn()) CensusTexture(t, resolveBytes ? CensusResolveBytes : CensusUpload);
         if (MipCensusOn() && !array) MipCensus(t);
         auto it = textures_.find(key);
+        // VIDEO PLANES (GitHub #9, torn frames in the game's videos): the movie player's decoder writes each new frame
+        // over the one on screen, top to bottom, on a thread of its own, and the player draws from those same three
+        // textures every frame. MEASURED 2027-01-02 (intro video, 240 consecutive frames, lab): a quarter of the frames
+        // had the next frame's rows on top and the shown frame's below - the copy made while the decoder was at work.
+        // So a large one-byte texture written since its copy is copied again only when ALL its pages were written
+        // since: a whole frame. Until then the copy on the card stays (at most kVideoHolds draws, so a texture the
+        // game really changes in part is never stuck). TTT2_VIDEO_HOLD=0: copies at once, as before.
+        if (it != textures_.end() && t.format == FMT_8 && levels == 1 && !array && bytes >= 128 * 1024 && VideoHoldOn() &&
+            dirty_.Newest(t.base, bytes) > it->second.seq && dirty_.Oldest(t.base, uint32_t(bytes)) <= it->second.seq &&
+            it->second.held < kVideoHolds && !it->second.promptFont)
+        {
+            CachedTexture& c = it->second;
+            ++c.held;
+            return { c.srv.Get(), c.genericSwizzled ? 0x688u : t.swizzle, c.mode, t.width, t.height,
+                     float(t.width) / float(c.allocW), float(t.height) / float(c.allocH), slices, c.levels,
+                     uint8_t(resolveBytes ? 2 : 1), t.base, bytes, mipStart, mipSize };
+        }
         if (it != textures_.end() && dirty_.Newest(t.base, bytes) <= it->second.seq &&
             !(it->second.promptFont && it->second.promptGeneration != button_prompts::Generation()) &&
             (!mipSize || dirty_.Newest(mipStart, mipSize) <= it->second.seq))
@@ -6887,6 +6916,7 @@ private:
             if (mipSize) PoisonScan("texture-mips", mipStart, uint32_t(mipSize), (uint64_t(t.format) << 32) | (t.width | (t.height << 16)), t.pitch);
         }
         UploadTexture(t, c, slices, array, levels);
+        c.held = 0;
         FlashNote({ 'U', t.base, t.format, t.width | (t.height << 16), levels, slices, t.tiled ? 1u : 0u, c.srv.Get(), nullptr });   // TEST ONLY (p_diag31)
         DiagTexUpload(t, slices, levels, uint64_t(bytes), diagAgain, diagT0);
         c.rangeStart = t.base; c.rangeSize = bytes; c.mipStart = mipStart; c.mipSize = mipSize; c.seq = dirty_.Current();
@@ -6896,6 +6926,12 @@ private:
                  uint8_t(resolveBytes ? 2 : 1), t.base, bytes, mipStart, mipSize };
     }
 
+    static constexpr uint32_t kVideoHolds = 4;
+    static bool VideoHoldOn()
+    {
+        static const bool on = [] { const char* e = std::getenv("TTT2_VIDEO_HOLD"); return !(e && *e == '0'); }();
+        return on;
+    }
     // TEST ONLY (TTT2_DIAG_TEXLOG=1): one line per texture upload - new or a rewritten cached one, format, size, cost.
     static void DiagTexUpload(const Texture& t, uint32_t slices, uint32_t levels, uint64_t bytes, bool again, LARGE_INTEGER t0)
     {

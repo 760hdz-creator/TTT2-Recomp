@@ -31,6 +31,20 @@ PROBE="port/build-o1/setup/ttt2_setup_probe.exe"
 RLZIP="TTT2-Recomp-$VERSION-Windows-x64.zip"
 
 grep -q "set(TTT2_VERSION \"$VERSION\")" port/CMakeLists.txt || { echo "TTT2_VERSION in port/CMakeLists.txt is not $VERSION"; exit 1; }
+# The installer carries port/tools/fighters/native/importer.zip, made by hand (bundle.py --zip). 0.2.29 went out with an
+# old one: every file of tools/fighters must be in it as it is in the tree.
+python - <<'CHECK' || { echo "importer.zip is not made from this tree: run port/tools/fighters/bundle.py --zip, then build the installer again"; exit 1; }
+import zipfile, os, sys
+z = zipfile.ZipFile('port/tools/fighters/native/importer.zip'); names = set(z.namelist()); root = 'port/tools/fighters'; bad = []
+for d, _, files in os.walk(root):
+    if '__pycache__' in d or os.sep + 'native' in d or d.replace(os.sep, '/').endswith('/native'): continue
+    for f in files:
+        if f == 'bundle.py' or f.endswith('.pyc'): continue
+        rel = 'tools/fighters/' + os.path.relpath(os.path.join(d, f), root).replace(os.sep, '/')
+        if rel not in names or z.read(rel).replace(b'\r\n', b'\n') != open(os.path.join(d, f), 'rb').read().replace(b'\r\n', b'\n'): bad.append(rel)
+if bad: print('stale or missing in importer.zip:', *bad[:8]); sys.exit(1)
+sys.exit(0 if os.path.getmtime('port/build-o1/setup/ttt2_setup.exe') >= os.path.getmtime('port/tools/fighters/native/importer.zip') else print('ttt2_setup.exe is older than importer.zip') or 1)
+CHECK
 [ "$(head -c2 "$EXE")" = "MZ" ] || { echo "$EXE missing or not an exe"; exit 1; }
 [ "$(head -c2 "$PROBE")" = "MZ" ] || { echo "$PROBE missing or not an exe"; exit 1; }
 

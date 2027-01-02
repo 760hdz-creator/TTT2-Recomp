@@ -25,6 +25,9 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 <a id="new-in-0229"></a>
 **New in 0.2.29**
 
+> [!IMPORTANT]
+> **Hotfix 0.2.30:** the 0.2.29 installer carried an older fighter importer, so the launcher did not list the Tekken 7 and Tekken 8 versions. Update to 0.2.30, then add your fighters again in the launcher. See [What's new in 0.2.30](#whats-new-in-0230-hotfix).
+
 ![The select screen with the added fighters: a fourth row and more cells on both sides](.github/assets/fighters-roster.jpg)
 
 *[Fighters from your own Tekken 7 and Tekken 8](#added-fighters) on the select screen.*
@@ -381,6 +384,14 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+<a id="whats-new-in-0230-hotfix"></a>
+## What's new in 0.2.30 (hotfix)
+
+- **Fixed: the launcher did not list the Tekken 7 and Tekken 8 versions of TTT2's fighters.** The 0.2.29 installer carried an older fighter importer by mistake. It had the new fighters only, and it lacked the later fixes (voices of the returning Tekken 7 fighters, Kazuya 8's wings, Jin 8's neck, Akuma's robe and others). 0.2.30 carries the right one.
+- **If you added fighters with 0.2.29:** open **EXTRAS > TEKKEN 7 + 8 FIGHTERS** after the update and add them again (**CHANGE THE SET**, or **UPDATE THEM** when the launcher offers it), so that they are made by the new importer. Online needs both players on the same one.
+- **Fixed: torn frames in the game's videos** (the intro and the other movies). It was not V-Sync: the picture was sometimes copied while the video player was still writing it.
+- Online play stays compatible: 0.2.30 meets 0.2.12 to 0.2.29 players. The native Linux build stays 0.2.17.1.
 
 ## What's new in 0.2.29
 
