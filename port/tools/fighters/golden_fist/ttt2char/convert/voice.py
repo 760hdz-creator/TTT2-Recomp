@@ -93,18 +93,28 @@ def voice_list(rpx, donor):
 class Clips:
     """The Tekken 7 fighter's clips by kind: {(category, size): [(event name, rate, int16 [channels, samples])]}."""
 
-    def __init__(self, paks, code, prefix):
+    def __init__(self, paks, code, prefix, voice_code=None):
         self.bank = WwiseBank(paks.read(VOICE_BANK % code.upper()))
         self.kinds = {}
-        c = code.lower()
-        # the fighters' banks spell their events two ways: kzm_atk_s01, kzm_ko01 / elz_atck_s_01, elz_dmg_ko_01
-        for cat, spellings in (('atk', ('atk', 'atck')), ('dmg', ('dmg',))):
+        # (voice_code: the code in the events' names where it is not the fighter's: Lili's are _s_mon_.., Zafina's qat_..)
+        c = (voice_code or code).lower()
+        # the fighters' banks spell their events many ways. New fighters: kzm_atk_s01, kzm_ko01 / elz_atck_s_01,
+        # elz_dmg_ko_01. Those Tekken 7 has from earlier games have `_s_` before them, and some no sizes: _s_jul_atck_m03,
+        # _s_jul_dmg_ko01, _s_jul_org_07 / _s_jin_atk01, _s_jin_dmg01, _s_jin_die01 / _s_pau_atck_01 / asa_attack_01,
+        # asa_damage_01 / fat_atck_l01_01. Only the first spellings were looked for: 30 of those fighters had two shouts or none, and
+        # fought silent (Julia). A kind without sizes is the medium one's (pick()'s first fallback; kiai()'s order holds)
+        leads = ('', '_s_')
+        for cat, spellings in (('atk', ('atk', 'atck', 'attack')), ('dmg', ('dmg', 'damage'))):
             for size in 'sml':
-                self._collect((cat, size), ['%s_%s_%s%s%02d' % (c, word, size, sep, k) for word in spellings
-                                            for sep in ('', '_') for k in range(1, 21)])
-        self._collect(('ko', None), ['%s_%s%02d' % (c, word, k) for word in ('ko', 'ko_', 'dmg_ko_')
-                                     for k in range(1, 11)])
-        self._collect(('org', None), ['%s_org%s%02d' % (c, sep, k) for sep in ('', '_') for k in range(1, 21)])
+                self._collect((cat, size), ['%s%s_%s_%s%s%02d' % (lead, c, word, size, sep, k) for lead in leads
+                                            for word in spellings for sep in ('', '_') for k in range(1, 41)])
+            if not any((cat, size) in self.kinds for size in 'sml'):
+                self._collect((cat, 'm'), ['%s%s_%s%s%02d' % (lead, c, word, sep, k) for lead in leads
+                                           for word in spellings for sep in ('', '_') for k in range(1, 41)])
+        self._collect(('ko', None), ['%s%s_%s%02d' % (lead, c, word, k) for lead in leads
+                                     for word in ('ko', 'ko_', 'dmg_ko', 'dmg_ko_', 'die', 'die_') for k in range(1, 11)])
+        self._collect(('org', None), ['%s%s_org%s%02d' % (lead, c, sep, k) for lead in leads for sep in ('', '_')
+                                      for k in range(1, 41)])
         self._collect(('intro', None), ['%s_s%02d' % (prefix, k) for k in range(0, 20)])
         self._collect(('win', None), ['%s_w%02d' % (prefix, k) for k in range(0, 20)])
         try:
@@ -120,7 +130,8 @@ class Clips:
 
     def _collect(self, kind, names):
         out = []
-        for n in names:
+        # (a name can end in its take's number: fat_atck_l01_01 is Bob's, qat_ko_01_05 Zafina's)
+        for n in [n + take for n in names for take in [''] + ['_%02d' % t for t in range(1, 21)]]:
             if not self.bank.has_event(n):
                 continue
             media = self.bank.event_media(n)

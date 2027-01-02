@@ -122,6 +122,11 @@ FIXES = {                       # {name: {field: value}}; a dict's entries are a
         'REST_SUMMONS': (2,), 'HANDS': 4,
         # (his mask and shell are called skin, but take none of the colours a person's does)
         'MATERIALS': {'MI_CH_yos_skin_%s' % part: ('cloth', True, False) for part in ('face', 'neck', 'body')}},
+    # the code in their Tekken 7 voice events' names is not the fighter's (convert/voice.py Clips: _s_mon_atck_s01 is
+    # Lili's short shout 1): found by trying every code against the events' ids
+    'armorking7': {'VOICE_CODE': 'amk'}, 'bob7': {'VOICE_CODE': 'fat'}, 'miguel7': {'VOICE_CODE': 'mat'}, 'dragunov7': {'VOICE_CODE': 'col'}, 'feng7': {'VOICE_CODE': 'tai'},
+    'leo7': {'VOICE_CODE': 'uni'}, 'lili7': {'VOICE_CODE': 'mon'}, 'xiaoyu7': {'VOICE_CODE': 'lin'},
+    'zafina7': {'VOICE_CODE': 'qat'},
     # Julia of Tekken 7: the two braids of her old costume's hair (1p_old) are chains of six bones Tekken 7 swings, modelled
     # straight out behind her head (52 cm): unswung they stood out level. Posed hanging down her back, and swinging.
     'julia7': {'CHAINS': [('har', 'Hair_jul_1p_old_OPT%03d' % n,

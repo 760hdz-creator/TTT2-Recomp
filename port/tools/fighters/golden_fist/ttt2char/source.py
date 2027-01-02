@@ -113,7 +113,7 @@ class Tekken7Source:
 
     def clips(self, d):
         from .convert import voice
-        return voice.Clips(self.paks, d.TEKKEN7_CODE, d.VOICE_PREFIX)
+        return voice.Clips(self.paks, d.TEKKEN7_CODE, d.VOICE_PREFIX, getattr(d, 'VOICE_CODE', None))
 
     # (Tekken 7's subtitle files are inside its moveset archive, read by the running game: tekken7/subtitles.py
     # gives what was saved of them; Tekken 7's language codes for the subtitle languages)
