@@ -32,18 +32,19 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 
 *[Fighters from your own Tekken 7 and Tekken 8](#added-fighters) on the select screen.*
 
+![Practice with two added fighters: both players' panels and the input history at the sides](.github/assets/practice-frame-data-8.jpg)
+
+*[Frame data](#frame-data) in Practice: damage, startup, frame advantage, recovery and the input history.*
+
 <table>
   <tr>
     <td><img src=".github/assets/fighters-akuma.jpg" alt="Akuma against Devil Jin"></td>
     <td><img src=".github/assets/fighters-julia7.jpg" alt="Julia of Tekken 7 against Devil Jin, a combo of three hits counted"></td>
-  </tr>
-  <tr>
     <td><img src=".github/assets/fighters-versions.jpg" alt="Jin's costume list: his TTT2 costumes, then his Tekken 7 and Tekken 8 versions marked 7 and 8"></td>
-    <td><img src=".github/assets/practice-frame-data-8.jpg" alt="Practice with two added fighters: both players' panels and the input history at the sides"></td>
   </tr>
 </table>
 
-*Akuma, and Julia in her Tekken 7 look. A fighter's Tekken 7 and Tekken 8 versions in the costume list. [Frame data](#frame-data) in Practice.*
+*Akuma, and Julia in her Tekken 7 look. A fighter's Tekken 7 and Tekken 8 versions in the costume list.*
 
 ![An online match between two added fighters: the overlay at the top, a combo of two hits counted at the left](.github/assets/online-overlay.jpg)
 
