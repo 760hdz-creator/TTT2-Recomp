@@ -32,8 +32,11 @@ Grass and lanterns. The grass of the garden beds (`tools/lounge_blender/generate
 blades, seeding grass and small flowers, and the "grass" texture set of `generate_textures.py`) and the stone and
 paper lanterns (`generate_architecture.py`) are computed by those scripts: original work, no outside file or picture.
 
-Motions. The avatars' idle, walk, run, sitting and the sixteen emotes are formulas in
-`port/src/runtime/kernel/lounge_anim.h`: original work, no motion data of the game or of anyone else.
+Motions. The avatars' standing, walk, run and sitting come from animations of Mesh2Motion
+(https://github.com/Mesh2Motion/mesh2motion-app), which are CC0 1.0 (public domain): `walk-relaxed`, `walk-female`, `sprint`,
+`run-female`, `idle-a`, `idle-listening` and `sitting-idle`. `port/tools/lounge_clips/bake_clips.mjs` turns them into the
+angles in `port/src/runtime/kernel/lounge_clips.h`. The sixteen emotes, the hot pool pose and the placing of the feet are
+formulas in `port/src/runtime/kernel/lounge_anim.h`: original work. No motion data of the game is used.
 
 Fighter models. The fighter avatars are built on each player's own PC from that player's installed copy of the
 game (`port/tools/lounge_re/avatars.py`) and stored under `%LOCALAPPDATA%\TTT2Recomp\lounge_avatars\`. No model,

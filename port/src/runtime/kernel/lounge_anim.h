@@ -1,6 +1,6 @@
 // Motion of a fighter avatar in the lounge: the skeleton's main joints turned by formulas of time (idle, walk, run,
-// sit, and the emotes of the emote wheel), blended by a small state that follows what the avatar does. No motion
-// data of the game is used.
+// sit, and the emotes of the emote wheel), blended by a small state that follows what the avatar does. The walk, the
+// run and the poses for standing and sitting are CC0 clips (lounge_clips.h). No motion data of the game is used.
 // Portable, no allocation; the renderer skins with the matrices Pose() fills.
 //
 // Avatar space: metres, X to the fighter's right, Y up, Z the way the fighter faces; the bind pose is a T pose
@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include "lounge_clips.h"
 #include "lounge_level.h"
 
 namespace lounge_anim {
@@ -84,6 +85,7 @@ struct State {
     float stride = 1;       // the step cycle's length against Cycle(move): a slow walk takes shorter steps
     float soak = 0;         // 0..1, with sit: sitting on a pool's floor, legs out ahead, arms along the rim (a mob)
     float time = 0;         // seconds, for breathing and the wave
+    bool female = false;    // the women's walk, run and stand (the renderer sets it from the fighter)
     // the floor's height above the avatar's own origin at z = -2, -1, 0, 1, 2 steps of kFloorStep along its facing
     float floor[FloorSamples] = {};
 };
@@ -201,9 +203,42 @@ struct Angles {
     float thumb[2] = {.4f, .4f};  // how much of the curl the thumb takes
     float point[2] = {0, 0};      // 0..1: the first finger stays straight
 };
+// The angles (degrees about X, Y, Z, as Euler() takes them) of a rotation.
+inline void EulerOf(const Mat& r, float out[3]) {
+    const float k = 57.29578f, sy = std::clamp(r.m[2], -1.0f, 1.0f);
+    out[1] = std::asin(sy) * k;
+    if (std::abs(sy) < .9999f) { out[0] = std::atan2(-r.m[6], r.m[10]) * k; out[2] = std::atan2(-r.m[1], r.m[0]) * k; }
+    else { out[0] = std::atan2(r.m[9], r.m[5]) * k; out[2] = 0; }
+}
+// One turn on its way to another, the short way: angle by angle a bent arm swings wide.
+inline void Toward(float (&into)[3], const float (&other)[3], float weight) {
+    if (weight <= 0) return;
+    if (weight >= 1) { std::copy(other, other + 3, into); return; }
+    float q[2][4];                                            // Rx * Ry * Rz as quaternions, w first
+    for (int i = 0; i < 2; ++i) {
+        const float (&a)[3] = i ? other : into;
+        constexpr float Half = 3.14159265f / 360;
+        const float cx = std::cos(a[0] * Half), sx = std::sin(a[0] * Half), cy = std::cos(a[1] * Half), sy = std::sin(a[1] * Half);
+        const float cz = std::cos(a[2] * Half), sz = std::sin(a[2] * Half);
+        q[i][0] = cx * cy * cz - sx * sy * sz; q[i][1] = sx * cy * cz + cx * sy * sz;
+        q[i][2] = cx * sy * cz - sx * cy * sz; q[i][3] = cx * cy * sz + sx * sy * cz;
+    }
+    const float dot = q[0][0] * q[1][0] + q[0][1] * q[1][1] + q[0][2] * q[1][2] + q[0][3] * q[1][3];
+    const float to = dot < 0 ? -weight : weight;
+    float v[4], size = 0;
+    for (int i = 0; i < 4; ++i) { v[i] = q[0][i] * (1 - weight) + q[1][i] * to; size += v[i] * v[i]; }
+    size = 2 / size;                                          // never 0: the two are at most half a turn apart
+    Mat m;
+    m.m[0] = 1 - size * (v[2] * v[2] + v[3] * v[3]); m.m[1] = size * (v[1] * v[2] - v[0] * v[3]); m.m[2] = size * (v[1] * v[3] + v[0] * v[2]);
+    m.m[4] = size * (v[1] * v[2] + v[0] * v[3]); m.m[5] = 1 - size * (v[1] * v[1] + v[3] * v[3]); m.m[6] = size * (v[2] * v[3] - v[0] * v[1]);
+    m.m[8] = size * (v[1] * v[3] - v[0] * v[2]); m.m[9] = size * (v[2] * v[3] + v[0] * v[1]); m.m[10] = 1 - size * (v[1] * v[1] + v[2] * v[2]);
+    EulerOf(m, into);
+}
 inline void Blend(Angles& into, const Angles& other, float weight) {
-    for (int j = 0; j < MainJoints; ++j)
-        for (int k = 0; k < 3; ++k) into.a[j][k] += (other.a[j][k] - into.a[j][k]) * weight;
+    for (int j = 0; j < MainJoints; ++j) {
+        if (j >= KataR && j <= TeL) Toward(into.a[j], other.a[j], weight);
+        else for (int k = 0; k < 3; ++k) into.a[j][k] += (other.a[j][k] - into.a[j][k]) * weight;
+    }
     into.rise += (other.rise - into.rise) * weight;
     into.hipX += (other.hipX - into.hipX) * weight; into.hipZ += (other.hipZ - into.hipZ) * weight;
     for (int i = 0; i < 2; ++i) {
@@ -234,56 +269,56 @@ inline Angles Idle(float t, float weight = 1) {
     p.a[Atama][1] = 5 * std::sin(t * .31f + 1) + 3 * std::sin(t * .13f); p.a[Atama][0] = 1.5f * std::sin(t * .53f); p.a[Atama][2] = -.5f * shift;
     return p;
 }
-// The body above the legs in a step cycle. The right foot lands at phase 0 and is behind half a cycle later; an
-// arm swings against the leg of its side.
-inline Angles Walk(float phase) {
+// The body above the legs in a step cycle, from a clip. The right foot lands at phase 0 and is behind half a cycle
+// later; an arm swings against the leg of its side.
+inline Angles Cycled(const lounge_clips::StepClip& clip, float phase, float curl) {
     Angles p;
-    const float s = std::cos(phase * 6.2831853f + .9f);       // + while the right leg is ahead
-    const float over = std::cos((phase - .28f) * 6.2831853f); // + while the right foot carries the body
-    // an arm bends more as it comes forward and hangs almost straight behind
-    Arms(p, 78, 3 - 23 * s, 3 + 23 * s, 16 + 16 * (std::max)(0.0f, -s), 16 + 16 * (std::max)(0.0f, s));
-    // The hips go a little way over the foot that stands and the hip of the swinging leg drops a little; the spine
-    // takes that tilt back out, so the shoulders and the head stay level (a chest that leans over the standing
-    // foot reads as a limp).
-    p.hipX = .010f * over;
-    p.a[Koshi][1] = -4 * s; p.a[Koshi][2] = 1.2f * over;
-    p.a[Mune1][0] = 3; p.a[Mune1][1] = 3 * s; p.a[Mune1][2] = -1.2f * over;
-    p.a[Mune2][1] = 4 * s;
-    p.a[SakoR][1] = 2 * s; p.a[SakoL][1] = 2 * s;
-    p.a[Kubi][1] = -3 * s;
-    p.a[Atama][1] = -3 * s; p.a[Atama][0] = -1;
-    p.curl[0] = p.curl[1] = 24;
+    const float at = (phase - std::floor(phase)) * lounge_clips::Frames;
+    const int from = int(at) % lounge_clips::Frames, to = (from + 1) % lounge_clips::Frames;
+    const float u = at - std::floor(at);
+    auto mix = [u](float a, float b) { return a + (b - a) * u; };
+    static_assert(lounge_clips::UpperJoints == MomoR);        // the legs are solved for the feet
+    for (int j = 0; j < lounge_clips::UpperJoints; ++j)
+        for (int k = 0; k < 3; ++k) p.a[j][k] = mix(clip.angles[from][j][k], clip.angles[to][j][k]);
+    p.hipX = mix(clip.hips[from][0], clip.hips[to][0]); p.rise = mix(clip.hips[from][1], clip.hips[to][1]);
+    p.curl[0] = p.curl[1] = curl;
     return p;
 }
-inline Angles Run(float phase) {
-    Angles p;
-    const float s = std::cos(phase * 6.2831853f + .9f);
-    const float over = std::cos((phase - .2f) * 6.2831853f);
-    // the arms drive: the elbow closes as the hand comes up in front and opens as it goes back past the hip
-    Arms(p, 74, -40 * s - 6, 40 * s - 6, 92 + 16 * (std::max)(0.0f, -s) - 22 * (std::max)(0.0f, s), 92 + 16 * (std::max)(0.0f, s) - 22 * (std::max)(0.0f, -s));
-    p.hipX = .006f * over;
-    p.a[Koshi][1] = -8 * s; p.a[Koshi][2] = 1 * over;
-    p.a[Mune1][0] = 13; p.a[Mune1][1] = 5 * s; p.a[Mune1][2] = -1 * over;
-    p.a[Mune2][0] = 3; p.a[Mune2][1] = 8 * s;
-    p.a[SakoR][1] = 6 * s; p.a[SakoL][1] = 6 * s;
-    p.a[Kubi][0] = -5; p.a[Kubi][1] = -5 * s;
-    p.a[Atama][0] = -7; p.a[Atama][1] = -5 * s;
-    p.curl[0] = p.curl[1] = 55;
+inline const lounge_clips::StepClip& WalkClip(bool female) { return female ? lounge_clips::kWalkFemale : lounge_clips::kWalk; }
+inline const lounge_clips::StepClip& RunClip(bool female) { return female ? lounge_clips::kRunFemale : lounge_clips::kRun; }
+// A pose that breathes, from a clip, for the first `joints` joints.
+inline void Looped(Angles& p, const lounge_clips::LoopClip& clip, float t, int joints) {
+    static_assert(lounge_clips::AllJoints == MainJoints);
+    const float turns = t / clip.seconds, at = (turns - std::floor(turns)) * lounge_clips::Frames;
+    const int from = int(at) % lounge_clips::Frames, to = (from + 1) % lounge_clips::Frames;
+    const float u = at - std::floor(at);
+    for (int j = 0; j < joints; ++j)
+        for (int k = 0; k < 3; ++k) p.a[j][k] = clip.angles[from][j][k] + (clip.angles[to][j][k] - clip.angles[from][j][k]) * u;
+}
+// Standing about: the clip's stance with the plain idle's slow looking around.
+inline Angles Stand(float t, bool female) {
+    const lounge_clips::LoopClip& clip = female ? lounge_clips::kIdleFemale : lounge_clips::kIdle;
+    Angles p = Idle(t);
+    const float chest = p.a[Mune2][1], neck = p.a[Kubi][1], head = p.a[Atama][1], nod = p.a[Atama][0];
+    Looped(p, clip, t, MainJoints);
+    p.a[Mune2][1] += chest; p.a[Kubi][1] += neck; p.a[Atama][1] += head; p.a[Atama][0] += nod;
+    p.hipX += clip.hipX; p.rise = clip.rise;
+    p.curl[0] = p.curl[1] = female ? 20.0f : 34.0f;
     return p;
 }
-// On a seat: a little slack in the back, the knees apart, one foot further out, the hands on the thighs. Now and
-// then the weight shifts and the head looks around.
-inline Angles Sit(float t) {
+// On a seat: the clip's back and arms, the hands on the thighs; the legs are our own, for the cabinets' seats: one foot
+// further out, the men's knees apart. Now and then the weight shifts and the head looks around.
+inline Angles Sit(float t, bool female = false) {
     Angles p = Idle(t);
     const float shift = std::sin(t * .29f) + .4f * std::sin(t * .71f + 2);
-    Arms(p, 57, 36 + shift, 41 - shift, 60, 66);
+    const float chest = p.a[Mune2][1], neck = p.a[Kubi][1], head = p.a[Atama][1], breath = std::sin(t * 1.6f);
+    Looped(p, lounge_clips::kSit, t, lounge_clips::UpperJoints);
+    p.a[Mune2][1] += chest; p.a[Kubi][1] += neck; p.a[Atama][1] += head;
+    p.a[Mune1][0] += breath; p.a[Mune1][2] += 1.5f * shift; p.a[Mune2][2] -= 1.0f * shift;
     p.hipX = 0;
     p.a[MomoR][0] = -86; p.a[HizaR][0] = 80; p.a[MomoL][0] = -82; p.a[HizaL][0] = 90;
-    p.a[MomoR][2] = 9; p.a[MomoL][2] = -9;
-    p.a[Koshi][2] = 0; p.a[Koshi][0] = -4;
-    p.a[Mune1][0] = 7 + std::sin(t * 1.6f); p.a[Mune1][2] = 1.5f * shift; p.a[Mune2][0] = 4; p.a[Mune2][2] = -1.0f * shift;
-    p.a[Kubi][0] = -4;
-    p.a[Atama][0] = -3 + 1.5f * std::sin(t * .53f);
+    p.a[MomoR][2] = female ? 1.0f : 9.0f; p.a[MomoL][2] = female ? -1.0f : -9.0f;
+    p.a[Koshi][0] = -4; p.a[Koshi][1] = p.a[Koshi][2] = 0;
     p.curl[0] = p.curl[1] = 24;
     p.rise = -.94f;                                           // the seat's top is where the avatar stands
     return p;
@@ -305,13 +340,6 @@ inline Angles Soak(float t) {
 // ---- the emotes. An arm is given by where its two bones point, in the avatar's own space (x right, y up,
 // z ahead): easier to read than joint angles, and two poses blend along the shorter way.
 inline Vec3 Unit(Vec3 v) { const float l = Length(v); return l > 1e-6f ? v * (1 / l) : Vec3{0, -1, 0}; }
-// The angles (degrees about X, Y, Z, as Euler() takes them) of a rotation.
-inline void EulerOf(const Mat& r, float out[3]) {
-    const float k = 57.29578f, sy = std::clamp(r.m[2], -1.0f, 1.0f);
-    out[1] = std::asin(sy) * k;
-    if (std::abs(sy) < .9999f) { out[0] = std::atan2(-r.m[6], r.m[10]) * k; out[2] = std::atan2(-r.m[1], r.m[0]) * k; }
-    else { out[0] = std::atan2(r.m[9], r.m[5]) * k; out[2] = 0; }
-}
 struct ArmPose {
     bool set = false;
     Vec3 upper{0, -1, 0}, fore{0, -1, 0};
@@ -513,38 +541,44 @@ inline void Lay(Angles& p, const EmotePose& e, float w) {
         // from w = 0 the angles go over to the ones found here in the first eighth: no jump as an emote starts
         const float take = (std::min)(w * 8, 1.0f);
         EulerOf(turned, found);
-        for (int k = 0; k < 3; ++k) p.a[kata][k] += (found[k] - p.a[kata][k]) * take;
+        Toward(p.a[kata], found, take);
         EulerOf(Mul(Arc(along, Unit(local)), Euler(twist, 0, 0)), found);
-        for (int k = 0; k < 3; ++k) p.a[ude][k] += (found[k] - p.a[ude][k]) * take;
+        Toward(p.a[ude], found, take);
         p.a[te][0] += twist; p.a[te][2] += (side ? -1.0f : 1.0f) * arm.hand * w;
     }
 }
+// How much of the standing pose shows: none while walking or sitting. An emote takes the body above the hips from it.
+inline float StandOf(const State& s) {
+    auto left = [](float v) { return 1 - std::clamp(v, 0.0f, 1.0f); };
+    return left(s.move) * left(s.sit) * left(s.soak);
+}
 inline Angles Of(const State& s) {
     const float move = std::clamp(s.move, 0.0f, 2.0f);
-    // A walker stands on neither foot for long: the idle's lean to one side goes as soon as the avatar moves. (A slow
-    // walk keeps part of the idle pose; with the lean in it, the body hung over one leg for seconds: a limp.)
+    // The stance is for standing: a walker stands on neither foot for long.
+    // (A slow walk keeps part of the pose below it; with a lean to one side in it, the body hung over one leg for
+    // seconds: a limp.)
     Angles p = Idle(s.time, 1 - (std::min)(move, 1.0f));
+    if (const float stand = StandOf(s); stand > 0) {
+        const Angles plain = p;
+        Blend(p, Stand(s.time, s.female), stand);
+        // an emote is laid over the plain idle; the hips and the legs keep the stance, so that no foot slides as it starts
+        if (const float w = std::clamp(s.wave, 0.0f, 1.0f); w > 0) {
+            for (int j = 0; j < MomoR; ++j)
+                if (j != Koshi) Toward(p.a[j], plain.a[j], w);
+            for (int i = 0; i < 2; ++i) p.curl[i] += (plain.curl[i] - p.curl[i]) * w;
+        }
+    }
     if (move > 0) {
-        Angles stride = Walk(s.phase);
-        if (move > 1) Blend(stride, Run(s.phase), move - 1);
+        Angles stride = Cycled(WalkClip(s.female), s.phase, 24);
+        if (move > 1) Blend(stride, Cycled(RunClip(s.female), s.phase, 55), move - 1);
         for (int j = MomoR; j < MainJoints; ++j) for (int k = 0; k < 3; ++k) stride.a[j][k] = p.a[j][k];
-        // a slow walk swings less
-        const float size = move > 1 ? 1.0f : std::clamp((s.stride - .5f) / .5f, .35f, 1.0f);
+        // a slow walk swings less, a run never
+        const float slow = std::clamp((s.stride - .5f) / .5f, .35f, 1.0f), size = slow + (1 - slow) * (std::max)(move - 1, 0.0f);
         Blend(p, stride, (std::min)(move, 1.0f) * size);
     }
     if (s.sit > 0) {
         const float sit = std::clamp(s.sit, 0.0f, 1.0f);
-        Blend(p, Sit(s.time), sit);
-        {   // the hands rest on the thighs, a little short of the knees
-            EmotePose hands;
-            for (float& c : hands.body.curl) c = -1;
-            for (int side = 0; side < 2; ++side) {
-                const float m = side ? -1.0f : 1.0f;
-                hands.arm[side].set = true;
-                hands.arm[side].upper = Unit({.16f * m, -.93f, .22f}); hands.arm[side].fore = Unit({-.20f * m, -.50f, .84f});
-            }
-            Lay(p, hands, sit);
-        }
+        Blend(p, Sit(s.time, s.female), sit);
         const float between = 4 * sit * (1 - sit);            // going down and getting up, the chest leans over the knees
         p.a[Mune1][0] += 20 * between; p.a[Mune2][0] += 10 * between; p.a[Atama][0] -= 12 * between;
     }
@@ -558,53 +592,63 @@ constexpr float kBlinkDegrees = 38;                           // the lid's verti
 struct Gait {
     float duty, cycle;      // the cycle in metres
     float lift;             // how high the foot comes in the swing, metres
-    float toeOff, strike;   // the foot's pitch in degrees (+ heel up) as it leaves the floor and as it lands
-    float sink;             // how far the hips come down, as a fraction of the leg's length
+    float roll;             // how much of the clips' pitch the foot takes: a shorter step rolls less
+    float run;              // 0..1: from the walk clip's foot to the run clip's
+    bool female;
 };
-inline Gait GaitOf(float move) {
+inline Gait GaitOf(float move, bool female = false) {
     const float r = std::clamp(move - 1, 0.0f, 1.0f);
-    return {.58f - .22f * r, Cycle(move), .06f + .16f * r, 30 + 30 * r, -14 + 8 * r, .045f + .05f * r};
+    // as in the clips (bake_clips.mjs): the hips rise as soon as the clip's foot leaves, and take a later one with them
+    return {.58f - .36f * r, Cycle(move), (female ? .08f : .09f) + .19f * r, 1, r, female};
 }
 // Where the ball of a foot is at `phase` of its own cycle (0: it lands): z ahead of the hips, the height above
 // the floor and the foot's pitch. While the foot is down, z falls by exactly the ground the body covers.
 inline void Step(const Gait& g, float phase, float& z, float& lift, float& pitch) {
     phase -= std::floor(phase);
     const float stance = g.duty * g.cycle, front = stance * .5f;
-    auto smooth = [](float u) { u = std::clamp(u, 0.0f, 1.0f); return u * u * (3 - 2 * u); };
+    const lounge_clips::StepClip &walk = WalkClip(g.female), &run = RunClip(g.female);
+    using Curve = float[lounge_clips::FootSteps + 1];
+    auto read = [&](const Curve& a, const Curve& b, float u) {
+        const float at = std::clamp(u, 0.0f, 1.0f) * lounge_clips::FootSteps;
+        const int i = (std::min)(int(at), lounge_clips::FootSteps - 1);
+        const float f = at - float(i), va = a[i] + (a[i + 1] - a[i]) * f, vb = b[i] + (b[i + 1] - b[i]) * f;
+        return va + (vb - va) * g.run;
+    };
     if (phase < g.duty) {
         const float u = phase / g.duty;
         z = front - stance * u;
         lift = 0;
-        pitch = u < .15f ? g.strike * (1 - u / .15f) : g.toeOff * smooth((u - .6f) / .4f);
+        pitch = read(walk.stancePitch, run.stancePitch, u) * g.roll;
     } else {
         const float u = (phase - g.duty) / (1 - g.duty);
-        z = front - stance * (1 - smooth(u));
-        lift = g.lift * std::sin(3.14159265f * u);
-        pitch = g.toeOff + (g.strike - g.toeOff) * smooth(u * 1.5f);
+        z = front - stance * (1 - read(walk.swingAhead, run.swingAhead, u));
+        lift = g.lift * read(walk.swingLift, run.swingLift, u);
+        pitch = read(walk.swingPitch, run.swingPitch, u) * g.roll;
     }
 }
 
 // Fills out[0 .. skeleton.count): the matrix that moves each joint's bind-pose points to where the state puts them.
-inline void Pose(const Skeleton& k, const State& s, Mat* out) {
+inline void Pose(const Skeleton& k, State s, Mat* out) {
+    for (float* v : {&s.phase, &s.move, &s.sit, &s.wave, &s.emoteTime, &s.stride, &s.soak, &s.time})
+        if (!std::isfinite(*v)) *v = 0;                       // they pick table rows
     const Angles p = Of(s);
     const float move = std::clamp(s.move, 0.0f, 2.0f), sit = std::clamp(s.sit, 0.0f, 1.0f);
     const float stepping = (std::min)(move, 1.0f) * (1 - sit);            // how much the feet follow the step cycle
-    Gait gait = GaitOf(move);
+    Gait gait = GaitOf(move, s.female);
     {
         const float stride = std::clamp(s.stride, .3f, 1.0f); // shorter steps, lifted less
-        gait.cycle *= stride; gait.lift *= .5f + .5f * stride; gait.toeOff *= .6f + .4f * stride;
+        gait.cycle *= stride; gait.lift *= .5f + .5f * stride; gait.roll *= .6f + .4f * stride;
     }
-    const float leg = Length(k.pivot[HizaR] - k.pivot[MomoR]) + Length(k.pivot[AshiR] - k.pivot[HizaR]);
     Mat root;
     {
-        const float bounce = std::cos(s.phase * 12.566371f + 1.0f);       // twice a cycle
-        root.m[7] = p.rise * k.pivot[MomoR].y - stepping * leg * (gait.sink + .012f * (move > 1 ? 2.6f : 1.0f) * bounce);
+        root.m[7] = p.rise * k.pivot[MomoR].y;
         root.m[3] = p.hipX * k.pivot[MomoR].y; root.m[11] = p.hipZ * k.pivot[MomoR].y;
     }
     for (int j = 0; j < MainJoints; ++j) {
         const Mat local = About(k.pivot[j], Euler(p.a[j][0], p.a[j][1], p.a[j][2]));
         out[j] = Mul(kParent[j] < 0 ? root : out[kParent[j]], local);
     }
+    const float apart = WalkClip(s.female).apart + (RunClip(s.female).apart - WalkClip(s.female).apart) * gait.run;
     // the legs: a place for each foot, then the hip and the knee that reach it
     Vec3 hip[2], knee[2], ankle[2];
     for (int side = 0; side < 2; ++side) {
@@ -617,18 +661,22 @@ inline void Pose(const Skeleton& k, const State& s, Mat* out) {
         float pitch = 0;
         {
             const float least = FloorAt(s, ball.z) + ballBind.y;
+            // standing, the feet are on the floor whatever the hips do; not down a whole step at an edge
+            const float planted = (std::max)(least, ballBind.y - .2f);
+            ball.y += (planted - ball.y) * StandOf(s);
             if (ball.y < least) ball.y = least;
         }
+        const float toes = p.a[ashi][1] * (1 - stepping);     // the way the foot points
         if (stepping > 0) {
             float z, lift, tilt;
             Step(gait, s.phase + (side ? .5f : 0.0f), z, lift, tilt);
             const float heel = (std::max)(ballBind.z - ankleBind.z, 0.0f) + .05f;      // a landing heel is under the ball
             if (tilt < 0) lift += heel * std::sin(-tilt * 3.14159265f / 180);
-            const Vec3 stepped{ballBind.x * .8f, FloorAt(s, z) + ballBind.y + lift, z + k.pivot[momo].z};
+            const Vec3 stepped{ballBind.x * apart, FloorAt(s, z) + ballBind.y + lift, z + k.pivot[momo].z};
             ball = ball + (stepped - ball) * stepping;
             pitch = tilt * stepping;
         }
-        const Mat footTurn = Euler(pitch, 0, 0);
+        const Mat footTurn = Mul(Euler(0, toes, 0), Euler(pitch, 0, 0));
         Vec3 at = ball + Direction(footTurn, ankleBind - ballBind);
         const Vec3 h = hip[side];
         const float upper = Length(k.pivot[hiza] - k.pivot[momo]), lower = Length(ankleBind - k.pivot[hiza]);
@@ -644,6 +692,7 @@ inline void Pose(const Skeleton& k, const State& s, Mat* out) {
         const float a = (upper * upper - lower * lower + reach * reach) / (2 * reach);
         const float off = std::sqrt((std::max)(upper * upper - a * a, 0.0f));
         Vec3 pole{side ? -.12f : .12f, 0, 1};                 // the knee points ahead and a little outwards
+        pole = Direction(Euler(0, toes, 0), pole);
         pole = pole - along * lounge_level::Dot(pole, along);
         if (Length(pole) < 1e-3f) pole = Vec3{0, 1, 0} - along * along.y;
         pole = pole * (1 / Length(pole));
@@ -656,7 +705,9 @@ inline void Pose(const Skeleton& k, const State& s, Mat* out) {
         out[momo] = Carry(k.pivot[momo], h, thigh);
         out[hiza] = Carry(k.pivot[hiza], kn, shin);
         out[ashi] = Carry(ankleBind, at, footTurn);
-        out[tsuma] = Carry(ballBind, Point(out[ashi], ballBind), Mat{});   // the toes stay flat
+// the toes stay flat on the floor; a foot that is turned further than toes bend takes them along
+        const float bent = pitch > 35 ? pitch - 35 : pitch < -15 ? pitch + 15 : 0;
+        out[tsuma] = Carry(ballBind, Point(out[ashi], ballBind), Mul(Euler(0, toes, 0), Euler(bent, 0, 0)));
         knee[side] = kn; ankle[side] = at;
     }
     // how far each leg is ahead of (+) and behind (-) its hip, in degrees: skirts keep out of the legs' way

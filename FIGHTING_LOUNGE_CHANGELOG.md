@@ -3,6 +3,9 @@
 ## Unreleased (branch `lounge-2.0`)
 
 ### Added
+- **Walk, run, standing and sitting from real animations** (`lounge_clips.h`, baked by `port/tools/lounge_clips` from
+  Mesh2Motion's CC0 clips) in place of formulas. The women walk, run and stand with motions of their own
+  (`lounge_fighters::Female`). Nothing to build again and nothing new on the network.
 - **Fighter avatars** (`lounge_fighters.h`, `port/tools/lounge_re/avatars.py`): the lounge avatar can be one of 54
   fighters. `F` / `LB` opens the fighter menu; the fighter under the cursor is shown at once from the front, Enter / A
   keeps it, Esc / B cancels. Saved as `[Game] LoungeFighter`. The models are built on the player's PC from the

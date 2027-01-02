@@ -272,8 +272,8 @@ int main() {
             f.floor[2] = std::nanf(""); CHECK(FloorAt(f, -.1f) == 0);
         }
         // the step cycle of one foot: on the floor it goes back by exactly the ground the body covers
-        for (float move : {1.0f, 2.0f}) {
-            const Gait g = GaitOf(move);
+        for (bool female : {false, true}) for (float move : {1.0f, 1.5f, 2.0f}) {
+            const Gait g = GaitOf(move, female);
             CHECK(g.duty > .2f && g.duty < .8f && g.cycle == Cycle(move));
             float z0, z1, lift, pitch;
             Step(g, .1f * g.duty, z0, lift, pitch); CHECK(lift == 0);
@@ -282,7 +282,7 @@ int main() {
             float last = 0;
             for (int i = 0; i <= 200; ++i) {                                                     // no jump anywhere in the cycle
                 float z; Step(g, float(i) / 200, z, lift, pitch);
-                CHECK(lift >= 0 && lift <= g.lift + 1e-5f && std::abs(z) <= g.duty * g.cycle * .5f + 1e-5f);
+                CHECK(lift >= 0 && lift <= g.lift + 1e-5f && std::abs(z) <= g.duty * g.cycle * .66f);   // a swinging foot goes a little past both ends
                 if (i) CHECK(std::abs(z - last) < .06f);
                 last = z;
             }
@@ -329,12 +329,12 @@ int main() {
         }
         CHECK(at(TeR).y < 1.05f && at(TeL).y < 1.05f && at(TeR).x > 0 && at(TeL).x < 0);        // idle: the hands are down
         CHECK(std::abs(at(AshiR).y - .13f) < .01f && std::abs(at(TsumaR).y - .03f) < .01f);      // and the feet on the floor
-        for (float move : {1.0f, 2.0f}) {
-            const Gait g = GaitOf(move);
+        for (bool female : {false, true}) for (float move : {1.0f, 2.0f}) {
+            const Gait g = GaitOf(move, female);
             for (int raised = 0; raised < 2; ++raised) {
                 Vec3 before{};
                 for (int i = 0; i < 32; ++i) {
-                    pose = {}; pose.move = move; pose.phase = float(i) / 32;
+                    pose = {}; pose.female = female; pose.move = move; pose.phase = float(i) / 32;
                     for (float& f : pose.floor) f = raised ? .2f : 0;
                     Pose(k, pose, m);
                     CHECK(finite() && hangs() && legsWhole() && stiff(pose));
@@ -353,14 +353,64 @@ int main() {
                     before = ball;
                 }
             }
-            pose = {}; pose.move = move; pose.phase = .05f;
+            pose = {}; pose.female = female; pose.move = move; pose.phase = .05f;
             Pose(k, pose, m);
-            CHECK(at(AshiR).z > .2f && at(AshiL).z < -.05f);                                     // the right foot has just landed ahead
+            CHECK(at(AshiR).z > (move > 1 ? .05f : .2f) && at(AshiL).z < -.05f);                                     // the right foot has just landed ahead
             CHECK(at(TeR).z < at(TeL).z);                                                        // the arms the other way
-            CHECK(Point(m[Panel], k.tip[Panel]).z > .2f);                                        // the skirt's front goes with that leg
+            CHECK(Point(m[Panel], k.tip[Panel]).z > (move > 1 ? .12f : .2f));          // the skirt's front goes with that leg
             pose.phase = .55f;
             Pose(k, pose, m);
-            CHECK(at(AshiL).z > .2f && at(TeL).z < at(TeR).z);
+            CHECK(at(AshiL).z > (move > 1 ? .05f : .2f) && at(TeL).z < at(TeR).z);
+        }
+        {   // the women's motions are their own, standing, walking and running; both stand with their feet on the floor
+            for (float move : {0.0f, 1.0f, 2.0f}) {
+                Mat other[MaxJoints];
+                pose = {}; pose.move = move; pose.phase = .3f; Pose(k, pose, other);
+                pose.female = true; Pose(k, pose, m);
+                CHECK(finite() && legsWhole() && !near(Point(other[TeR], k.pivot[TeR]), at(TeR), .03f));
+            }
+            for (bool female : {false, true}) for (float when = 0; when < 20; when += .37f) {
+                pose = {}; pose.female = female; pose.time = when; Pose(k, pose, m);
+                CHECK(finite() && legsWhole() && std::abs(at(TsumaR).y - .03f) < 2e-3f && std::abs(at(TsumaL).y - .03f) < 2e-3f);
+            }
+            for (bool female : {false, true}) {
+                Vec3 foot[2], ball[2];                       // an emote starts and ends: the feet stay where they stand
+                for (int i = 0; i <= 20; ++i) {
+                    pose = {}; pose.female = female; pose.time = 3; pose.wave = float(i) / 20; Pose(k, pose, m);
+                    const Vec3 now[2] = {at(AshiR), at(AshiL)}, tip[2] = {at(TsumaR), at(TsumaL)};
+                    for (int side = 0; side < 2; ++side) {
+                        if (i) CHECK(near(now[side], foot[side], 2e-3f) && near(tip[side], ball[side], 2e-3f));
+                        else { foot[side] = now[side]; ball[side] = tip[side]; }
+                    }
+                }
+                Vec3 hand[2], hips;                          // from a short walk into a run: no jump where the run begins
+                for (int i = 0; i < 2; ++i) {
+                    pose = {}; pose.female = female; pose.stride = .56f; pose.phase = .2f; pose.move = i ? 1.0005f : .9995f; Pose(k, pose, m);
+                    hand[i] = at(TeR); (i ? hips = hips - at(Koshi) : hips = at(Koshi));
+                }
+                CHECK(near(hand[0], hand[1], 4e-3f) && Length(hips) < 2e-3f);
+                // standing to walking, to a seat and to a wave: an arm goes the short way
+                for (int way = 0; way < 3; ++way) for (int arm : {int(UdeR), int(UdeL)}) {
+                    Vec3 before{}; float w = 0, most = 0;
+                    for (int i = 0; i < 90; ++i, w += (1 - w) * .125f) {
+                        pose = {}; pose.female = female; pose.time = 3; (way == 0 ? pose.move : way == 1 ? pose.sit : pose.wave) = w; pose.phase = .25f; Pose(k, pose, m);
+                        const Vec3 along = lounge_anim::Unit(at(arm + 1) - at(arm));
+                        if (i) most = (std::max)(most, std::acos(std::clamp(lounge_level::Dot(along, before), -1.0f, 1.0f)) * 57.3f);
+                        before = along;
+                    }
+                    if (most > 30) std::printf("female %d way %d joint %d: %.1f degrees a frame\n", female, way, arm, most);
+                    CHECK(most < 30);                          // the way itself, at an eighth of it a frame: up to 25
+                }
+            }
+            for (float bad : {std::nanf(""), INFINITY, -INFINITY, 1e30f, -1e-9f}) for (int field = 0; field < 8; ++field) {
+                pose = {}; pose.move = 1.5f; pose.wave = .5f;
+                *(float*[]){&pose.phase, &pose.move, &pose.sit, &pose.wave, &pose.emoteTime, &pose.stride, &pose.soak, &pose.time}[field] = bad;
+                Pose(k, pose, m);
+                CHECK(finite());
+            }
+            using lounge_fighters::Female;
+            CHECK(Female("nin") && Female("nin_o2") && Female("nin_s") && Female("xia") && !Female("jin") && !Female("") && !Female(nullptr) && !Female("ni") && !Female("nina"));
+            for (const char* code : lounge_fighters::kFemale) CHECK(lounge_fighters::EntryOf(lounge_fighters::Pack(code)) > 0);
         }
         {   // steps: the foot ahead stands on the higher floor ahead
             pose = {}; pose.move = 1; pose.phase = .02f;
@@ -423,10 +473,10 @@ int main() {
         }
         {   // a walk is the same on both sides at any pace: half a cycle on, the body is its own mirror image. (The
             // idle's lean to one side used to stay in a slow walk: a limp.)
-            for (float pace : {.7f, 1.2f, kWalkSpeed, kRunSpeed})
+            for (bool female : {false, true}) for (float pace : {.7f, 1.2f, kWalkSpeed, kRunSpeed})
                 for (float when : {3.0f, 7.5f, 11.0f})
                     for (float phase : {.05f, .3f, .62f}) {
-                        State w; w.move = pace >= kRunFrom ? 2.0f : 1.0f; w.stride = StrideAt(pace); w.time = when; w.phase = phase;
+                        State w; w.female = female; w.move = pace >= kRunFrom ? 2.0f : 1.0f; w.stride = StrideAt(pace); w.time = when; w.phase = phase;
                         Mat a[MaxJoints], b[MaxJoints];
                         Pose(k, w, a); w.phase = phase + .5f; Pose(k, w, b);
                         auto mirrored = [&](int right, int left, float within = .004f) {

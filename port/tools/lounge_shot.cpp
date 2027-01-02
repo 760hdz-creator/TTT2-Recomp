@@ -252,6 +252,56 @@ int main(int argc, char** argv)
             if (k >= 2 && k < 5) { s.sit = k == 2 ? .5f : 1; for (float& f : s.floor) f = -.45f * s.sit; }   // as on a seat
             if (k >= 5) { s.wave = 1; s.time = float(k) * .12f; }
         });
+        // the seat and the stand, three fighters from ahead (25) and from the side (26)
+        for (int view = 0; view < 2; ++view) {
+            frame.avatarCount = 6;
+            for (int k = 0; k < 6; ++k) {
+                lounge_render::Avatar& a = frame.avatars[k];
+                a = {};
+                a.position = {(float(k) - 2.5f) * 1.3f, 0, -6}; a.yaw = view ? 1.5708f : 3.1416f;
+                std::snprintf(a.fighter, sizeof(a.fighter), "%s", fighterCodes[k % 3]);
+                a.anim.time = 2;
+                if (k >= 3) { a.anim.sit = 1; for (float& f : a.anim.floor) f = -.45f; a.position.y = .45f; }
+            }
+            frame.eye = {0, 1.25f, -13.2f}; frame.target = {0, .95f, -6}; frame.fovDegrees = 38;
+            shoot(view ? "26_stand_sit_side" : "25_stand_sit");
+        }
+        // TTT2_LOUNGE_SHOT_WALK="<metres a second> <frames>": two fighters crossing the courtyard at 30 frames a second,
+        // from the side (walk_side_000 ..) and from ahead (walk_front_000 ..), to be joined into a film. Speed 0: they
+        // stand for a while, walk, run and stop.
+        if (const char* walk = std::getenv("TTT2_LOUNGE_SHOT_WALK")) {
+            float speed = 0; int frames = 0;
+            if (std::sscanf(walk, "%f %d", &speed, &frames) == 2 && speed >= 0 && frames > 0 && frames < 1000) {
+                lounge_anim::State states[2];
+                for (int i = 0; i < 60; ++i) for (auto& s : states) lounge_anim::Advance(s, 1 / 30.0f, speed, false, 0);
+                const bool tour = speed == 0;
+                float x = tour ? -7.0f : -speed * float(frames) / 60;
+                for (int i = 0; i < frames; ++i) {
+                    if (tour) {
+                        const float part = float(i) / float(frames), wanted = part < .22f || part > .82f ? 0 : part < .58f ? lounge_anim::kWalkSpeed : lounge_anim::kRunSpeed;
+                        speed += (wanted - speed) * .3f;      // about as the lounge's own movement eases in
+                        if (wanted == 0 && speed < .05f) speed = 0;
+                    }
+                    x += speed / 30;
+                    frame.avatarCount = 2;
+                    for (int k = 0; k < 2; ++k) {
+                        lounge_anim::Advance(states[k], 1 / 30.0f, speed, false, 0);
+                        lounge_render::Avatar& a = frame.avatars[k];
+                        a = {};
+                        a.position = {x + (k ? -.75f : .75f), 0, k ? -5.4f : -6.2f};
+                        a.yaw = 1.5708f;
+                        std::snprintf(a.fighter, sizeof(a.fighter), "%s", fighterCodes[k]);
+                        a.anim = states[k];
+                    }
+                    char name[32];
+                    frame.fovDegrees = 40;
+                    frame.eye = {x, 1.2f, -10.4f}; frame.target = {x, .92f, -6};
+                    std::snprintf(name, sizeof(name), "walk_side_%03d", i); shoot(name);
+                    frame.eye = {x + 4.6f, 1.5f, -7.6f}; frame.target = {x, .92f, -5.9f};
+                    std::snprintf(name, sizeof(name), "walk_front_%03d", i); shoot(name);
+                }
+            }
+        }
         // the emotes of the wheel, a page to a picture, each a little way in; TTT2_LOUNGE_SHOT_EMOTE=<n>: that one
         // at eight moments
         static int emotePage = 0, emoteOne = 0;

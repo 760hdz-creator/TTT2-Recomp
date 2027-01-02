@@ -26,6 +26,14 @@ inline constexpr Fighter kFighters[] = {
     {"sli", "SLIM BOB"}, {"ste", "STEVE"}, {"vio", "VIOLET"}, {"wan", "WANG"}, {"xia", "XIAOYU"}, {"yos", "YOSHIMITSU"},
     {"zaf", "ZAFINA"}};
 constexpr int Count = int(sizeof(kFighters) / sizeof(kFighters[0]));
+// Who walks, runs and stands as the women do (lounge_anim.h State::female).
+inline constexpr const char* kFemale[] = {"ang", "ann", "asa", "ask", "chr", "jul", "jun", "knm", "leo", "lil", "mic", "nin", "xia", "zaf"};
+// `model`: a fighter's code, with or without what follows it in a model's name ("nin", "nin_o2", "nin_s").
+inline bool Female(const char* model) {
+    if (!model || !model[0] || !model[1] || !model[2] || (model[3] && model[3] != '_')) return false;
+    for (const char* code : kFemale) if (model[0] == code[0] && model[1] == code[1] && model[2] == code[2]) return true;
+    return false;
+}
 // The menu: entry 0 is the box figure, entry n the fighter n - 1; four columns, read across.
 constexpr int Entries = Count + 1, Columns = 4, Rows = (Entries + Columns - 1) / Columns;
 
