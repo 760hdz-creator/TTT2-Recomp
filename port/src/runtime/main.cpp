@@ -1,6 +1,7 @@
 // TTT2 native port -- minimal runtime skeleton (Phase 1: reach a link; Phase 2: make it run).
 // Reserves the 32-bit guest address space, loads the decrypted TU3-patched image, populates
 // the indirect-call function table, and jumps to the guest entry point.
+#include "kernel/importer_log.h"
 #include "ppc_recomp_shared.h"
 #include "kernel/guest_heap.h"
 #include "kernel/kernel_shared.h"
@@ -242,6 +243,7 @@ static void LogSystem()
                  *name ? name : "unknown", (unsigned long)cores, (unsigned long)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS),
                  double(mem.ullTotalPhys) / 1073741824.0, double(mem.ullAvailPhys) / 1073741824.0,
                  (unsigned long)os.dwMajorVersion, (unsigned long)os.dwMinorVersion, (unsigned long)os.dwBuildNumber);
+    importer_log::Print();          // the fighter importer's logs, in this one file
 }
 
 // TTT2_STACKDUMP=<seconds>: after that delay, the dump above, then the process ends.

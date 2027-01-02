@@ -275,7 +275,7 @@ private:
         fs::create_directories(UserData(), e);
         WritePrivateProfileStringW(L"Launcher", key, value.c_str(), Ini().c_str());
     }
-    void Say(const std::wstring& m, bool bad) { message_ = m; bad_ = bad; }
+    void Say(const std::wstring& m, bool bad) { message_ = m; bad_ = bad; if (!m.empty()) Note(std::string(bad ? "said (error): " : "said: ") + Utf8(m)); }
     void Look()
     {
         if (posed_) return;
@@ -410,6 +410,36 @@ private:
     }
 
     static fs::path Data() { return UserData() / L"fighters"; }
+    static std::string Utf8(const std::wstring& w)
+    {
+        std::string s(size_t(WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr)), 0);
+        if (!s.empty()) WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), s.data(), int(s.size()), nullptr, nullptr);
+        return s;
+    }
+    // fighters/logs/launcher.txt: what this launcher did about the fighters and what it told the player, a line each with
+    // its time. The game says its last lines in log.txt (runtime/kernel/importer_log.h), so that one file tells why
+    // fighters could not be added. Kept under 64 KB: the older half goes.
+    static void Note(const std::string& line)
+    {
+        static std::mutex lock;
+        std::lock_guard l(lock);
+        std::error_code e;
+        const fs::path file = Data() / L"logs" / L"launcher.txt";
+        fs::create_directories(file.parent_path(), e);
+        if (fs::file_size(file, e) > 64 * 1024 && !e)
+        {
+            std::ifstream in(file, std::ios::binary);
+            std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            in.close();
+            const size_t cut = all.find('\n', all.size() / 2);
+            std::ofstream(file, std::ios::binary | std::ios::trunc) << (cut == std::string::npos ? std::string() : all.substr(cut + 1));
+        }
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        char when[40];
+        snprintf(when, sizeof(when), "%04u-%02u-%02u %02u:%02u:%02u ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        std::ofstream(file, std::ios::binary | std::ios::app) << when << line << '\n';
+    }
     static std::wstring SetCode()                                             // logs/set.txt: "set 1A2B3C4D, ..."
     {
         std::ifstream f(Data() / L"logs" / L"set.txt");
@@ -468,6 +498,11 @@ private:
         run.args.insert(run.args.end(), names.begin(), names.end());
         run.stop = &stopWork_;
         run.talks = !wcscmp(verb, L"save");
+        {
+            std::string what = "importer: " + Utf8(verb);
+            for (const std::wstring& n : names) what += " " + Utf8(n);
+            Note(what + " (launcher " + updater::CurrentVersion() + ")");
+        }
         run.said = [&](const std::string& kind, const std::string& rest, HANDLE answers) {
             if (kind == "progress")
             {
@@ -484,6 +519,7 @@ private:
                 f.name = w[0]; f.code = w[1]; f.title = FromUtf8(w[2]); f.game = FromUtf8(w[3]); f.why = FromUtf8(w[8]);
                 f.dlc = w[4] == "1"; f.ready = w[5] == "1"; f.made = w[6] == "1"; f.tested = w[7] == "1";
                 f.version = w.size() > 9 && w[9] == "1";
+                if (!f.ready || w[8].size()) Note("  " + w[0] + " (" + w[3] + (f.dlc ? ", DLC" : "") + "): not ready: " + (w[8].empty() ? "no reason given" : w[8]));
                 found_.push_back(std::move(f));
             }
             else if (kind == "block")
@@ -502,6 +538,7 @@ private:
             }
         };
         const bool ok = fighters::Do(Root(), run, workError_);
+        Note("importer: " + Utf8(verb) + (ok ? " ended" : " FAILED: " + workError_) + (found_.empty() ? std::string() : ", " + std::to_string(found_.size()) + " fighters listed"));
         if (guard)
         {
             if (!s_->release) InterlockedExchange(&s_->release, 2);           // the importer ended without a word
