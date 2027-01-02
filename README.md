@@ -33,9 +33,9 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 - [Install](#install)
 - [Launcher](#launcher)
 - [Nintendo costumes (Wii U)](#nintendo-costumes)
-- [Fighters from Tekken 7 and Tekken 8 (in the works)](#added-fighters)
-- [Frame data, combo counter and online overlay (in the works)](#frame-data)
-- [Color grading (in the works)](#color-grading)
+- [Fighters from Tekken 7 and Tekken 8 (beta)](#added-fighters)
+- [Frame data, combo counter and online overlay](#frame-data)
+- [Color grading](#color-grading)
 - [Free camera](#free-camera)
 - [PAIR PLAY with a friend (beta)](#pair-play-with-a-friend)
 - [RecompLauncher](#recomplauncher)
@@ -98,7 +98,7 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 - **Ratings:** on the official server cabinet matches are rated. See [Ratings site](#ratings-site).
 - **Your own lounge music:** put a file named `lounge_music.mp3` (or `.wav`, `.wma`, `.m4a`) in `%LOCALAPPDATA%\TTT2Recomp`. It loops in the lounge in place of the menu music. Its volume is in the pause menu's SETTINGS. No music file comes with the game.
 - **Also in the courtyard:** eight garden benches to sit on and a hot tub you can sit in.
-- **In the works (branch `added-fighters`):** avatars walk, run, stand and sit with real animations, and nine of the 16 emotes are real animations too (wave, bow, cheer, clap, dance, salute, flex, nod, shake head). The animations are from [Mesh2Motion](https://github.com/Mesh2Motion/mesh2motion-app) (CC0).
+- **Real animations:** avatars walk, run, stand and sit with real animations, and nine of the 16 emotes are real animations too (wave, bow, cheer, clap, dance, salute, flex, nod, shake head). The animations are from [Mesh2Motion](https://github.com/Mesh2Motion/mesh2motion-app) (CC0).
 - The old lounge list is still there: `LoungeRenderer=legacy` under `[Game]` in `settings.ini`. Linux uses the list for now.
 
 ## What is this?
@@ -124,9 +124,9 @@ ONLINE MODE > **FIGHTING LOUNGE** is a 3D temple courtyard. You walk around in i
 | 🌐 **Online play** | Ranked and Player Match over Steam, rollback netcode, community servers with leaderboards, teams and replays, ranked rematch, rage-quit penalties |
 | 🎮 **Every controller** | Xbox, DualShock 4, DualSense, Switch Pro / Joy-Con, 8BitDo, Steam Controller, arcade sticks, generic USB pads and keyboard, with button prompts and the Controller Setup picture that follow the controller you use |
 | 🖥️ **PC graphics** | Up to 4K at 60 fps, windowed / borderless / fullscreen, FSR 1, SMAA / FXAA, presets, V-Sync, render scale |
-| 🥋 **More fighters (in the works)** | [Fighters from your own Tekken 7 and Tekken 8](#added-fighters), with their costumes, moves and voices, offline and online |
-| 📊 **Frame data (in the works)** | [Practice panels](#frame-data), a combo counter and an online overlay |
-| 🎨 **Color grading (in the works)** | [WARM and VIVID looks](#color-grading) for the stages |
+| 🥋 **More fighters (beta)** | [Fighters from your own Tekken 7 and Tekken 8](#added-fighters), with their costumes, moves and voices, offline and online |
+| 📊 **Frame data** | [Practice panels](#frame-data), a combo counter and an online overlay |
+| 🎨 **Color grading** | [WARM and VIVID looks](#color-grading) for the stages |
 | 🎮 **Steam Deck (beta)** | The Windows version [through Proton](#steam-deck-beta) |
 | 🎙️ **Voice and text chat** | Open mic or push-to-talk, per-player mute, text chat in lobbies |
 | 🏯 **Fighting Lounge (beta)** | A 3D courtyard you walk around in with other players: your fighter as your avatar, 20 arcade cabinets, emotes, chat |
@@ -184,10 +184,7 @@ The Wii U version has Nintendo costumes. The launcher can add them from **your o
 - **Remove** in the launcher puts the original files back.
 
 <a id="added-fighters"></a>
-## Fighters from Tekken 7 and Tekken 8 (in the works)
-
-> [!NOTE]
-> This is on the branch `added-fighters` and not in a release yet.
+## Fighters from Tekken 7 and Tekken 8 (beta)
 
 The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 on Steam. No game files come with this project: everything is made on your PC, and it stays there. Never share the finished files.
 
@@ -212,7 +209,7 @@ The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 
 - **You only get fighters you own.** Fighters sold as DLC need their DLC.
 - **All of them fit into the select screen.** New fighters get their own cell. The Tekken 7 and Tekken 8 versions of TTT2's own fighters are in their fighter's costume list, marked **7** and **8**.
 - **They bring their own costumes, moves, weapons and voices.** A version has its fighter's costumes of that game. Customize and the item shop take the added fighters too.
-- **It is in the works:** some props and move effects of Tekken 8 fighters are still missing, and a few costumes have faults.
+- **It is a beta:** some props and move effects of Tekken 8 fighters are still missing, and a few costumes have faults.
 
 ![Jin's costume list: his TTT2 costumes, then his Tekken 7 and Tekken 8 versions marked 7 and 8](.github/assets/fighters-versions.jpg)
 - **Online (ULTIMATE ONLINE):** players with different sets can meet. A room compares the players' added fighters by itself and plays with the ones all of them have. The others rest for that room: the cursor passes them, and a note says how many can be picked. Nothing is removed, and no trip to the launcher is needed. A fighter you do not have cannot be sent to you: converted game files are never shared.
@@ -221,10 +218,7 @@ The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 
 The character converter comes from [Golden Fist Launcher](https://github.com/Petexy/Golden-Fist-Launcher) by **Petexy / Linexy** (MIT License). Ours, by 8gram Labs, on top of it: reading the Xbox 360 game (no Wii U copy needed), the Tekken 7 and Tekken 8 versions of TTT2's own fighters with one shared wardrobe, the item shop (Customize) for added fighters, weapons and objects in moves, online rooms between players with different sets, and a faster conversion (a Tekken 8 fighter in about two thirds of the time, the same files to the last byte). See [Credits](#credits).
 
 <a id="frame-data"></a>
-## Frame data, combo counter and online overlay (in the works)
-
-> [!NOTE]
-> This is on the branch `added-fighters` and not in a release yet.
+## Frame data, combo counter and online overlay
 
 ![Practice with two added fighters: both players' panels and the input history at the sides](.github/assets/practice-frame-data-8.jpg)
 
@@ -232,15 +226,12 @@ The character converter comes from [Golden Fist Launcher](https://github.com/Pet
 - **Combo counter:** the hits and the damage of a combo, in every mode and online.
 - **Online overlay:** ping, input delay, rollback and the opponent's frame rate at the top of an online match.
 
-![An online match: the overlay at the top, a combo of two hits counted at the right](.github/assets/online-overlay.jpg)
+![An online match between two added fighters: the overlay at the top, a combo of two hits counted at the left](.github/assets/online-overlay.jpg)
 
 Turn the last two on or off in **OPTIONS > GRAPHICS SETTINGS**.
 
 <a id="color-grading"></a>
-## Color grading (in the works)
-
-> [!NOTE]
-> This is on the branch `added-fighters` and not in a release yet.
+## Color grading
 
 **OPTIONS > GRAPHICS SETTINGS > COLOR GRADING** gives the stages a new look. The fighters change with the stage; the health bars and the text do not.
 
@@ -371,6 +362,19 @@ Settings, in the `[Tunes]` section of `%LOCALAPPDATA%\TTT2Recomp\settings.ini`:
 | `Folder` | empty | another music folder (empty means `%LOCALAPPDATA%\TTT2Recomp\music`) |
 | `Gain` | `1.0` | extra volume for your music, `0` to `4` |
 | `Trace` | `0` | `1` writes every music-player message to the log, for bug reports |
+
+## What's new in 0.2.29
+
+- **Fighters from Tekken 7 and Tekken 8 (beta).** The launcher adds them from your own copies on Steam, with their costumes, moves, weapons and voices. TTT2's own fighters get their Tekken 7 and Tekken 8 versions in the costume list. Nothing of those games comes with this project. See [Fighters from Tekken 7 and Tekken 8](#added-fighters).
+- **Online with different sets.** In ULTIMATE ONLINE a room plays with the added fighters all its players have. No trip to the launcher.
+- **Practice frame data**, a **combo counter** in every mode and an **online overlay** with ping, input delay, rollback and the opponent's frame rate. See [Frame data](#frame-data).
+- **Color grading:** ORIGINAL, WARM and VIVID looks for the stages, in Graphics Settings. See [Color grading](#color-grading).
+- **Fighting Lounge:** avatars walk, run, stand and sit with real animations, and nine emotes are real animations too.
+- **Steam Deck (beta):** the first start there is borderless, and the README says how to install it. See [Steam Deck](#steam-deck-beta).
+- **One Start menu entry,** and it opens the launcher. An old entry that went past the launcher is changed.
+- **Known faults of the added fighters:** some props and move effects of Tekken 8 fighters are missing (Nina's pistols among them), and a few costumes have faults.
+- **Not tested:** a real Steam Deck, the new lounge animations and the color grading row with players online, three players with different sets in one room.
+- Online play stays compatible: 0.2.29 meets 0.2.12 to 0.2.28 players. The native Linux build stays 0.2.17.1.
 
 ## What's new in 0.2.28
 

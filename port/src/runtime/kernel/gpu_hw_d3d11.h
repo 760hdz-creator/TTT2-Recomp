@@ -2286,9 +2286,32 @@ cbuffer WarpLook : register(b2) { float4 look; float4 lookScale; };
         {
             // Diagnostics (TTT2_FB_NATIVE=1): what the window shows, after the image options.
             std::vector<uint32_t> px;
+            if (bufW_ < 64 || bufH_ < 64)
+            {
+                // A minimized window (TTT2_QUIET tests) has a 1x1 back buffer: the same passes once more into a
+                // 1920x1080 picture of their own, so the overlays drawn at the present can be seen.
+                D3D11_TEXTURE2D_DESC d{};
+                back->GetDesc(&d);
+                d.Width = 1920; d.Height = 1080; d.BindFlags = D3D11_BIND_RENDER_TARGET;
+                ComPtr<ID3D11Texture2D> whole;
+                if (SUCCEEDED(device_->CreateTexture2D(&d, nullptr, &whole)))
+                {
+                    const UINT w0 = bufW_, h0 = bufH_;
+                    bufW_ = d.Width; bufH_ = d.Height;
+                    PresentScaled(source, whole.Get(), swap);
+                    bufW_ = w0; bufH_ = h0;
+                    backRtv_.Reset(); backRtvFor_ = nullptr;         // the view was of this picture
+                    ReadTexture(whole.Get(), d.Width, d.Height, px);
+                    for (uint32_t& v : px) v &= 0x00FFFFFFu;
+                    WriteBmp("C:/ttt2/port/fb_back.bmp", px.data(), d.Width, d.Height);
+                }
+            }
+            else
+            {
             ReadTexture(back.Get(), bufW_, bufH_, px);
             for (uint32_t& v : px) v &= 0x00FFFFFFu;
             WriteBmp("C:/ttt2/port/fb_back.bmp", px.data(), bufW_, bufH_);
+            }
         }
         const auto t3 = clock::now();
         static const bool noWait = [] { const char* e = std::getenv("TTT2_PRESENT_NOWAIT"); return e && *e == '1'; }();
