@@ -22,6 +22,34 @@ This project is free, and it stays free. I work on it in my free time. If you'd 
 
 </div>
 
+<a id="new-in-0229"></a>
+**New in 0.2.29**
+
+![The select screen with the added fighters: a fourth row and more cells on both sides](.github/assets/fighters-roster.jpg)
+
+*[Fighters from your own Tekken 7 and Tekken 8](#added-fighters) on the select screen.*
+
+<table>
+  <tr>
+    <td><img src=".github/assets/fighters-akuma.jpg" alt="Akuma against Devil Jin"></td>
+    <td><img src=".github/assets/fighters-julia7.jpg" alt="Julia of Tekken 7 against Devil Jin, a combo of three hits counted"></td>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/fighters-versions.jpg" alt="Jin's costume list: his TTT2 costumes, then his Tekken 7 and Tekken 8 versions marked 7 and 8"></td>
+    <td><img src=".github/assets/practice-frame-data-8.jpg" alt="Practice with two added fighters: both players' panels and the input history at the sides"></td>
+  </tr>
+</table>
+
+*Akuma, and Julia in her Tekken 7 look. A fighter's Tekken 7 and Tekken 8 versions in the costume list. [Frame data](#frame-data) in Practice.*
+
+![An online match between two added fighters: the overlay at the top, a combo of two hits counted at the left](.github/assets/online-overlay.jpg)
+
+*The online overlay and the combo counter.*
+
+![The same moment three times: ORIGINAL, WARM and VIVID](.github/assets/color-grading.jpg)
+
+*[Color grading](#color-grading): ORIGINAL, WARM, VIVID.*
+
 > [!NOTE]
 > **Antivirus and "Windows protected your PC" warnings.** `ttt2_setup.exe` is not code-signed (signing certificates cost money), so Windows SmartScreen and some antivirus programs may warn about it or flag it on heuristics. It also unpacks and rebuilds the game's files on your PC, which some engines dislike; on VirusTotal it's typically 2 or 3 engines out of about 70. These are false positives: I can assure you nothing in it is malicious. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. All of the source code is right here in this repo, so if that would make you feel more comfortable, you're always welcome to [build it yourself](BUILDING.md). Thanks for giving it a try!
 
@@ -188,19 +216,6 @@ The Wii U version has Nintendo costumes. The launcher can add them from **your o
 
 The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 on Steam. No game files come with this project: everything is made on your PC, and it stays there. Never share the finished files.
 
-![The select screen with the added fighters: a fourth row and more cells on both sides](.github/assets/fighters-roster.jpg)
-
-*The select screen with the added fighters.*
-
-<table>
-  <tr>
-    <td><img src=".github/assets/fighters-akuma.jpg" alt="Akuma against Devil Jin"></td>
-    <td><img src=".github/assets/fighters-julia7.jpg" alt="Julia of Tekken 7 against Devil Jin, a combo of three hits counted"></td>
-  </tr>
-</table>
-
-*Akuma, and Julia in her Tekken 7 look, in a fight.*
-
 1. Close Steam. Open **Extras** in the launcher, then **TEKKEN 7 + 8 FIGHTERS**.
 2. Press **READ MY GAMES**. The launcher starts Steam and your games by itself, reads the fighters' moves and closes them again.
 3. Choose your fighters and add them.
@@ -210,8 +225,6 @@ The launcher can add fighters from **your own copies** of Tekken 7 and Tekken 8 
 - **All of them fit into the select screen.** New fighters get their own cell. The Tekken 7 and Tekken 8 versions of TTT2's own fighters are in their fighter's costume list, marked **7** and **8**.
 - **They bring their own costumes, moves, weapons and voices.** A version has its fighter's costumes of that game. Customize and the item shop take the added fighters too.
 - **It is a beta:** some props and move effects of Tekken 8 fighters are still missing, and a few costumes have faults.
-
-![Jin's costume list: his TTT2 costumes, then his Tekken 7 and Tekken 8 versions marked 7 and 8](.github/assets/fighters-versions.jpg)
 - **Online (ULTIMATE ONLINE):** players with different sets can meet. A room compares the players' added fighters by itself and plays with the ones all of them have. The others rest for that room: the cursor passes them, and a note says how many can be picked. Nothing is removed, and no trip to the launcher is needed. A fighter you do not have cannot be sent to you: converted game files are never shared.
 - **REMOVE THEM** puts the original files back. Nintendo costumes stay.
 
@@ -220,13 +233,9 @@ The character converter comes from [Golden Fist Launcher](https://github.com/Pet
 <a id="frame-data"></a>
 ## Frame data, combo counter and online overlay
 
-![Practice with two added fighters: both players' panels and the input history at the sides](.github/assets/practice-frame-data-8.jpg)
-
 - **Practice** shows each player's damage with its scaling, combo, hit effect, startup, frame advantage, recovery after a miss, status and the distance. The right stick's button remembers where both stand, the left one's goes back there, BACK + A starts again.
 - **Combo counter:** the hits and the damage of a combo, in every mode and online.
 - **Online overlay:** ping, input delay, rollback and the opponent's frame rate at the top of an online match.
-
-![An online match between two added fighters: the overlay at the top, a combo of two hits counted at the left](.github/assets/online-overlay.jpg)
 
 Turn the last two on or off in **OPTIONS > GRAPHICS SETTINGS**.
 
@@ -234,10 +243,6 @@ Turn the last two on or off in **OPTIONS > GRAPHICS SETTINGS**.
 ## Color grading
 
 **OPTIONS > GRAPHICS SETTINGS > COLOR GRADING** gives the stages a new look. The fighters change with the stage; the health bars and the text do not.
-
-![The same moment three times: ORIGINAL, WARM and VIVID](.github/assets/color-grading.jpg)
-
-*ORIGINAL, WARM, VIVID.*
 
 - **ORIGINAL:** the game as it is. This is the default.
 - **WARM:** warmer light, blue skies towards turquoise, a little more contrast and color.
