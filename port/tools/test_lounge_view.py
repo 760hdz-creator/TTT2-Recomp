@@ -445,9 +445,9 @@ int main() {
             if (seat) CHECK(at(AshiR).y < -.2f);                                                 // the feet hang below the seat
             CHECK(Point(m[Panel], k.tip[Panel]).z > .35f);                                       // the skirt lies on the thighs
         }
-        pose = {}; pose.wave = 1;
+        pose = {}; pose.wave = 1; pose.emoteTime = 2;                                            // the wave is a clip: its hand is up after a second
         Pose(k, pose, m);
-        CHECK(finite() && at(TeR).y > 1.6f && at(TeL).y < 1.05f);                                // the right hand up
+        CHECK(finite() && at(TeR).y > 1.25f && at(UdeR).y < at(TeR).y && at(TeL).y < 1.05f);  // the right hand up, over its elbow
         CHECK(Length(Point(m[Finger3], k.tip[Finger3]) - at(TeR)) > open);                       // and open
         // every emote of the wheel, at several moments and half laid on: whole legs, finite, the feet not under the floor
         CHECK(WheelPages * WheelSlices >= Emotes - 1 && kEmotes[Wave].seconds > 1 && std::string(kEmotes[Dance].name) == "Dance");

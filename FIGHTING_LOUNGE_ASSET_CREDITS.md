@@ -34,7 +34,8 @@ paper lanterns (`generate_architecture.py`) are computed by those scripts: origi
 
 Motions. The avatars' standing, walk, run and sitting come from animations of Mesh2Motion
 (https://github.com/Mesh2Motion/mesh2motion-app), which are CC0 1.0 (public domain): `walk-relaxed`, `walk-female`, `sprint`,
-`run-female`, `idle-a`, `idle-listening` and `sitting-idle`. `port/tools/lounge_clips/bake_clips.mjs` turns them into the
+`run-female`, `idle-a`, `idle-subtle` and `sitting-idle`, and nine emotes: `greeting`, `bow`, `cheer-two-arms`, `clapping`,
+`dance-arm-pump`, `salute`, `victory-fist-pump`, `head-nod` and `reject`. `port/tools/lounge_clips/bake_clips.mjs` turns them into the
 angles in `port/src/runtime/kernel/lounge_clips.h`. The sixteen emotes, the hot pool pose and the placing of the feet are
 formulas in `port/src/runtime/kernel/lounge_anim.h`: original work. No motion data of the game is used.
 

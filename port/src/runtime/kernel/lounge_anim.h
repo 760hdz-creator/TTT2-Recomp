@@ -66,9 +66,27 @@ inline bool Valid(const Skeleton& s) {
 // ends it sooner. The number goes over the network (lounge_pose.h), so the order is kept and new ones go last.
 enum Emote { NoEmote, Wave, Bow, Cheer, Clap, Laugh, Dance, ThumbsUp, PointAt, Shrug, Taunt, Salute, Flex, Facepalm, Cry, Nod, ShakeHead, Emotes };
 struct EmoteInfo { const char* name; float seconds; };
-inline constexpr EmoteInfo kEmotes[Emotes] = {{"", 0}, {"Wave", 2.8f}, {"Bow", 2.6f}, {"Cheer", 2.8f}, {"Clap", 3.6f}, {"Laugh", 3.4f},
-    {"Dance", 12.0f}, {"Thumbs up", 2.4f}, {"Point", 2.4f}, {"Shrug", 2.2f}, {"Come on", 2.8f}, {"Salute", 2.4f}, {"Flex", 3.2f},
-    {"Facepalm", 3.2f}, {"Cry", 4.2f}, {"Yes", 1.9f}, {"No", 2.0f}};
+// An emote with a clip plays as long as its clip does.
+inline constexpr EmoteInfo kEmotes[Emotes] = {{"", 0}, {"Wave", lounge_clips::kWave.Plays()}, {"Bow", lounge_clips::kBow.Plays()},
+    {"Cheer", lounge_clips::kCheer.Plays()}, {"Clap", lounge_clips::kClap.Plays()}, {"Laugh", 3.4f}, {"Dance", lounge_clips::kDance.Plays()},
+    {"Thumbs up", 2.4f}, {"Point", 2.4f}, {"Shrug", 2.2f}, {"Come on", 2.8f}, {"Salute", lounge_clips::kSalute.Plays()},
+    {"Flex", lounge_clips::kFlex.Plays()}, {"Facepalm", 3.2f}, {"Cry", 4.2f}, {"Yes", lounge_clips::kNod.Plays()},
+    {"No", lounge_clips::kShakeHead.Plays()}};
+// The emotes that play a clip (lounge_clips.h); the others are the formulas of EmoteOf().
+inline const lounge_clips::EmoteClip* ClipOf(int emote) {
+    switch (emote) {
+    case Wave: return &lounge_clips::kWave;
+    case Bow: return &lounge_clips::kBow;
+    case Cheer: return &lounge_clips::kCheer;
+    case Clap: return &lounge_clips::kClap;
+    case Dance: return &lounge_clips::kDance;
+    case Salute: return &lounge_clips::kSalute;
+    case Flex: return &lounge_clips::kFlex;
+    case Nod: return &lounge_clips::kNod;
+    case ShakeHead: return &lounge_clips::kShakeHead;
+    default: return nullptr;
+    }
+}
 constexpr int WheelSlices = 8, WheelPages = (Emotes - 1 + WheelSlices - 1) / WheelSlices;
 
 // What the avatar is doing, as blend weights that Advance() moves a little each frame.
@@ -547,6 +565,28 @@ inline void Lay(Angles& p, const EmotePose& e, float w) {
         p.a[te][0] += twist; p.a[te][2] += (side ? -1.0f : 1.0f) * arm.hand * w;
     }
 }
+// Lays an emote's clip over the pose `p` by `w`, `t` seconds into it: the spine, the head and the arms the clip has go
+// over to the clip's (the short way, as Toward goes), the hips move as they do in it. The legs and the hips' turn stay.
+inline void Lay(Angles& p, const lounge_clips::EmoteClip& clip, float t, float w) {
+    float turns = t / clip.seconds;
+    turns = clip.loops ? turns - std::floor(turns) : std::clamp(turns, 0.0f, 1.0f);
+    const float at = turns * (clip.frames - 1);
+    const int from = (std::min)(int(at), clip.frames - 2), to = from + 1;
+    const float u = at - from;
+    for (int j = Mune1; j < lounge_clips::UpperJoints; ++j) {
+        if (j == Koshi) continue;
+        if (j >= SakoR && j <= TeR && !(clip.arms & 1)) continue;
+        if (j >= SakoL && j <= TeL && !(clip.arms & 2)) continue;
+        float now[3] = {clip.angles[from][j][0], clip.angles[from][j][1], clip.angles[from][j][2]};
+        Toward(now, clip.angles[to][j], u);
+        Toward(p.a[j], now, w);
+    }
+    p.hipX += (clip.hips[from][0] + (clip.hips[to][0] - clip.hips[from][0]) * u) * w;
+    p.rise += (clip.hips[from][1] + (clip.hips[to][1] - clip.hips[from][1]) * u) * w;
+    if (clip.curl >= 0)
+        for (int side = 0; side < 2; ++side)
+            if (clip.arms & (1 << side)) p.curl[side] += (clip.curl - p.curl[side]) * w;
+}
 // How much of the standing pose shows: none while walking or sitting. An emote takes the body above the hips from it.
 inline float StandOf(const State& s) {
     auto left = [](float v) { return 1 - std::clamp(v, 0.0f, 1.0f); };
@@ -583,7 +623,11 @@ inline Angles Of(const State& s) {
         p.a[Mune1][0] += 20 * between; p.a[Mune2][0] += 10 * between; p.a[Atama][0] -= 12 * between;
     }
     if (s.soak > 0) Blend(p, Soak(s.time), std::clamp(s.soak, 0.0f, 1.0f));
-    if (s.wave > 0) Lay(p, EmoteOf(s.emote, s.emoteTime, s.time), std::clamp(s.wave, 0.0f, 1.0f));
+    if (s.wave > 0) {
+        const float w = std::clamp(s.wave, 0.0f, 1.0f);
+        if (const lounge_clips::EmoteClip* clip = ClipOf(s.emote)) Lay(p, *clip, s.emoteTime, w);
+        else Lay(p, EmoteOf(s.emote, s.emoteTime, s.time), w);
+    }
     return p;
 }
 

@@ -3,6 +3,10 @@
 ## Unreleased (branch `lounge-2.0`)
 
 ### Added
+- **Nine emotes from real animations**: Wave, Bow, Cheer, Clap, Dance, Salute, Flex, Yes and No play Mesh2Motion's
+  CC0 clips (`lounge_clips::EmoteClip`, `lounge_anim::ClipOf`) and last as long as their clips. The legs keep the
+  stance. Laugh, Thumbs up, Point, Shrug, Come on, Facepalm and Cry keep their formulas: no fitting clip.
+- The women stand with their arms down (`idle-subtle`); the hand on the hip (`idle-listening`) is gone.
 - **Walk, run, standing and sitting from real animations** (`lounge_clips.h`, baked by `port/tools/lounge_clips` from
   Mesh2Motion's CC0 clips) in place of formulas. The women walk, run and stand with motions of their own
   (`lounge_fighters::Female`). Nothing to build again and nothing new on the network.
